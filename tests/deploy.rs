@@ -447,6 +447,15 @@ fn panel_running_count_is_left_of_icon() {
         ["ams-icon", "ams-rate"],
         "orphan rate chips stay icon-then-rate with no running-count"
     );
+    assert!(
+        provider.contains("this._providerIcon(provider.kind, provider.icon)"),
+        "panel provider segment must resolve the branded provider icon"
+    );
+    let helper = extract_method(&js, "_providerIcon");
+    assert!(
+        helper.contains("kind === 'vibe'") && helper.contains("mistral.svg"),
+        "vibe must always brand the Mistral mark, never the generic dot-and-circle"
+    );
 }
 
 #[test]
@@ -539,7 +548,7 @@ fn model_status_phase_palette_and_rows() {
     assert!(!body.contains("`W${workspace}`"));
     assert!(!body.contains("ams-workspace"));
     assert!(body.find("ams-project-tag").unwrap() < body.find("ams-phase").unwrap());
-    assert!(body.contains("this._icon(provider.icon)"));
+    assert!(body.contains("this._providerIcon(agent.kind || provider.kind, provider.icon)"));
     assert!(body.contains("gicon: icon"));
     assert!(body.contains("ams-menu-provider-icon"));
     assert!(body.contains("codexInstanceLabel(agent, codexInstanceCount)"));

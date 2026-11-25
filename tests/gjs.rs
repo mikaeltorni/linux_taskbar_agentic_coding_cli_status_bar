@@ -1489,7 +1489,7 @@ function agentPhaseBadgeColor() { return '#fff'; }
 "#
     .to_string();
     let extension = format!(
-        "{}\nconst extension = Object.assign({{_runClockActors: [], _taskRows: new Map(), _icon() {{ return {{}}; }}, _focusAgent(noteId) {{ focused.push(noteId); }} }}, menuBuilder);",
+        "{}\nconst extension = Object.assign({{_runClockActors: [], _taskRows: new Map(), _icon() {{ return {{}}; }}, _providerIcon() {{ return {{}}; }}, _focusAgent(noteId) {{ focused.push(noteId); }} }}, menuBuilder);",
         item
     );
     let result = run_gjs(
@@ -1886,7 +1886,7 @@ function codexInstanceLabel() { return null; }
     let js = run_gjs(
         &snippets,
         r#"
-const extension = Object.assign({_runClockActors: [], _taskRows: new Map(), _icon() { return {}; }}, builder);
+const extension = Object.assign({_runClockActors: [], _taskRows: new Map(), _icon() { return {}; }, _providerIcon() { return {}; }}, builder);
 const agent = {session_id: 'task', note_id: 'note', project_tag: 'ACC', project: 'agent_command_center',
     title: 'AI summary', branch: 'feat/example', phase: 'RUNNING', run_active: true,
     task_time_estimate: {status: 'estimated', label: '~9m left'}};
@@ -2627,7 +2627,7 @@ function codexInstanceLabel() { return null; }
         extract_function(&source, "taskProgressRectangles"), extract_function(&source, "sessionContextPresentation"),
         extract_function(&source, "updateTaskProgress"), extract_function(&source, "buildTaskProgressLayer"), menu];
     let result = run_gjs(&snippets, r#"
-const extension = Object.assign({_runClockActors: [], _taskRows: new Map(), _icon() { return {}; }}, builder);
+const extension = Object.assign({_runClockActors: [], _taskRows: new Map(), _icon() { return {}; }, _providerIcon() { return {}; }}, builder);
 const goal = {session_id: 'x', phase: 'RUNNING', session_context: {kind: 'goal', text: 'Create a useful feature for this session and then verify it carefully'}};
 const item = extension._agentMenuItem(goal, {}, 0);
 const container = item.children[0].children[1];
