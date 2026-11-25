@@ -1906,6 +1906,17 @@ class AccModelStatusButton extends PanelMenu.Button {
         return new Gio.FileIcon({file: child});
     }
 
+    /** Resolve a provider's branded icon, giving Vibe the Mistral mark.
+     * Parameters: kind - provider kind from the payload; name - published symbolic icon name.
+     * Returns: Gio.Icon using mistral.svg for vibe, otherwise the named symbolic mark.
+     */
+    _providerIcon(kind, name) {
+        const result = kind === 'vibe'
+            ? new Gio.FileIcon({file: this._iconsDir.get_child('mistral.svg')})
+            : this._icon(name);
+        return result;
+    }
+
     /** Refresh task widgets while the menu stays open and clickable.
      * Parameters: this - status button; payload - current visible sessions.
      * Returns: undefined.
@@ -2359,7 +2370,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             y_align: Clutter.ActorAlign.CENTER,
         }));
         segment.add_child(new St.Icon({
-            gicon: this._icon(provider.icon),
+            gicon: this._providerIcon(provider.kind, provider.icon),
             style_class: 'ams-icon system-status-icon',
         }));
         const rateRow = panelHarnessRateRows(payload).find(row => row.kind === provider.kind);
@@ -2524,10 +2535,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             }));
         }
 
-        const isVibe = (agent.kind || provider.kind) === 'vibe';
-        const icon = isVibe
-            ? new Gio.FileIcon({file: this._iconsDir.get_child('mistral.svg')})
-            : this._icon(provider.icon);
+        const icon = this._providerIcon(agent.kind || provider.kind, provider.icon);
         row.add_child(new St.Icon({
             gicon: icon,
             style_class: 'ams-menu-provider-icon system-status-icon',

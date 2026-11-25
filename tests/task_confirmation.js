@@ -255,3 +255,22 @@ for (const [kind, expected] of [['vibe', 'mistral.svg'], ['unknown', 'acc-provid
     check(logo.gicon.get_file().query_exists(null), `hover asset exists for ${kind}`);
 }
 button._hideTaskHover();
+
+// Panel provider segments brand Vibe with the Mistral mark, never the generic dot.
+delete button._icon;
+button._box = new Actor();
+for (const [kind, published, expected] of [
+    ['vibe', 'acc-provider-generic-symbolic', 'mistral.svg'],
+    ['codex', 'acc-provider-codex-symbolic', 'acc-provider-codex-symbolic.svg'],
+    ['unknown', 'acc-provider-generic-symbolic', 'acc-provider-generic-symbolic.svg'],
+]) {
+    button._renderProvider({kind, icon: published, running: 2, attention: 0}, false, {harnessRates: []});
+    const segment = button._box.get_children().at(-1);
+    const [count, icon] = segment.get_children();
+    check(count.text === '2' && count.style_class === 'ams-count',
+        `${kind} panel amount stays the running integer left of the icon`);
+    check(icon.style_class === 'ams-icon system-status-icon' && icon.gicon.get_file().get_basename() === expected,
+        `${kind} panel segment uses ${expected}`);
+    check(icon.gicon.get_file().query_exists(null), `panel asset exists for ${kind}`);
+}
+print('PASS: panel provider segments use the Mistral mark for vibe with the plain running count.');
