@@ -481,6 +481,12 @@ instance stays hidden when you reopen the same session, and its count appears
 on the workspace where it opens. Tasks without a stable identity can be
 hidden for the current desktop session.
 
+When a tracked Vibe terminal asks a question, its tile flashes in the
+**Awaiting answers** row above the taskbar. Left-click the tile to focus the
+asking terminal. Opening any workspace's hidden sessions, such as **W2**,
+replaces that row with the workspace popup. Closing the popup automatically
+brings back any questions that still need an answer.
+
 To finish a task, hold **Left Alt** and **left-click** its instance tile
 on the taskbar or in the workspace recovery popup. A confirmation appears
 above it. Click **Close and mark Done** or press **Enter** to move the task
