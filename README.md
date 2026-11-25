@@ -911,6 +911,32 @@ bash tests/test_install.sh   # sandboxed installer behavior test (no sudo, no de
 bash scripts/check.sh        # fmt, clippy, tests, shell syntax, installer test
 ```
 
+### Isolated GNOME Shell tests
+
+Use the launcher for X11 smoke tests from a checkout. It requires a running
+systemd user manager with cgroup v2 memory and swap accounting, plus
+`xvfb-run`, `xauth`, and `dbus-run-session`. The GNOME/IBus regression also
+uses `gnome-shell`, `ibus`, and `xprop`.
+
+```bash
+bash scripts/run_nested_desktop_test.sh --help  # -h also prints usage
+bash scripts/run_nested_desktop_test.sh -- xprop -root
+bash tests/test_nested_desktop.sh              # real GNOME Shell and IBus regression
+```
+
+Pass a command and its arguments directly, with an optional `--` separator.
+The launcher runs it on a fresh Xvfb display and private session bus and passes
+its exit status back. Start GNOME Shell and the rest of the test from that
+command. The test HOME and XDG directories are disposable. Write any retained
+logs or screenshots to absolute paths outside those directories. The private
+bus allows the test processes to register and use services they start, with
+automatic desktop service activation disabled.
+
+A short private cache path keeps the IBus socket below the Unix socket path
+limit, avoiding a bind retry loop seen with deep worktree paths. The transient
+user service allows 1 GiB of RAM, zero swap, and up to five minutes per run.
+Systemd cleans up the service's descendants when the command exits.
+
 ## Troubleshooting
 
 - **Indicator shows `CX –`** — the poller has not produced data yet, or that
