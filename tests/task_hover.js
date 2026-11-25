@@ -63,12 +63,16 @@ const main = {
 const clutter = {ActorAlign: {CENTER: 0}, GrabState: {KEYBOARD: 2},
     EventType: {KEY_PRESS: 1, BUTTON_PRESS: 2}, KEY_Escape: 27, KEY_Return: 13,
     KEY_KP_Enter: 14, EVENT_STOP: true, EVENT_PROPAGATE: false};
-const spawn = {SubprocessFlags: {STDOUT_SILENCE: 8, STDERR_PIPE: 16}, Subprocess: {new: argv => {
-    launches.push(argv);
-    return {get_successful: () => exitOk, communicate_utf8_finish: () => [true, '', 'Unknown session'],
-        communicate_utf8_async: (_stdin, _cancellable, callback) => callback({get_successful: () => exitOk,
-            communicate_utf8_finish: () => [true, '', 'Unknown session']}, {})};
-}}};
+const spawn = {SubprocessFlags: {STDOUT_SILENCE: 8, STDERR_PIPE: 16}, SubprocessLauncher: class {
+    setenv = (key, value, overwrite) => { this.state = [key, value, overwrite]; };
+    spawnv = argv => {
+        launches.push({argv, state: this.state});
+        return {communicate_utf8_async: (_stdin, _cancellable, callback) => callback({
+            get_successful: () => exitOk,
+            communicate_utf8_finish: () => [true, '', 'Unknown session'],
+        }, {})};
+    };
+}};
 const Button = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'print',
     'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', `${source}\nreturn AccModelStatusButton;`)(
     {registerClass: value => value}, {Button: class {}}, class {},
@@ -144,13 +148,15 @@ check(hover.child.actors[0] === 'phase' && hover.child.actors[1] === focused &&
     hover.child.actors.at(-1) === 'branch' && !hover.child._amsTitle.visible,
     'entry occupies the title slot and keeps the surrounding details');
 check(focused.text === 'Refreshed title' && grabs.size === 1, 'entry is focused and prefilled');
-focused.text = 'Renamed café';
+focused.text = '- Renamed café';
 cell.hover = false;
 button._syncTaskHover(cell, registered, provider, 3);
-check(!hover.destroyed && focused.text === 'Renamed café', 'leaving the tile preserves the live draft');
+check(!hover.destroyed && focused.text === '- Renamed café', 'leaving the tile preserves the live draft');
 check(key(clutter.KEY_Return) === clutter.EVENT_STOP, 'Enter is consumed');
-check(JSON.stringify(launches[0]?.slice(2)) === JSON.stringify(['/isolated/state', 'exact-session', 'Renamed café']),
-    'save forwards exactly the hovered session and new title');
+check(launches[0]?.argv[0].endsWith('/.local/bin/agent-command-center') &&
+    JSON.stringify(launches[0].argv.slice(1)) === JSON.stringify(['sessions', 'rename', '--', 'exact-session', '- Renamed café']) &&
+    JSON.stringify(launches[0].state) === JSON.stringify(['CODEX_AGENT_TRACKER_STATE_DIR', '/isolated/state', true]),
+    'save forwards the exact hovered session and draft to the public rename command with the matching state directory');
 check(hover.destroyed && grabs.size === 0 && stageSignals.size === 0 && actions.size === 0,
     'save releases both modal and shortcut state');
 
