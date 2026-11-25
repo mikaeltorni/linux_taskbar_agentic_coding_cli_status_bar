@@ -1871,3 +1871,39 @@ questionButton._updatePanelProgress(questionPayload, false);
 check(questionRow.destroyed && visibleBars(questionButton._panelProgress)
     .some(bar => bar._amsAgent.session_id === 'asking'), 'answering removes the row and returns the session to its workspace');
 print('PASS: external question row, exact focus, animation, and answer lifecycle.');
+
+// Only one above-panel row is shown while the user expands hidden workspace sessions.
+const w2Hidden = {session_id: 'hidden-w2', note_id: 'hidden-w2-note', workspace: 2, phase: 'DONE'};
+const w4Hidden = {session_id: 'hidden-w4', note_id: 'hidden-w4-note', workspace: 4, phase: 'DONE'};
+questionPayload.providers[0].agents.push(w2Hidden, w4Hidden);
+asking.phase = 'ATTN';
+asking.phase_reason = 'awaiting-user-answer';
+questionButton._updatePanelProgress(questionPayload, false);
+questionButton._setPanelTaskHidden('hidden-w2', true);
+questionButton._setPanelTaskHidden('hidden-w4', true);
+const defaultQuestionRow = questionButton._panelQuestionPopup;
+check(defaultQuestionRow?.visible, 'questions are automatically shown without expanding a workspace');
+workspaceTarget(questionButton, 2)['button-press-event'](workspaceTarget(questionButton, 2), leftClick);
+let activeRecovery = questionButton._panelRecoveryPopup;
+check(defaultQuestionRow.destroyed && !questionButton._panelQuestionPopup &&
+    activeRecovery?.anchor.text === 'W2' && activeRecovery.visible,
+    'W2 hidden sessions take the above-panel row while a question is still pending');
+questionButton._updatePanelProgress(questionPayload, false);
+check(questionButton._panelRecoveryPopup === activeRecovery && !questionButton._panelQuestionPopup,
+    'refresh does not restore questions while W2 is expanded');
+workspaceTarget(questionButton, 4)['button-press-event'](workspaceTarget(questionButton, 4), leftClick);
+check(activeRecovery.destroyed && !questionButton._panelQuestionPopup &&
+    questionButton._panelRecoveryPopup?.anchor.text === 'W4',
+    'switching to W4 keeps the automatic question row hidden');
+activeRecovery = questionButton._panelRecoveryPopup;
+workspaceTarget(questionButton, 4)['button-press-event'](workspaceTarget(questionButton, 4), leftClick);
+check(activeRecovery.destroyed && !questionButton._panelRecoveryPopup && questionButton._panelQuestionPopup?.visible,
+    'closing hidden workspace sessions automatically restores the question row');
+workspaceTarget(questionButton, 2)['button-press-event'](workspaceTarget(questionButton, 2), leftClick);
+asking.phase = 'RUNNING';
+asking.phase_reason = '';
+questionButton._updatePanelProgress(questionPayload, false);
+workspaceTarget(questionButton, 2)['button-press-event'](workspaceTarget(questionButton, 2), leftClick);
+check(!questionButton._panelRecoveryPopup && !questionButton._panelQuestionPopup,
+    'a question answered while a workspace is expanded stays gone when that workspace closes');
+print('PASS: W2 and W4 take precedence, and pending questions return on close.');

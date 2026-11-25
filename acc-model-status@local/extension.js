@@ -2780,8 +2780,13 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale) 
     }
     if (!hiddenCounts.has(this._recoveryWorkspace))
         this._recoveryWorkspace = null;
-    const questions = new Set(stale ? [] : entries.filter(entry => panelAgentAwaitingAnswer(entry.agent))
-        .map(entry => entry.key));
+    const questions = new Set();
+    if (!stale && this._recoveryWorkspace === null) {
+        for (const {agent, key} of entries) {
+            if (panelAgentAwaitingAnswer(agent))
+                questions.add(key);
+        }
+    }
     const key = JSON.stringify([this._recoveryWorkspace, groups.map(group => [group.workspace,
         group.entries.map(entry => [entry.key, monitorSortValue(entry.agent.monitor), hidden.has(entry.key),
             questions.has(entry.key)])])]);
