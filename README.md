@@ -1,4 +1,28 @@
-# Linux Taskbar Agentic Coding CLI Status Bar
+# Linux Taskbar Agentic Coding CLI Status Bar — GNOME panel rate-limit monitor
+
+[![Last commit](https://img.shields.io/github/last-commit/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar)](https://github.com/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar/commits/master)
+[![Commit activity](https://img.shields.io/github/commit-activity/m/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar)](https://github.com/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar/graphs/commit-activity)
+[![Issues](https://img.shields.io/github/issues/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar)](https://github.com/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar/issues)
+
+Linux Taskbar Agentic Coding CLI Status Bar is a GNOME panel rate-limit monitor that shows usage and reset times for developers running Codex, Claude Code, and Grok CLI.
+
+Use the GNOME panel to see usage and reset times across coding sessions. For fields inside one terminal, see the [Claude Code and Codex status lines](https://github.com/mikaeltorni/claude_code_status_bar).
+
+[Installation guide](#installation) · [MT Stack project guide](https://github.com/mikaeltorni/mt_stack#related-linux-setup-projects) · [FAQ](#frequently-asked-questions) · [MIT License](LICENSE.md)
+
+## Inspect the installer components
+
+On Ubuntu, list the installer components and their defaults before choosing what to install.
+
+```bash
+git clone https://github.com/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar.git
+cd linux_taskbar_agentic_coding_cli_status_bar
+bash install.sh --list-components
+```
+
+The catalog gives the component ID, label, and default state for each selection.
+
+![Terminal output from the installer query, showing component IDs, labels and default states.](docs/component-catalog.png)
 
 GNOME taskbar indicator that displays the current rate-limit / usage status of
 the major agentic coding CLIs — **Codex**, **Claude Code**, and **Grok CLI**,
@@ -905,6 +929,28 @@ bash scripts/check.sh        # fmt, clippy, tests, shell syntax, installer test
 - **Stale `?` markers** — the CLI has not written new local data and the tmux
   refresh could not parse the pane; attach to the tmux session and check the
   CLI's window (trust prompts on first launch must be answered once).
+
+## Frequently asked questions
+
+### Where does the rate-limit monitor appear?
+
+Its GNOME Shell extension shows colored limit and reset indicators in the GNOME top bar. The background Rust poller supplies the data used by the extension.
+
+### Which coding agents are monitored by default?
+
+The installer defaults to selecting Codex. Claude Code, Grok CLI, OpenCode Go, OpenRouter, and Cursor monitoring can be selected separately where applicable.
+
+### Does checking Codex usage send a prompt?
+
+The monitor reads local session data and the Codex metadata method for accounts that support it. The debug console uses usage commands, so its refresh path does not send a coding prompt.
+
+### What do faded percentages and reset times mean?
+
+A question mark and dimmed values indicate stale data. An exhausted window can show the next local reset time or a countdown in place of a remaining percentage.
+
+### Where can I check the installer selections?
+
+Run the read-only catalog query above to see current component IDs and defaults. Use the installation section to choose monitors and configure the relevant provider.
 
 ## Disclaimer
 
