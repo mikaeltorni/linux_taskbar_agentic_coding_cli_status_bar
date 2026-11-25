@@ -758,11 +758,11 @@ function buildMonitorSeparator() {
  * one open window must never resurrect every matching detached session.
  * Provider and footer counts are recomputed from the selected rows.
  *
- * @param {object} payload - normalized document from {@link readPayload}.
- * @param {object[]} windows - live Shell window descriptors.
- * @returns {object} payload containing only agents backed by open windows.
+ * Parameters: payload - normalized ACC document; windows - live Shell window descriptors.
+ * Returns: payload containing only agents backed by open windows.
  */
 function scopePayloadToWindows(payload, windows) {
+    print(`payload=${payload} windows=${windows}`);
     const candidates = [];
     for (const provider of payload.providers) {
         const agents = Array.isArray(provider.agents) ? provider.agents : [];
@@ -816,7 +816,9 @@ function scopePayloadToWindows(payload, windows) {
         totalLive += agents.length;
         totalRunning += running;
     }
-    return {...payload, providers, totalLive, totalRunning};
+    const result = {...payload, providers, totalLive, totalRunning};
+    print(result);
+    return result;
 }
 
 /**
@@ -1853,8 +1855,11 @@ class AccModelStatusButton extends PanelMenu.Button {
      * headings are one-based. Sorting by monitor index puts monitor 1 first.
      * A sticky window is considered part of the current workspace because
      * that is where it is presently visible.
+     * Parameters: this - button observing the Shell window state.
+     * Returns: live window descriptors for matching agent rows.
      */
     _openWindowDescriptors() {
+        print(`this=${Object.prototype.toString.call(this)}`);
         const activeWorkspace = global.workspace_manager.get_active_workspace();
         const activeWorkspaceNumber = activeWorkspace.index() + 1;
         const focusedWindow = global.display.focus_window;
@@ -1876,6 +1881,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             windows.push({title, monitor, workspace, current,
                 focused: win === focusedWindow});
         }
+        print(windows);
         return windows;
     }
 
@@ -1943,6 +1949,7 @@ class AccModelStatusButton extends PanelMenu.Button {
      * Returns: undefined.
      */
     _refresh() {
+        print(`this=${Object.prototype.toString.call(this)}`);
         const published = readPayload(this._file);
         const windows = this._openWindowDescriptors();
         const payload = published
@@ -1964,6 +1971,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             // Preserve row identities while refreshing progress and glow together.
             this._updateTaskRows(payload);
             this._updatePanelProgress(payload, stale);
+            print(undefined);
             return;
         }
         const hovering = Boolean(payload?.providers.length) && [...(this._panelProgressBars?.values() || [])]
@@ -2000,6 +2008,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             }
             this._syncRunClockTimer();
             this._updatePanelProgress(payload, stale);
+            print(undefined);
             return;
         }
 
@@ -2016,6 +2025,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._updatePanelProgress(payload, stale);
         this._renderMenu(payload, stale, attention);
         this._syncRunClockTimer();
+        print(undefined);
     }
 
     /** Show the colored task row in a box anchored above its panel cell.
