@@ -244,6 +244,14 @@
   color: #eceff4;
 }
 
+.ams-task-title-entry {
+  color: #eceff4;
+  background-color: #17191e;
+  border: 1px solid #777e8e;
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
 .ams-agent-origin {
   color: #9aa3b2;
 }
