@@ -128,7 +128,7 @@ const BoxPointer = {BoxPointer: RecoveryPointer, PopupAnimation: {NONE: 0}};
 const Main = {layoutManager: {addChrome: popup => { popup.chrome = true; }}};
 const St = {Side: {BOTTOM: 3}, Icon: Actor, BoxLayout: Actor, DrawingArea: Actor, Label: Actor, Widget: Actor};
 const Clutter = {ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8}, ActorAlign: {CENTER: 0, FILL: 1, END: 2, START: 3}, BinLayout: class {}};
-const snippets = ['phaseColor', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
+const snippets = ['phaseColor', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelAgentAwaitingAnswer', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
     'workspaceSortValue', 'windowDisplaySortValue', 'monitorSortValue', 'compareWorkspaceEntries', 'groupWorkspaceEntries',
     'paintPanelWorkspaceSeparator', 'buildPanelWorkspaceSeparator', 'taskEstimateText',
     ...(source.includes('function buildPanelTaskCell(') ? ['panelAgentEstimateText', 'panelInstanceNumbers', 'buildPanelTaskCell'] : []),
@@ -1834,3 +1834,40 @@ check(completionCalls.length === 1 && completionCalls[0][0] === completionTile &
     completionCalls[0][1] === finishedCompletionAgent && completionCalls[0][2] === finishedCompletionProvider,
     'the rendered bar routes the latest payload and the clicked anchor to confirmation');
 print('PASS: rendered taskbar wires Left Alt-click to current-instance confirmation.');
+
+// A published prompt needing an answer opens a native external row for its exact terminal.
+const focusedQuestions = [];
+const questionButton = Object.assign({_iconsDir: iconsDir, _box: new Actor(),
+    _syncTaskHover: () => {}, _focusAgent: id => focusedQuestions.push(id)}, owners.updater);
+const asking = {session_id: 'asking', note_id: 'asking-note', kind: 'vibe',
+    workspace: 5, phase: 'ATTN', phase_reason: 'awaiting-user-answer'};
+const approval = {session_id: 'approval', note_id: 'approval-note', workspace: 2,
+    phase: 'ATTN', phase_reason: 'attention-pulse'};
+const questionPayload = {providers: [{kind: 'vibe', agents: [asking, approval]}]};
+questionButton._updatePanelProgress(questionPayload, false);
+const questionRow = recoveryPointers.at(-1);
+const questionBox = questionRow.children[0];
+const questionCell = questionBox.children.find(cell => cell._amsBar?._amsAgent.session_id === 'asking');
+check(questionRow.chrome && questionRow.visible && questionRow.side === St.Side.BOTTOM &&
+    questionBox.style_class.includes('ams-panel-questions') && questionCell,
+    'a question creates a native external row above the panel');
+check(questionBox.children.filter(cell => cell._amsBar).length === 1 &&
+    visibleBars(questionButton._panelProgress).map(bar => bar._amsAgent.session_id).join() === 'approval',
+    'only agent questions move into the separate row');
+questionCell['button-press-event'](questionCell, leftClick);
+check(focusedQuestions.join() === 'asking-note', 'clicking the question focuses the exact asking terminal');
+const questionBar = questionCell._amsBar;
+questionButton._applyPanelProgressPulse(0);
+const bright = questionBar.opacity;
+questionButton._applyPanelProgressPulse(1500);
+check(bright > questionBar.opacity && questionBar._amsRuntimeLabel.text === 'INPUT',
+    'input label and progress flash while the question is pending');
+questionButton._updatePanelProgress(questionPayload, false);
+check(!questionRow.destroyed && recoveryPointers.at(-1) === questionRow,
+    'progress refresh preserves the native question row and its click target');
+asking.phase = 'RUNNING';
+asking.phase_reason = '';
+questionButton._updatePanelProgress(questionPayload, false);
+check(questionRow.destroyed && visibleBars(questionButton._panelProgress)
+    .some(bar => bar._amsAgent.session_id === 'asking'), 'answering removes the row and returns the session to its workspace');
+print('PASS: external question row, exact focus, animation, and answer lifecycle.');

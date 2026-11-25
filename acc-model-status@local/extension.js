@@ -964,6 +964,18 @@ function panelTaskProgressValue(agent) {
 }
 
 /**
+ * Identify a published agent waiting for the user's answer.
+ * Parameters: agent - published agent row or null.
+ * Returns: true when the session is paused at an input question.
+ */
+function panelAgentAwaitingAnswer(agent) {
+    print(`agent=${agent}`);
+    const result = agent?.phase === 'ATTN' && agent.phase_reason === 'awaiting-user-answer';
+    print(result);
+    return result;
+}
+
+/**
  * Paint measured progress colors, lightening unread ready fills toward white.
  * Parameters: fraction - bounded progress or null; ready - unopened completion;
  * now - epoch milliseconds for the three-second pulse; agent - published state.
@@ -975,10 +987,12 @@ function panelProgressColor(fraction, ready = false, now = Date.now(), agent = n
     const red = [239, 68, 68];
     const green = [34, 197, 94];
     const interrupted = String(agent?.phase || '').trim().toUpperCase() === 'INTERRUPTED';
-    const stateColor = interaction || interrupted || (!ready && fraction !== null) ? panelProgressStateColor(agent) : null;
+    const asking = panelAgentAwaitingAnswer(agent);
+    const stateColor = asking || interaction || interrupted || (!ready && fraction !== null)
+        ? panelProgressStateColor(agent) : null;
     const base = stateColor || (fraction === null ? [48, 52, 64] :
         red.map((channel, index) => Math.round(channel + (green[index] - channel) * fraction)));
-    const wave = ready && !interrupted && !interaction ? panelProgressWave(now) : 0;
+    const wave = ready && !interrupted && !interaction && !asking ? panelProgressWave(now) : 0;
     const result = base.map(channel => Math.round(channel + (255 - channel) * wave));
     print(result);
     return result;
@@ -992,7 +1006,7 @@ function panelProgressColor(fraction, ready = false, now = Date.now(), agent = n
 function panelProgressStateColor(agent) {
     print(`agent=${agent}`);
     const phase = displayedPhase(agent);
-    const hex = agent?.workflow?.interaction?.mode === 'question'
+    const hex = panelAgentAwaitingAnswer(agent) ? PHASE_COLORS.ATTN : agent?.workflow?.interaction?.mode === 'question'
         ? PHASE_COLORS[agent.workflow.interaction.state === 'complete' ? 'ANSWERED' : 'QUESTION']
         : ['RATE', 'DRAFT', 'INTERRUPTED'].includes(phase) ? PHASE_COLORS[phase] : null;
     const result = hex ? [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16)) : null;
@@ -1043,14 +1057,17 @@ function panelProgressOpacity(underway, now, stale, ready = false) {
 }
 
 /**
- * Keep goal hosts steady so only their progress pixels animate.
+ * Pulse question and running hosts while goal hosts keep a steady border.
  * Parameters: agent - published agent; now - animation time; stale - old data;
  * ready - unread completion flag.
  * Returns: compositor opacity byte, preserving ordinary and stale behavior.
  */
 function panelProgressHostOpacity(agent, now, stale, ready) {
+    print(`agent=${agent} now=${now} stale=${stale} ready=${ready}`);
+    const asking = panelAgentAwaitingAnswer(agent);
     const result = panelProgressGoalActive(agent) ? (stale ? 128 : 255) :
-        panelProgressOpacity(panelProgressUnderway(agent), now, stale, ready);
+        panelProgressOpacity(asking || panelProgressUnderway(agent), now, stale, ready && !asking);
+    print(result);
     return result;
 }
 
@@ -1176,23 +1193,31 @@ function formatPanelRunDuration(seconds) {
  * Format the upper label for a Harbor job or ACC task.
  * Parameters: agent - panel task with run and finish timestamps or Harbor counts;
  * now - reference epoch milliseconds, defaulting to the current clock.
- * Returns: Harbor counts, runtime, launch countdown, completion age, or empty text.
+ * Returns: Harbor counts, pending input, runtime, launch countdown, completion age, or empty text.
  */
 const panelAgentRuntimeText = (agent, now = Date.now()) => {
+    print(`agent=${agent} now=${now}`);
+    let text;
     if (agent.harbor)
-        return harborCountText(agent.harbor);
-    const remaining = panelLaunchWaitSeconds(agent, now);
-    if (remaining !== null)
-        return `-${formatPanelRunDuration(Math.max(remaining, 60))}`;
-    if (panelProgressUnderway(agent)) {
-        const started = Date.parse(agent.run_started_at || '');
-        const seconds = Number.isFinite(started)
-            ? Math.max(0, (now - started) / 1000)
-            : agent.task_time_estimate?.observed_active_seconds;
-        return formatPanelRunDuration(seconds);
+        text = harborCountText(agent.harbor);
+    else if (panelAgentAwaitingAnswer(agent))
+        text = 'INPUT';
+    else {
+        const remaining = panelLaunchWaitSeconds(agent, now);
+        if (remaining !== null)
+            text = `-${formatPanelRunDuration(Math.max(remaining, 60))}`;
+        else if (panelProgressUnderway(agent)) {
+            const started = Date.parse(agent.run_started_at || '');
+            const seconds = Number.isFinite(started)
+                ? Math.max(0, (now - started) / 1000)
+                : agent.task_time_estimate?.observed_active_seconds;
+            text = formatPanelRunDuration(seconds);
+        } else
+            text = panelCompletionAgeText(Date.parse(agent.ready_completed_at || ''), now,
+                String(agent.phase || '').trim().toUpperCase() === 'DONE' && agent.workflow?.task_complete !== false);
     }
-    return panelCompletionAgeText(Date.parse(agent.ready_completed_at || ''), now,
-        String(agent.phase || '').trim().toUpperCase() === 'DONE' && agent.workflow?.task_complete !== false);
+    print(text);
+    return text;
 };
 
 /**
@@ -1218,21 +1243,26 @@ const panelCompletionAgeText = (completedAt, now, ready) => {
  * Color the upper label, retaining pink Harbor counts and the normal agent completion wave.
  * Parameters: agent - scoped task state; now - animation epoch milliseconds;
  * stale - whether the published task state is too old to animate.
- * Returns: pink Harbor count, completion RGB, goal purple, queued-reset green, interruption red, or running yellow.
+ * Returns: color for the current state, including amber for pending input.
  */
 const panelAgentRuntimeColor = (agent, now = Date.now(), stale = false) => {
-    if (agent?.workflow?.interaction?.mode === 'question')
-        return PHASE_COLORS[agent.workflow.interaction.state === 'complete' ? 'ANSWERED' : 'QUESTION'];
-    if (agent.harbor)
-        return '#f472b6';
-    let color = panelProgressGoalActive(agent) ? PHASE_COLORS.GOAL : PHASE_COLORS.RUNNING;
-    if (panelLaunchWaitSeconds(agent, now) !== null) {
+    print(`agent=${agent} now=${now} stale=${stale}`);
+    let color;
+    if (panelAgentAwaitingAnswer(agent))
+        color = PHASE_COLORS.ATTN;
+    else if (agent?.workflow?.interaction?.mode === 'question')
+        color = PHASE_COLORS[agent.workflow.interaction.state === 'complete' ? 'ANSWERED' : 'QUESTION'];
+    else if (agent.harbor)
+        color = '#f472b6';
+    else if (panelLaunchWaitSeconds(agent, now) !== null) {
         const phase = String(agent?.phase || '').trim().toUpperCase();
         color = phase === 'INTERRUPTED' ? PHASE_COLORS.INTERRUPTED : PHASE_COLORS.QUEUED_RESET;
     } else if (String(agent.phase || '').toUpperCase() === 'DONE' && agent.ready_completed_at) {
         const rgb = panelProgressColor(1, agent.unread_completion === true && !stale, now, agent);
         color = `rgb(${rgb.join(', ')})`;
-    }
+    } else
+        color = panelProgressGoalActive(agent) ? PHASE_COLORS.GOAL : PHASE_COLORS.RUNNING;
+    print(color);
     return color;
 };
 
@@ -2147,7 +2177,7 @@ class AccModelStatusButton extends PanelMenu.Button {
     _syncPanelPulseTimer() {
         print(`this=${this}`);
         const fresh = [...this._panelProgressBars.values()].filter(bar => !bar._amsStale);
-        const animated = fresh.some(bar => bar._amsUnderway || bar._amsReady || bar._amsResetCountdown);
+        const animated = fresh.some(bar => bar._amsUnderway || bar._amsReady || bar._amsResetCountdown || bar._amsAsking);
         const interval = animated ? 33 : fresh.some(bar => bar._amsCompletionAge) ? 1000 : 0;
         if (this._panelPulseId && interval !== this._panelPulseInterval) {
             GLib.source_remove(this._panelPulseId);
@@ -2175,18 +2205,19 @@ class AccModelStatusButton extends PanelMenu.Button {
     }
 
     /**
-     * Update live clocks and unread completion ages with their bar pulses.
+     * Update live clocks, question pulses and unread completion ages.
      * Parameters: this - status button; now - optional epoch milliseconds.
      * Returns: undefined.
      */
     _applyPanelProgressPulse(now = Date.now()) {
+        print(`this=${this} now=${now}`);
         for (const bar of this._panelProgressBars.values()) {
             if (bar._amsRuntimeLabel && (bar._amsUnderway || bar._amsReady || bar._amsResetCountdown) && !bar._amsStale) {
                 bar._amsRuntimeLabel.text = panelAgentRuntimeText(bar._amsRuntimeAgent, now);
                 bar._amsRuntimeLabel.visible = Boolean(bar._amsRuntimeLabel.text);
                 bar._amsRuntimeLabel.style = `color: ${panelAgentRuntimeColor(bar._amsAgent, now)};`;
             }
-            if ((bar._amsUnderway || bar._amsReady) && !bar._amsStale) {
+            if ((bar._amsUnderway || bar._amsReady || bar._amsAsking) && !bar._amsStale) {
                 bar.opacity = panelProgressHostOpacity(bar._amsAgent, now, false, bar._amsReady);
                 if (bar._amsReady || panelProgressGoalActive(bar._amsAgent)) {
                     bar._amsPulseAt = now;
@@ -2194,6 +2225,7 @@ class AccModelStatusButton extends PanelMenu.Button {
                 }
             }
         }
+        print(undefined);
     }
 
     /**
@@ -2603,13 +2635,13 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Place hidden task cells above the taskbar with an arrow at the workspace label.
+    /** Place a row of task cells above the taskbar using native Shell chrome.
      * Parameters: this - status button; group - full-height workspace actor; label - workspace label;
-     * content - hidden task cells for this workspace.
+     * content - task cells and row heading; questions - whether this is the question row.
      * Returns: undefined.
      */
-    _showPanelRecovery(group, label, content) {
-        print(`this=${this} group=${group} label=${label} content=${content}`);
+    _showPanelRecovery(group, label, content, questions = false) {
+        print(`this=${this} group=${group} label=${label} content=${content} questions=${questions}`);
         const popup = new BoxPointer.BoxPointer(St.Side.BOTTOM, {reactive: true});
         popup.add_style_class_name('popup-menu-boxpointer');
         popup.bin.set_child(content);
@@ -2617,12 +2649,15 @@ class AccModelStatusButton extends PanelMenu.Button {
         popup.setPosition(group, 0.1);
         popup.setSourceAlignment(0);
         popup.setArrowActor(label);
-        this._panelRecoveryPopup = popup;
+        if (questions)
+            this._panelQuestionPopup = popup;
+        else
+            this._panelRecoveryPopup = popup;
         popup.open(BoxPointer.PopupAnimation.NONE);
         print(undefined);
     }
 
-    /** Release the current recovery popup before rebuilding or disabling the bar.
+    /** Release external task rows before rebuilding or disabling the bar.
      * Parameters: this - status button.
      * Returns: undefined.
      */
@@ -2630,6 +2665,8 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(`this=${this}`);
         this._panelRecoveryPopup?.destroy();
         this._panelRecoveryPopup = null;
+        this._panelQuestionPopup?.destroy();
+        this._panelQuestionPopup = null;
         print(undefined);
     }
 
@@ -2743,13 +2780,28 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale) 
     }
     if (!hiddenCounts.has(this._recoveryWorkspace))
         this._recoveryWorkspace = null;
+    const questions = new Set(stale ? [] : entries.filter(entry => panelAgentAwaitingAnswer(entry.agent))
+        .map(entry => entry.key));
     const key = JSON.stringify([this._recoveryWorkspace, groups.map(group => [group.workspace,
-        group.entries.map(entry => [entry.key, monitorSortValue(entry.agent.monitor), hidden.has(entry.key)])])]);
+        group.entries.map(entry => [entry.key, monitorSortValue(entry.agent.monitor), hidden.has(entry.key),
+            questions.has(entry.key)])])]);
     if (key !== this._panelProgressKey) {
         this._hideTaskHover();
         this._destroyPanelRecoveryPopup();
         this._panelProgress.destroy_all_children();
         this._panelProgressBars.clear();
+        const questionRow = questions.size ? new St.BoxLayout({
+            style_class: 'popup-menu-content ams-panel-recovery ams-panel-questions',
+            height: 68,
+        }) : null;
+        if (questionRow) {
+            questionRow.add_child(new St.Label({
+                style_class: 'ams-panel-question-heading',
+                text: 'Awaiting answers',
+                y_align: Clutter.ActorAlign.CENTER,
+                reactive: false,
+            }));
+        }
         for (const [index, group] of groups.entries()) {
             if (index > 0)
                 this._panelProgress.add_child(buildPanelWorkspaceSeparator());
@@ -2770,17 +2822,18 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale) 
             let previousMonitor = null;
             for (const entry of group.entries) {
                 const hiddenTask = hidden.has(entry.key);
-                const target = hiddenTask ? recoveryBox : box;
+                const asking = questions.has(entry.key);
+                const target = asking ? questionRow : hiddenTask ? recoveryBox : box;
                 if (!target)
                     continue;
-                if (!hiddenTask) {
+                if (target === box) {
                     const monitor = monitorSortValue(entry.agent.monitor);
                     if (previousMonitor !== null && monitor !== previousMonitor)
                         box.add_child(buildPanelMonitorSeparator());
                     previousMonitor = monitor;
                 }
                 const cell = buildPanelTaskCell(entry.agent, noteId => this._focusAgent(noteId),
-                    () => this._setPanelTaskHidden(entry.key, !hiddenTask), hiddenTask,
+                    asking ? null : () => this._setPanelTaskHidden(entry.key, !hiddenTask), asking || hiddenTask,
                     (targetCell, agent, provider, count) => this._showTaskConfirmation(targetCell, agent, provider, count));
                 const bar = cell._amsBar;
                 cell.connect('notify::hover', () => this._syncTaskHover(
@@ -2839,6 +2892,8 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale) 
             if (recoveryBox)
                 this._showPanelRecovery(groupActor, label, recoveryBox);
         }
+        if (questionRow)
+            this._showPanelRecovery(this._panelProgress, this._panelProgress, questionRow, true);
         this._panelProgressKey = key;
     }
     const instanceNumbers = panelInstanceNumbers(entries, payload?.codexInstanceCount);
@@ -2896,6 +2951,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale) 
         runtime.visible = Boolean(runtime.text);
         runtime.opacity = entryStale ? 128 : 255;
         bar._amsUnderway = panelProgressUnderway(entry.agent);
+        bar._amsAsking = panelAgentAwaitingAnswer(entry.agent);
         bar._amsReady = entry.agent.unread_completion === true;
         bar._amsStale = entryStale;
         bar._amsPulseAt = now;
