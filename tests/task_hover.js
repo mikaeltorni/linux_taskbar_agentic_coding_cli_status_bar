@@ -15,7 +15,7 @@ class Pointer {
         print(`this=${this} side=${side} options=${JSON.stringify(options)}`);
         this.side = side;
         this.visible = false;
-        this.bin = {set_child: child => { this.child = child; }};
+        this.bin = {set_child: child => { this.child = child; }, get_child: () => this.child};
         popups.push(this);
         print(undefined);
     }
@@ -52,6 +52,7 @@ class Entry {
         print(undefined);
     }
     get_text = () => this.text;
+    destroy = () => { this.destroyed = true; };
 }
 const main = {
     layoutManager: {addChrome: actor => { actor.chrome = true; }},
@@ -73,8 +74,8 @@ const spawn = {SubprocessFlags: {STDOUT_SILENCE: 8, STDERR_PIPE: 16}, Subprocess
         }, {})};
     };
 }};
-const Button = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'print',
-    'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', `${source}\nreturn AccModelStatusButton;`)(
+const [Button, scopePayloadToWindows] = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'print',
+    'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', `${source}\nreturn [AccModelStatusButton, scopePayloadToWindows];`)(
     {registerClass: value => value}, {Button: class {}}, class {},
     {BoxPointer: Pointer, PopupAnimation: {NONE: 0}}, {Side: {BOTTOM: 3}, Entry}, main, print,
     {stage, display}, {KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}, external_binding_name_for_action: String},
@@ -92,7 +93,7 @@ button._agentMenuItem = (agent, provider, count, track) => {
     };
     label.get_parent = () => row;
     return {agent, provider, count, track, reactive: true, add_style_class_name: () => {},
-        _amsTitle: label, actors};
+        _amsTitle: label, actors, destroy: () => {}};
 };
 const cell = {hover: true};
 const agent = {title: 'Monitor task placement', project_tag: 'ACC', branch: 'master', phase: 'DONE', note_id: '123'};
@@ -131,7 +132,7 @@ check(/\.ams-task-hover-content\s*\{[^}]*background-color:[^}]*border:[^}]*paddi
 check(source.includes("item.add_style_class_name('ams-task-hover-content')"), 'preview applies the separate box style');
 
 // Drive the real hover owner's accelerator and modal key handlers.
-const registered = {...agent, session_id: 'exact-session'};
+const registered = {...agent, session_id: 'exact-session', windowSequence: 21};
 cell.hover = true;
 button._syncTaskHover(cell, registered, provider, 3);
 check(actions.size === 1, 'a registered hover owns an F2 accelerator');
@@ -141,6 +142,14 @@ const key = symbol => stageSignals.get('captured-event')(stage,
 const firstAction = action;
 button._syncTaskHover(cell, {...registered, title: 'Refreshed title'}, provider, 3);
 check(action === firstAction, 'refreshing the same hover reuses the F2 accelerator');
+const sessionWindow = {sequence: 21, title: 'Refreshed title', workspace: 1};
+const otherWindow = {sequence: 22, title: 'Other title', workspace: 1};
+const scopedRows = (title, windows) => scopePayloadToWindows(
+    {providers: [{...provider, agents: [{...registered, title},
+        {...registered, session_id: 'other-session', title: 'Other title'}]}]},
+    windows, button._taskRenameWindows).providers.flatMap(group => group.agents);
+check(scopedRows('Refreshed title', [sessionWindow, otherWindow]).length === 2,
+    'both matching task windows are visible before the rename');
 const hover = popups.at(-1);
 f2();
 check(popups.at(-1) === hover && hover.anchor === cell, 'F2 edits the existing anchored hover');
@@ -152,13 +161,34 @@ focused.text = '- Renamed café';
 cell.hover = false;
 button._syncTaskHover(cell, registered, provider, 3);
 check(!hover.destroyed && focused.text === '- Renamed café', 'leaving the tile preserves the live draft');
+cell.hover = true;
 check(key(clutter.KEY_Return) === clutter.EVENT_STOP, 'Enter is consumed');
 check(launches[0]?.argv[0].endsWith('/.local/bin/agent-command-center') &&
     JSON.stringify(launches[0].argv.slice(1)) === JSON.stringify(['sessions', 'rename', '--', 'exact-session', '- Renamed café']) &&
     JSON.stringify(launches[0].state) === JSON.stringify(['CODEX_AGENT_TRACKER_STATE_DIR', '/isolated/state', true]),
     'save forwards the exact hovered session and draft to the public rename command with the matching state directory');
-check(hover.destroyed && grabs.size === 0 && stageSignals.size === 0 && actions.size === 0,
-    'save releases both modal and shortcut state');
+check(!hover.destroyed && hover.visible && hover.child._amsTitle.visible &&
+    focused.destroyed && grabs.size === 0 && stageSignals.size === 0,
+    'Enter restores the title in the still-visible hover card and releases the modal');
+const nextTitle = '- Renamed café';
+for (const [publishedTitle, windowTitle] of [['Refreshed title', nextTitle], [nextTitle, 'Refreshed title']]) {
+    const interim = scopedRows(publishedTitle, [{...sessionWindow, title: windowTitle}, otherWindow]);
+    check(interim.length === 2 && interim.find(row => row.session_id === 'exact-session')?.windowSequence === 21,
+        'the exact tile stays visible when the window title and published title update in either order');
+    button._syncTaskHover(cell, interim.find(row => row.session_id === 'exact-session'), provider, 3);
+    check(!hover.destroyed && popups.at(-1) === hover, 'title refresh keeps the same hover actor');
+}
+const settled = scopedRows(nextTitle, [{...sessionWindow, title: nextTitle}, otherWindow]);
+check(settled.length === 2 && button._taskRenameWindows.size === 0,
+    'normal matching resumes after both title sources catch up');
+button._syncTaskHover(cell, settled.find(row => row.session_id === 'exact-session'), provider, 3);
+check(hover.child._amsTitle.text === nextTitle && !hover.destroyed, 'the saved title appears in place');
+
+f2();
+focused.text = 'Window closes';
+key(clutter.KEY_Return);
+check(scopedRows(nextTitle, [otherWindow]).every(row => row.session_id !== 'exact-session'),
+    'a rename cannot keep a closed window visible');
 
 cell.hover = true;
 for (const [value, symbol] of [['Discard me', clutter.KEY_Escape], ['  ', clutter.KEY_Return]]) {
@@ -166,19 +196,19 @@ for (const [value, symbol] of [['Discard me', clutter.KEY_Escape], ['  ', clutte
     f2();
     focused.text = value;
     key(symbol);
-    check(launches.length === 1 && grabs.size === 0, 'cancel and blank drafts do not mutate');
+    check(launches.length === 2 && !hover.destroyed && grabs.size === 0, 'cancel and blank drafts do not mutate');
 }
 button._syncTaskHover(cell, registered, provider, 3);
 f2();
 exitOk = false;
 focused.text = 'Stale session';
 key(clutter.KEY_KP_Enter);
-check(launches.length === 2 && errors.length === 1, 'native rejection is reported to the user');
+check(launches.length === 3 && errors.length === 1 && !hover.destroyed && button._taskRenameWindows.size === 0, 'native rejection is reported to the user');
 button._syncTaskHover(cell, registered, provider, 3);
 f2();
 button._hideTaskHover();
 check(actions.size + stageSignals.size + grabs.size === 0, 'teardown releases the editor and keys');
 
 button._syncTaskHover(cell, agent, provider, 3);
-check(actions.size === 0 && launches.length === 2, 'unregistered tiles do not intercept F2');
+check(actions.size === 0 && launches.length === 3, 'unregistered tiles do not intercept F2');
 print('PASS: hover F2, inline title slot, save, cancellation, rejection and cleanup.');
