@@ -2024,12 +2024,15 @@ class AccModelStatusButton extends PanelMenu.Button {
      * Returns: undefined.
      */
     _syncTaskHover(cell, agent, provider, codexInstanceCount) {
+        print(`this=${this} cell=${cell} agent=${agent} provider=${provider} codexInstanceCount=${codexInstanceCount}`);
         if (this._taskConfirmation) {
+            print(undefined);
             return;
         }
         if (!cell.hover || this.menu.isOpen) {
             if (this._taskHoverCell === cell)
                 this._hideTaskHover();
+            print(undefined);
             return;
         }
         this._hideTaskHover();
@@ -2046,6 +2049,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._taskHoverCell = cell;
         this._taskHoverPopup = popup;
         popup.open(BoxPointer.PopupAnimation.NONE);
+        print(undefined);
     }
 
     /** Remove the anchored preview and release its actor.
@@ -2053,9 +2057,11 @@ class AccModelStatusButton extends PanelMenu.Button {
      * Returns: undefined.
      */
     _hideTaskHover() {
+        print(`this=${this}`);
         this._taskHoverPopup?.destroy();
         this._taskHoverPopup = null;
         this._taskHoverCell = null;
+        print(undefined);
     }
 
     /** Arm an above-instance confirmation containing the task's colored details.
