@@ -2180,16 +2180,19 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Run the installed summary helper for the selected session and report failures.
+    /** Run ACC's public session rename command and report failures.
      * Parameters: this - status button; sessionId - stable ACC id; draft - submitted title.
      * Returns: undefined.
      */
     _renameTask(sessionId, draft) {
         print(`this=${this} sessionId=${sessionId} draft=${draft}`);
-        const helper = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'summary_rename.py']);
-        const argv = ['python3', helper, this._file.get_parent().get_path(), sessionId, draft];
+        const acc = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'agent-command-center']);
         try {
-            const child = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE);
+            const launcher = new Gio.SubprocessLauncher({
+                flags: Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE,
+            });
+            launcher.setenv(STATE_DIR_ENV, this._file.get_parent().get_path(), true);
+            const child = launcher.spawnv([acc, 'sessions', 'rename', '--', sessionId, draft]);
             child.communicate_utf8_async(null, null, (process, result) => {
                 try {
                     const [, , stderr] = process.communicate_utf8_finish(result);
