@@ -33,3 +33,12 @@ facts:
 tmux comes from `linux_installations_setup`; do not install it here. Verify the
 clean-install path with `cargo test` and `bash tests/test_install.sh` before
 committing.
+
+## Isolated GNOME Shell tests
+
+Run Xvfb-based GNOME Shell checks through
+`bash scripts/run_nested_desktop_test.sh -- COMMAND [ARG ...]`. Start GNOME
+Shell from the command passed to the launcher so its children stay in the
+bounded test service. The launcher's short private XDG cache avoids an IBus
+socket bind loop with long worktree paths. Use absolute paths for any test
+artifacts that need to survive teardown.
