@@ -56,6 +56,8 @@ const SWITCH_GROUP_KEY = 'switch-group';
 const MENU_ACCELERATOR_BACKUP_FILENAME = 'model-status-menu-keybinding-backup.json';
 /** Safety-net re-read interval (seconds); the file monitor does the real work. */
 const POLL_SECONDS = 15;
+// Bridge two safety polls if the window title and tracker snapshot update separately.
+const RENAME_MATCH_TIMEOUT_MS = 2 * POLL_SECONDS * 1000;
 /** Payload older than this is rendered dimmed — the monitor is not publishing. */
 const STALE_SECONDS = 180;
 /** Fallback icon for providers this extension ships no artwork for. */
@@ -758,11 +760,12 @@ function buildMonitorSeparator() {
  * one open window must never resurrect every matching detached session.
  * Provider and footer counts are recomputed from the selected rows.
  *
- * Parameters: payload - normalized ACC document; windows - live Shell window descriptors.
+ * Parameters: payload - normalized ACC document; windows - live Shell window descriptors;
+ * renames - temporary session-to-window associations awaiting the renamed title.
  * Returns: payload containing only agents backed by open windows.
  */
-function scopePayloadToWindows(payload, windows) {
-    print(`payload=${payload} windows=${windows}`);
+function scopePayloadToWindows(payload, windows, renames) {
+    print(`payload=${payload} windows=${windows} renames=${renames}`);
     const candidates = [];
     for (const provider of payload.providers) {
         const agents = Array.isArray(provider.agents) ? provider.agents : [];
@@ -771,7 +774,25 @@ function scopePayloadToWindows(payload, windows) {
     }
 
     const selected = new Map();
+    const reservedWindows = new Set();
+    // Window title notifications can precede the matching tracker snapshot, or
+    // vice versa. Reserve the same open window before trying title matches.
+    for (const [sessionId, rename] of renames ?? []) {
+        const window = windows.find(current => current.sequence === rename.sequence);
+        const agent = candidates.find(candidate => candidate.agent.session_id === sessionId)?.agent;
+        if (!window || !agent || rename.expiresAt <= Date.now()) {
+            renames.delete(sessionId);
+            continue;
+        }
+        selected.set(agent, window);
+        reservedWindows.add(window);
+        if (agent.title !== rename.previousTitle &&
+            agentWindowMatchScore(agent, window.title))
+            renames.delete(sessionId);
+    }
     for (const window of windows) {
+        if (reservedWindows.has(window))
+            continue;
         let best = null;
         let bestScore = 0;
         for (const candidate of candidates) {
@@ -802,6 +823,7 @@ function scopePayloadToWindows(payload, windows) {
                     workspace: match.workspace,
                     current_workspace: match.current,
                     focused: match.focused,
+                    windowSequence: match.sequence,
                 };
             })
             .sort((left, right) => compareWorkspaceEntries(
@@ -1879,7 +1901,7 @@ class AccModelStatusButton extends PanelMenu.Button {
                 win.is_on_all_workspaces())
                 workspace = activeWorkspaceNumber;
             windows.push({title, monitor, workspace, current,
-                focused: win === focusedWindow});
+                focused: win === focusedWindow, sequence: win.get_stable_sequence()});
         }
         print(windows);
         return windows;
@@ -1953,7 +1975,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         const published = readPayload(this._file);
         const windows = this._openWindowDescriptors();
         const payload = published
-            ? withWindowDisplayIds(scopePayloadToWindows(published, windows),
+            ? withWindowDisplayIds(scopePayloadToWindows(published, windows, this._taskRenameWindows),
                 readWindowDisplayIds(this._file.get_parent().get_child('outline_window_index.json')))
             : null;
         const stale = published ? ageSeconds(published.updatedAt) > STALE_SECONDS : false;
@@ -2048,27 +2070,31 @@ class AccModelStatusButton extends PanelMenu.Button {
         const sessionId = String(agent.session_id || '').trim();
         const keepBinding = this._taskHoverCell === cell &&
             this._taskRenameBinding?.sessionId === sessionId;
-        if (keepBinding)
-            this._taskHoverPopup.destroy();
-        else
+        if (!keepBinding)
             this._hideTaskHover();
         const item = this._agentMenuItem(agent, provider, codexInstanceCount, false);
         item.add_style_class_name('ams-task-hover-content');
         item.reactive = false;
         item.can_focus = false;
-        const popup = new BoxPointer.BoxPointer(St.Side.BOTTOM, {reactive: false});
-        popup.add_style_class_name('popup-menu-boxpointer');
-        popup.add_style_class_name('ams-task-hover');
-        popup.bin.set_child(item);
-        Main.layoutManager.addChrome(popup);
-        popup.setPosition(cell, 0.5);
-        this._taskHoverCell = cell;
-        this._taskHoverPopup = popup;
-        popup.open(BoxPointer.PopupAnimation.NONE);
-        if (keepBinding)
-            this._taskRenameBinding.label = item._amsTitle;
-        else if (sessionId && item._amsTitle)
-            this._watchTaskRename(item._amsTitle, sessionId);
+        if (keepBinding) {
+            const bin = this._taskHoverPopup.bin;
+            const previous = bin.get_child();
+            bin.set_child(item);
+            previous.destroy();
+            Object.assign(this._taskRenameBinding, {label: item._amsTitle, sequence: agent.windowSequence});
+        } else {
+            const popup = new BoxPointer.BoxPointer(St.Side.BOTTOM, {reactive: false});
+            popup.add_style_class_name('popup-menu-boxpointer');
+            popup.add_style_class_name('ams-task-hover');
+            popup.bin.set_child(item);
+            Main.layoutManager.addChrome(popup);
+            popup.setPosition(cell, 0.5);
+            this._taskHoverCell = cell;
+            this._taskHoverPopup = popup;
+            popup.open(BoxPointer.PopupAnimation.NONE);
+            if (sessionId && item._amsTitle)
+                this._watchTaskRename(item._amsTitle, sessionId, agent.windowSequence);
+        }
         print(undefined);
     }
 
@@ -2090,13 +2116,9 @@ class AccModelStatusButton extends PanelMenu.Button {
      */
     _releaseTaskRename() {
         print(`this=${this}`);
-        const editor = this._taskRename;
+        this._endTaskRename();
         const binding = this._taskRenameBinding;
-        this._taskRename = this._taskRenameBinding = null;
-        if (editor?.signal)
-            global.stage.disconnect(editor.signal);
-        if (editor?.grab)
-            Main.popModal(editor.grab);
+        this._taskRenameBinding = null;
         if (binding) {
             global.display.disconnect(binding.signal);
             global.display.ungrab_accelerator(binding.action);
@@ -2105,12 +2127,31 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Watch F2 only while a registered instance's preview is visible.
-     * Parameters: this - status button; label - preview title actor; sessionId - stable ACC session id.
+    /** Restore the title label in place and release modal keyboard focus.
+     * Parameters: this - status button owning the editor.
      * Returns: undefined.
      */
-    _watchTaskRename(label, sessionId) {
-        print(`this=${this} label=${label} sessionId=${sessionId}`);
+    _endTaskRename() {
+        print(`this=${this}`);
+        const editor = this._taskRename;
+        if (editor?.grab) {
+            global.stage.disconnect(editor.signal);
+            editor.label.visible = true;
+            editor.entry.destroy();
+            this._taskHoverPopup.reactive = false;
+            Main.popModal(editor.grab);
+        }
+        this._taskRename = null;
+        print(undefined);
+    }
+
+    /** Watch F2 only while a registered instance's preview is visible.
+     * Parameters: this - status button; label - preview title actor; sessionId - stable ACC session id;
+     * sequence - stable identifier of the Shell window matched to that session.
+     * Returns: undefined.
+     */
+    _watchTaskRename(label, sessionId, sequence) {
+        print(`this=${this} label=${label} sessionId=${sessionId} sequence=${sequence}`);
         const action = global.display.grab_accelerator('F2', Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
         if (action) {
             Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NORMAL);
@@ -2118,7 +2159,7 @@ class AccModelStatusButton extends PanelMenu.Button {
                 if (selected === action && this._taskHoverCell?.hover && !this._taskRename)
                     this._beginTaskRename(this._taskRenameBinding.label, sessionId);
             });
-            this._taskRenameBinding = {action, signal, label, sessionId};
+            this._taskRenameBinding = {action, signal, label, sessionId, sequence};
         }
         print(undefined);
     }
@@ -2165,27 +2206,36 @@ class AccModelStatusButton extends PanelMenu.Button {
             } else if (event.type() === Clutter.EventType.BUTTON_PRESS) {
                 const target = _stage.get_event_actor(event);
                 if (target !== popup && (!target || !popup.contains(target))) {
-                    this._finishTaskRename(sessionId, '');
+                    this._hideTaskHover();
                     return Clutter.EVENT_STOP;
                 }
             }
             return Clutter.EVENT_PROPAGATE;
         });
-        Object.assign(editor, {grab, signal});
+        Object.assign(editor, {grab, signal, entry, label});
         entry.clutter_text.grab_key_focus();
         entry.clutter_text.set_selection(0, -1);
         print(undefined);
     }
 
-    /** Close the editor and hand a submitted draft to ACC's summary owner.
+    /** Restore the hover title and send any draft to ACC with its live window association.
      * Parameters: this - status button; sessionId - stable ACC id; draft - submitted title or empty on cancel.
      * Returns: undefined.
      */
     _finishTaskRename(sessionId, draft) {
         print(`this=${this} sessionId=${sessionId} draft=${draft}`);
-        this._hideTaskHover();
-        this._queueRefresh();
-        if (draft.trim())
+        const {label, sequence} = this._taskRenameBinding;
+        const submit = Boolean(draft.trim());
+        if (submit && sequence !== undefined) {
+            this._taskRenameWindows ??= new Map();
+            this._taskRenameWindows.set(sessionId, {
+                sequence, previousTitle: label.text, expiresAt: Date.now() + RENAME_MATCH_TIMEOUT_MS,
+            });
+        }
+        this._endTaskRename();
+        if (!this._taskHoverCell?.hover)
+            this._hideTaskHover();
+        if (submit)
             this._renameTask(sessionId, draft);
         print(undefined);
     }
@@ -2197,6 +2247,13 @@ class AccModelStatusButton extends PanelMenu.Button {
     _renameTask(sessionId, draft) {
         print(`this=${this} sessionId=${sessionId} draft=${draft}`);
         const acc = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'agent-command-center']);
+        const claim = this._taskRenameWindows?.get(sessionId);
+        const failed = message => {
+            if (claim && this._taskRenameWindows?.get(sessionId) === claim)
+                this._taskRenameWindows.delete(sessionId);
+            Main.notifyError('Could not rename task', message);
+            this._queueRefresh();
+        };
         try {
             const launcher = new Gio.SubprocessLauncher({
                 flags: Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE,
@@ -2207,15 +2264,15 @@ class AccModelStatusButton extends PanelMenu.Button {
                 try {
                     const [, , stderr] = process.communicate_utf8_finish(result);
                     if (!process.get_successful())
-                        Main.notifyError('Could not rename task', String(stderr || '').trim().split('\n').at(-1) || 'ACC rename failed');
+                        failed(String(stderr || '').trim().split('\n').at(-1) || 'ACC rename failed');
                     else
                         this._queueRefresh();
                 } catch (error) {
-                    Main.notifyError('Could not rename task', error.message);
+                    failed(error.message);
                 }
             });
         } catch (error) {
-            Main.notifyError('Could not rename task', error.message);
+            failed(error.message);
         }
         print(undefined);
     }
