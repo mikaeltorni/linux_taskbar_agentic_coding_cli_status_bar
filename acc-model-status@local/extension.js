@@ -2024,15 +2024,24 @@ class AccModelStatusButton extends PanelMenu.Button {
      * Returns: undefined.
      */
     _syncTaskHover(cell, agent, provider, codexInstanceCount) {
-        if (this._taskConfirmation) {
+        print(`this=${this} cell=${cell} agent=${agent} provider=${provider} codexInstanceCount=${codexInstanceCount}`);
+        if (this._taskConfirmation || this._taskRename) {
+            print(undefined);
             return;
         }
         if (!cell.hover || this.menu.isOpen) {
             if (this._taskHoverCell === cell)
                 this._hideTaskHover();
+            print(undefined);
             return;
         }
-        this._hideTaskHover();
+        const sessionId = String(agent.session_id || '').trim();
+        const keepBinding = this._taskHoverCell === cell &&
+            this._taskRenameBinding?.sessionId === sessionId;
+        if (keepBinding)
+            this._taskHoverPopup.destroy();
+        else
+            this._hideTaskHover();
         const item = this._agentMenuItem(agent, provider, codexInstanceCount, false);
         item.add_style_class_name('ams-task-hover-content');
         item.reactive = false;
@@ -2046,16 +2055,156 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._taskHoverCell = cell;
         this._taskHoverPopup = popup;
         popup.open(BoxPointer.PopupAnimation.NONE);
+        if (keepBinding)
+            this._taskRenameBinding.label = item._amsTitle;
+        else if (sessionId && item._amsTitle)
+            this._watchTaskRename(item._amsTitle, sessionId);
+        print(undefined);
     }
 
-    /** Remove the anchored preview and release its actor.
+    /** Remove the anchored preview and release its keyboard and pointer handlers.
      * Parameters: this - status button owning the optional preview.
      * Returns: undefined.
      */
     _hideTaskHover() {
+        if (this._taskRename || this._taskRenameBinding)
+            this._releaseTaskRename();
         this._taskHoverPopup?.destroy();
         this._taskHoverPopup = null;
         this._taskHoverCell = null;
+    }
+
+    /** Release an active rename shortcut and any modal focus it acquired.
+     * Parameters: this - status button owning the input handlers.
+     * Returns: undefined.
+     */
+    _releaseTaskRename() {
+        print(`this=${this}`);
+        const editor = this._taskRename;
+        const binding = this._taskRenameBinding;
+        this._taskRename = this._taskRenameBinding = null;
+        if (editor?.signal)
+            global.stage.disconnect(editor.signal);
+        if (editor?.grab)
+            Main.popModal(editor.grab);
+        if (binding) {
+            global.display.disconnect(binding.signal);
+            global.display.ungrab_accelerator(binding.action);
+            Main.wm.allowKeybinding(Meta.external_binding_name_for_action(binding.action), Shell.ActionMode.NONE);
+        }
+        print(undefined);
+    }
+
+    /** Watch F2 only while a registered instance's preview is visible.
+     * Parameters: this - status button; label - preview title actor; sessionId - stable ACC session id.
+     * Returns: undefined.
+     */
+    _watchTaskRename(label, sessionId) {
+        print(`this=${this} label=${label} sessionId=${sessionId}`);
+        const action = global.display.grab_accelerator('F2', Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
+        if (action) {
+            Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NORMAL);
+            const signal = global.display.connect('accelerator-activated', (_display, selected) => {
+                if (selected === action && this._taskHoverCell?.hover && !this._taskRename)
+                    this._beginTaskRename(this._taskRenameBinding.label, sessionId);
+            });
+            this._taskRenameBinding = {action, signal, label, sessionId};
+        }
+        print(undefined);
+    }
+
+    /** Replace the title label with a focused entry in the existing hover row.
+     * Parameters: this - status button; label - current title actor; sessionId - stable ACC session id.
+     * Returns: undefined.
+     */
+    _beginTaskRename(label, sessionId) {
+        print(`this=${this} label=${label} sessionId=${sessionId}`);
+        const editor = this._taskRename = {};
+        const grab = Main.pushModal(global.stage, {actionMode: Shell.ActionMode.POPUP});
+        if (!(grab.get_seat_state() & Clutter.GrabState.KEYBOARD)) {
+            Main.popModal(grab);
+            this._taskRename = null;
+            print(undefined);
+            return;
+        }
+
+        const popup = this._taskHoverPopup;
+        const entry = new St.Entry({
+            text: label.text,
+            accessible_name: 'Task title',
+            style_class: 'ams-task-title-entry',
+            y_align: Clutter.ActorAlign.CENTER,
+            width: Math.max(120, label.width),
+            can_focus: true,
+        });
+        const row = label.get_parent();
+        row.insert_child_at_index(entry, row.get_children().indexOf(label));
+        label.visible = false;
+        popup.reactive = true;
+        const signal = global.stage.connect('captured-event', (_stage, event) => {
+            if (event.type() === Clutter.EventType.KEY_PRESS) {
+                const key = event.get_key_symbol();
+                if (key === Clutter.KEY_Return || key === Clutter.KEY_KP_Enter) {
+                    this._finishTaskRename(sessionId, entry.get_text());
+                    return Clutter.EVENT_STOP;
+                }
+                if (key === Clutter.KEY_Escape) {
+                    this._finishTaskRename(sessionId, '');
+                    return Clutter.EVENT_STOP;
+                }
+            } else if (event.type() === Clutter.EventType.BUTTON_PRESS) {
+                const target = _stage.get_event_actor(event);
+                if (target !== popup && (!target || !popup.contains(target))) {
+                    this._finishTaskRename(sessionId, '');
+                    return Clutter.EVENT_STOP;
+                }
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
+        Object.assign(editor, {grab, signal});
+        entry.clutter_text.grab_key_focus();
+        entry.clutter_text.set_selection(0, -1);
+        print(undefined);
+    }
+
+    /** Close the editor and hand a submitted draft to ACC's summary owner.
+     * Parameters: this - status button; sessionId - stable ACC id; draft - submitted title or empty on cancel.
+     * Returns: undefined.
+     */
+    _finishTaskRename(sessionId, draft) {
+        print(`this=${this} sessionId=${sessionId} draft=${draft}`);
+        this._hideTaskHover();
+        this._queueRefresh();
+        if (draft.trim())
+            this._renameTask(sessionId, draft);
+        print(undefined);
+    }
+
+    /** Run the installed summary helper for the selected session and report failures.
+     * Parameters: this - status button; sessionId - stable ACC id; draft - submitted title.
+     * Returns: undefined.
+     */
+    _renameTask(sessionId, draft) {
+        print(`this=${this} sessionId=${sessionId} draft=${draft}`);
+        const helper = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'summary_rename.py']);
+        const argv = ['python3', helper, this._file.get_parent().get_path(), sessionId, draft];
+        try {
+            const child = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE);
+            child.communicate_utf8_async(null, null, (process, result) => {
+                try {
+                    const [, , stderr] = process.communicate_utf8_finish(result);
+                    if (!process.get_successful())
+                        Main.notifyError('Could not rename task', String(stderr || '').trim().split('\n').at(-1) || 'ACC rename failed');
+                    else
+                        this._queueRefresh();
+                } catch (error) {
+                    Main.notifyError('Could not rename task', error.message);
+                }
+            });
+        } catch (error) {
+            Main.notifyError('Could not rename task', error.message);
+        }
+        print(undefined);
     }
 
     /** Arm an above-instance confirmation containing the task's colored details.
@@ -2567,12 +2716,13 @@ class AccModelStatusButton extends PanelMenu.Button {
         }
         row.add_child(badge);
 
-        if (agent.title) {
-            row.add_child(new St.Label({
-                text: `${agent.title}`,
+        if (agent.title || (!track && agent.session_id)) {
+            item._amsTitle = new St.Label({
+                text: String(agent.title || ''),
                 style_class: 'ams-agent-title',
                 y_align: Clutter.ActorAlign.CENTER,
-            }));
+            });
+            row.add_child(item._amsTitle);
         }
 
         const origin = [];
