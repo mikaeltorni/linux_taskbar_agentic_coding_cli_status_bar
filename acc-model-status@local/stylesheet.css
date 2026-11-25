@@ -147,6 +147,12 @@
   padding: 4px 6px;
 }
 
+.ams-panel-question-heading {
+  color: #ffb454;
+  font-weight: bold;
+  padding: 0 8px;
+}
+
 .ams-active {
   color: #8ff0a4;
 }
