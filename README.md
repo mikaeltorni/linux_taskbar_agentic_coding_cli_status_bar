@@ -446,7 +446,8 @@ ellipsizing longer text.
 Hover a registered ACC agent's instance tile and press **F2** to rename it.
 The title becomes a focused text field in the same hover card, with the
 current title selected. **Enter** saves through ACC's session rename command
-and **Esc** cancels. A blank title leaves the summary unchanged.
+and **Esc** cancels. A blank title leaves the summary unchanged. Keep the
+pointer on the tile to see the saved title appear in the same hover card.
 
 Progress bars are grouped by ascending workspace number, with agents ordered
 by their terminal window numbers within each group. Larger round grey dots
