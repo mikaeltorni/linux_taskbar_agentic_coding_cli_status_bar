@@ -419,6 +419,11 @@ human prompt below the session details when available. Goal text is purple,
 prompt text is gray, and hover previews use the available row width before
 ellipsizing longer text.
 
+Hover a registered ACC agent's instance tile and press **F2** to rename it.
+The title becomes a focused text field in the same hover card, with the
+current title selected. **Enter** saves through ACC's session rename command
+and **Esc** cancels. A blank title leaves the summary unchanged.
+
 Progress bars are grouped by ascending workspace number, with agents ordered
 by their terminal window numbers within each group. Larger round grey dots
 separate workspace groups across the full taskbar height. A 13.5px workspace
