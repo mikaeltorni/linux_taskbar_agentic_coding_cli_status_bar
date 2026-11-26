@@ -1,0 +1,151 @@
+//! Exercise the published Vibe quota through the poller's read-only RPC.
+
+use std::{fs, os::unix::fs::PermissionsExt};
+
+use agentic_cli_status::poller::{poll_once, status_path, PollHooks};
+use serde_json::{json, Value};
+
+/// Recover from a failed usage read before the normal cache expires.
+/// Parameters: none.
+/// Returns: None.
+#[test]
+fn vibe_recovers_from_missing_billing_metadata() {
+    println!("parameters=none");
+    let sandbox = tempfile::tempdir().unwrap();
+    let home = sandbox.path();
+    let config = home.join("config/agentic-cli-status");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("config.json"),
+        r#"{"tmux":{"enabled":false},"clis":{"codex":{"enabled":false},"vibe":{"enabled":true}}}"#,
+    )
+    .unwrap();
+    // This integration test has its own process and never reads live state.
+    std::env::set_var("XDG_CONFIG_HOME", home.join("config"));
+    std::env::set_var("XDG_STATE_HOME", home.join("state"));
+    std::env::set_var("CODEX_AGENT_TRACKER_STATE_DIR", home.join("tracker"));
+    let bin = home.join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    let server = bin.join("vibe-app-server");
+    fs::write(
+        &server,
+        r#"#!/bin/sh
+read -r request
+case "$request" in *'"method":"initialize"'*) ;; *) exit 1 ;; esac
+printf '%s\n' '{"id":1,"result":{}}'
+read -r request
+case "$request" in *'"method":"initialized"'*) ;; *) exit 1 ;; esac
+read -r request
+case "$request" in *'"method":"session/start"'*'"kind":"ephemeral"'*) ;; *) exit 1 ;; esac
+printf '%s\n' '{"id":2,"result":{"state":{"session":{"id":"test-session"}}}}'
+read -r request
+case "$request" in *'"method":"account/read"'*'"sessionId":"test-session"'*) ;; *) exit 1 ;; esac
+printf '%s\n' fetch >> "$HOME/vibe-requests"
+printf '{"id":3,"result":{"account":{"budget":%s}}}\n' "$(cat "$HOME/budget.json")"
+while read -r request; do exit 1; done
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&server, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let budget = home.join("budget.json");
+    let mut previous = None;
+    for (now, reply, fetches, observed_at, used_percent, reset_at) in [
+        (1000, json!(null), 1, None, None, None),
+        (
+            1029,
+            json!({"usagePercentage": 4.25, "resetAt": 1200}),
+            1,
+            None,
+            None,
+            None,
+        ),
+        (
+            1030,
+            json!({"usagePercentage": 4.25, "resetAt": 1200}),
+            2,
+            Some(1030),
+            Some(4.25),
+            Some(1200),
+        ),
+        (
+            1199,
+            json!({"usagePercentage": 8.0, "resetAt": 1200}),
+            2,
+            Some(1030),
+            Some(4.25),
+            Some(1200),
+        ),
+        (1200, json!(null), 3, None, None, None),
+        (
+            1230,
+            json!({"usagePercentage": 0.0, "resetAt": 2200}),
+            4,
+            Some(1230),
+            Some(0.0),
+            Some(2200),
+        ),
+        (
+            1529,
+            json!({"usagePercentage": 1.0, "resetAt": 2200}),
+            4,
+            Some(1230),
+            Some(0.0),
+            Some(2200),
+        ),
+        (
+            1530,
+            json!({"usagePercentage": 1.0, "resetAt": 2200}),
+            5,
+            Some(1530),
+            Some(1.0),
+            Some(2200),
+        ),
+    ] {
+        fs::write(&budget, reply.to_string()).unwrap();
+        let status = poll_once(
+            Some(home),
+            previous.as_ref(),
+            Some(f64::from(now)),
+            None,
+            None,
+            &PollHooks::default(),
+        );
+        let published: Value =
+            serde_json::from_slice(&fs::read(status_path(Some(home))).unwrap()).unwrap();
+        let vibe = &published["clis"]["vibe"];
+        assert_eq!(vibe["enabled"], true, "tick {now}");
+        assert_eq!(vibe["available"], observed_at.is_some(), "tick {now}");
+        assert_eq!(vibe["source"], "vibe_account_read", "tick {now}");
+        assert_eq!(
+            vibe["observed_at"].as_f64(),
+            observed_at.map(f64::from),
+            "tick {now}"
+        );
+        if let (Some(used_percent), Some(reset_at)) = (used_percent, reset_at) {
+            assert_eq!(vibe["windows"][0]["label"], "month", "tick {now}");
+            assert_eq!(
+                vibe["windows"][0]["used_percent"], used_percent,
+                "tick {now}"
+            );
+            assert_eq!(vibe["windows"][0]["resets_at"], reset_at, "tick {now}");
+            assert!(vibe["error"].is_null(), "tick {now}");
+        } else {
+            assert_eq!(vibe["windows"], json!([]), "tick {now}");
+            assert_eq!(
+                vibe["error"], "Vibe monthly allowance unavailable",
+                "tick {now}"
+            );
+        }
+        assert_eq!(
+            fs::read_to_string(home.join("vibe-requests"))
+                .unwrap()
+                .lines()
+                .count(),
+            fetches,
+            "tick {now}"
+        );
+        previous = Some(status);
+    }
+    println!("None");
+}

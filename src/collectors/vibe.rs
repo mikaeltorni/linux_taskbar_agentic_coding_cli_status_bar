@@ -13,6 +13,7 @@ use crate::collectors::to_epoch;
 use crate::snapshot::{snapshot, Window};
 
 const FETCH_INTERVAL: f64 = 300.0;
+const RETRY_INTERVAL: f64 = 30.0;
 const SOURCE: &str = "vibe_account_read";
 
 /// Wait for one RPC result while ignoring events and unrelated responses.
@@ -128,15 +129,22 @@ fn read_allowance(home: &Path) -> Option<(Window, bool)> {
 }
 
 /// Publish the Vibe quota without spending model usage.
-/// Parameters: home - Vibe user's home; last - previous poll result; now - current epoch seconds.
+/// Parameters: home - Vibe user's home; last - previous poll result for the read cadence; now - current epoch seconds.
 /// Returns: shared CLI snapshot with the monthly window or a missing-data reason.
 pub fn collect_vibe(home: &Path, last: Option<&Value>, now: f64) -> Value {
     println!("home={home:?}, has_last={}, now={now}", last.is_some());
     let reading = last
         .filter(|value| {
+            // A startup network failure should not suppress the tile for an
+            // entire successful-read interval after connectivity returns.
+            let interval = if value["error"].is_null() {
+                FETCH_INTERVAL
+            } else {
+                RETRY_INTERVAL
+            };
             value["fetch_at"].as_f64().is_some_and(|at| {
                 now >= at
-                    && now - at < FETCH_INTERVAL
+                    && now - at < interval
                     && !value["windows"][0]["resets_at"]
                         .as_i64()
                         .is_some_and(|reset| at < reset as f64 && reset as f64 <= now)
