@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use regex::Regex;
 
-use crate::collectors::codex_home_authenticated;
+use crate::collectors::{codex::load_codex_account_instances, codex_home_authenticated};
 use crate::config::slash_command;
 use crate::logging;
 
@@ -208,7 +208,7 @@ pub fn acc_login_console_command(home: &Path, instance_id: i64) -> Vec<String> {
     argv
 }
 
-/// Launch `acc ca instance login N` without waiting for its terminal.
+/// Launch `acc ca instance login N` for an explicitly configured multi-account setup.
 ///
 /// ACC keeps one console per account, so a repeated request reuses it.
 ///
@@ -216,6 +216,19 @@ pub fn acc_login_console_command(home: &Path, instance_id: i64) -> Vec<String> {
 /// Returns: true when the ACC command started.
 fn spawn_acc_login_console(home: &Path, instance_id: i64) -> bool {
     println!("home={} instance_id={instance_id}", home.display());
+    let accounts = load_codex_account_instances(home);
+    let has_multiple_accounts = accounts
+        .iter()
+        .find(|account| account.id == instance_id)
+        .is_some_and(|target| {
+            accounts
+                .iter()
+                .any(|account| account.id != target.id && account.home != target.home)
+        });
+    if !has_multiple_accounts {
+        println!("false");
+        return false;
+    }
     let argv = acc_login_console_command(home, instance_id);
     if !Path::new(&argv[0]).is_file() {
         logging::warn(format!(
@@ -645,6 +658,11 @@ fn console_started_before_auth(tmux: &dyn TmuxRunner, pid: &str, home: &Path) ->
 /// Homes without ``auth.json`` are not started: a bare ``codex`` TUI there
 /// opens a ChatGPT login browser every few seconds. After login lands, a
 /// console that started beforehand is rebuilt so that loop dies.
+///
+/// Parameters: session - tmux session name; cli_ids - configured monitoring
+///     providers; home - user home; tmux - command runner; available - tmux
+///     availability; codex_consoles - account-specific Codex windows.
+/// Returns: whether the debug session exists or was created.
 pub fn ensure_console(
     session: &str,
     cli_ids: &[String],
@@ -653,8 +671,13 @@ pub fn ensure_console(
     available: bool,
     codex_consoles: &[CodexConsole],
 ) -> bool {
+    println!(
+        "session={session} cli_ids={cli_ids:?} home={} tmux={tmux:p} available={available} codex_consoles={codex_consoles:?}",
+        home.display()
+    );
     if !available {
         logging::warn("tmux not installed; console disabled");
+        println!("false");
         return false;
     }
     let has = tmux.run(&["has-session".into(), "-t".into(), session.into()]);
@@ -671,11 +694,11 @@ pub fn ensure_console(
         existing = listed.1.split_whitespace().map(str::to_string).collect();
     }
     let wants_codex = cli_ids.iter().any(|id| id == "codex");
-    // Every window the session should end up with: one per non-Codex CLI plus
-    // one per registered Codex account.
+    // Grok and Claude start in the user's terminal. A detached TUI can initiate
+    // interactive authentication before the poller has captured any output.
     let mut desired: Vec<DesiredWindow> = Vec::new();
     for cli_id in cli_ids {
-        if cli_id == "codex" {
+        if cli_id == "codex" || uses_manual_console(cli_id) {
             continue;
         }
         desired.push(DesiredWindow {
@@ -772,6 +795,7 @@ pub fn ensure_console(
                     "failed to create tmux session {session}: {}",
                     result.2.trim()
                 ));
+                println!("false");
                 return false;
             }
         } else {
@@ -792,7 +816,32 @@ pub fn ensure_console(
             "created console window {window} in session {session}"
         ));
     }
+    println!("{created_any}");
     created_any
+}
+
+/// Identify providers whose sessions must be opened in a user terminal.
+/// Parameters: cli_id - configured monitoring provider.
+/// Returns: whether the provider requires manual startup.
+fn uses_manual_console(cli_id: &str) -> bool {
+    println!("cli_id={cli_id}");
+    let manual = matches!(cli_id, "grok" | "claude_code");
+    println!("{manual}");
+    manual
+}
+
+/// Check whether a manually opened provider pane can accept a usage command.
+/// Parameters: text - captured pane output, which may include a login prompt.
+/// Returns: whether the pane has drawn without showing interactive sign-in.
+fn manual_console_accepts_keys(text: &str) -> bool {
+    println!("captured_text_bytes={}", text.len());
+    let prompt = text.to_ascii_lowercase();
+    let accepts = !prompt.trim().is_empty()
+        && !["sign in", "sign-in", "log in", "login", "authenticate", "authorization code"]
+            .iter()
+            .any(|marker| prompt.contains(marker));
+    println!("{accepts}");
+    accepts
 }
 
 fn send_slash(tmux: &dyn TmuxRunner, target: &str, command: &str, sleeper: &dyn Fn(f64)) -> bool {
@@ -1007,6 +1056,13 @@ fn capture_cli_rate_limits(
         return None;
     };
     let is_codex = cli_id == "codex";
+    let manual = uses_manual_console(cli_id);
+    if manual
+        && !capture_pane(tmux, target).is_some_and(|before| manual_console_accepts_keys(&before))
+    {
+        println!("None");
+        return None;
+    }
     if is_codex
         && !capture_pane(tmux, target).is_some_and(|before| codex_pane_accepts_keys(tmux, window, &before))
     {
@@ -1027,6 +1083,10 @@ fn capture_cli_rate_limits(
         println!("None");
         return None;
     };
+    if manual && !manual_console_accepts_keys(&text) {
+        println!("None");
+        return None;
+    }
     if is_codex {
         if !codex_pane_accepts_keys(tmux, window, &text) {
             println!("None");
@@ -1141,7 +1201,7 @@ mod tests {
         let sandbox = Sandbox::new();
         let bin = sandbox.home.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
-        for name in ["claude", "codex"] {
+        for name in ["opencode", "codex"] {
             std::fs::write(bin.join(name), "#!/bin/sh\n").unwrap();
             use std::os::unix::fs::PermissionsExt;
             let mut p = std::fs::metadata(bin.join(name)).unwrap().permissions();
@@ -1161,7 +1221,7 @@ mod tests {
         };
         assert!(ensure_console(
             "acs",
-            &["claude_code".into(), "codex".into()],
+            &["opencode_go".into(), "codex".into()],
             &sandbox.home,
             &tmux,
             true,
@@ -1555,19 +1615,108 @@ mod tests {
         println!("None");
     }
 
-    /// Non-Codex consoles keep their existing slash-command path.
+    /// Manually opened and signed-in provider consoles still accept usage commands.
     ///
     /// Parameters: none.
     /// Returns: None.
     #[test]
-    fn grok_console_is_driven_without_a_sign_in_probe() {
+    fn signed_in_manual_consoles_still_refresh_usage() {
         println!("parameters=none");
-        let tmux = fake_with_captures(&["Grok usage: 10% used\n"]);
-        let text = refresh_and_capture("acs", "grok", "grok", &noop_sleep, &tmux).unwrap();
-        assert!(text.contains("10% used"));
-        assert!(send_keys_calls(&tmux)
-            .iter()
-            .any(|c| c.last().map(String::as_str) == Some("Enter")));
+        for provider in ["grok", "claude_code"] {
+            let tmux = fake_with_captures(&["Ready > ", "Usage: 10% used\n"]);
+            let text = refresh_and_capture("acs", provider, provider, &noop_sleep, &tmux).unwrap();
+            assert!(text.contains("10% used"));
+            assert!(send_keys_calls(&tmux)
+                .iter()
+                .any(|c| c.last().map(String::as_str) == Some("Enter")));
+        }
+        println!("None");
+    }
+
+    /// Keep first-run Grok and Claude sign-in in their user's terminal.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn grok_and_claude_never_start_detached_logins() {
+        println!("parameters=none");
+        let sandbox = Sandbox::new();
+        let bin = sandbox.home.join(".local/bin");
+        fs::create_dir_all(&bin).unwrap();
+        for program in ["grok", "claude"] {
+            fs::write(bin.join(program), "#!/bin/sh\nexit 0\n").unwrap();
+        }
+        let tmux = FakeTmux {
+            calls: Mutex::new(Vec::new()),
+            has_session: false,
+            captures: Mutex::new(Vec::new()),
+            codex_home_env: None,
+        };
+        assert!(!ensure_console(
+            "acs",
+            &["grok".into(), "claude_code".into()],
+            &sandbox.home,
+            &tmux,
+            true,
+            &[],
+        ));
+        let calls = tmux.calls.lock().unwrap();
+        assert!(!calls.iter().any(|args| matches!(args[0].as_str(), "new-window" | "new-session")));
+        println!("None");
+    }
+
+    /// Do not type into a blank or signed-out provider pane from an older poller.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn manual_provider_login_panes_receive_no_keys() {
+        println!("parameters=none");
+        for (provider, pane) in [
+            ("grok", "Continue in your browser to sign in"),
+            ("grok", ""),
+            ("claude_code", "Select login method"),
+            ("claude_code", " "),
+        ] {
+            let tmux = fake_with_captures(&[pane]);
+            assert!(
+                refresh_and_capture("acs", provider, provider, &noop_sleep, &tmux).is_none(),
+                "{provider}: {pane:?}"
+            );
+            assert!(send_keys_calls(&tmux).is_empty(), "{provider}: {pane:?}");
+        }
+        let tmux = fake_with_captures(&["Ready > ", "Continue in your browser to sign in"]);
+        assert!(refresh_and_capture("acs", "grok", "grok", &noop_sleep, &tmux).is_none());
+        let calls = tmux.calls.lock().unwrap();
+        let last_capture = calls.iter().rposition(|args| args[0] == "capture-pane").unwrap();
+        assert!(!calls[last_capture + 1..].iter().any(|args| args[0] == "send-keys"));
+        println!("None");
+    }
+
+    /// Require a configured second account before spawning ACC login assistance.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn account_login_console_requires_registered_multiple_instances() {
+        println!("parameters=none");
+        use std::os::unix::fs::PermissionsExt;
+
+        let sandbox = Sandbox::new();
+        let acc = sandbox.home.join(".local/bin/acc");
+        fs::create_dir_all(acc.parent().unwrap()).unwrap();
+        fs::write(&acc, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&acc, fs::Permissions::from_mode(0o755)).unwrap();
+        let registry = sandbox
+            .home
+            .join(".local/state/codex-agent-tracker/codex-instances.json");
+        fs::create_dir_all(registry.parent().unwrap()).unwrap();
+
+        assert!(!spawn_acc_login_console(&sandbox.home, 1));
+        let primary = serde_json::json!({"id": 1, "home": sandbox.home.join(".codex")});
+        fs::write(&registry, serde_json::json!({"instances": [&primary]}).to_string()).unwrap();
+        assert!(!spawn_acc_login_console(&sandbox.home, 1));
+        let extra = serde_json::json!({"id": 2, "home": sandbox.home.join(".codex-account-2")});
+        fs::write(&registry, serde_json::json!({"instances": [primary, extra]}).to_string()).unwrap();
+        assert!(!spawn_acc_login_console(&sandbox.home, 3));
+        assert!(spawn_acc_login_console(&sandbox.home, 2));
         println!("None");
     }
 
