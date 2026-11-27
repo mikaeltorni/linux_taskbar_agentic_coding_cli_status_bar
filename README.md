@@ -262,19 +262,30 @@ desktop's default browser. Each source can be disabled with its
 `codex_reset_forecast.sites.<id>.enabled` setting.
 
 The taskbar menu shows a projected limit for a Codex account while ACC
-reports a running agent on that account and two recent readings from the same
+reports a running agent on that account and recent readings from the same
 reset window show rising usage. A newly started run needs its own readings.
 The projection disappears when the account goes idle, an updated reading shows
 flat usage, or the activity or usage data expires. The allowance and reset
 time are still visible. If the current rate would exhaust the allowance only
 after reset, the menu says “not expected before reset.”
 
+The projection is history-based and adaptive: the poller retains a rolling
+`usage_history` of readings for the account's current reset window (up to 240
+samples or six hours) and estimates the burn rate as an exponentially
+weighted average over the intervals between them. When the newest interval
+deviates from the established rate by more than a factor of 1.75, the change
+is flagged (`usage_rate_change`) and the estimator weights the newest
+interval much more heavily (0.85 instead of 0.3), so a sudden spike or
+slowdown moves the projection quickly; while the rate is stable the long-run
+history smooths out single noisy readings. The window JSON also carries the
+chosen `usage_rate` in percentage points per second.
+
 The poller checks on its configured interval (five seconds by default) without
 sending prompts. It uses activity reports up to 30 seconds old and quota readings
 up to two minutes apart. Run `agentic-cli-status --show` to inspect the
-published account windows and available projections. When two fresh readings
-from a running account's current window have equal usage, the JSON window
-reports `exhaustion_state: "flat"` with a freshness deadline in
+published account windows and available projections. When the newest fresh
+reading from a running account's current window shows equal usage, the JSON
+window reports `exhaustion_state: "flat"` with a freshness deadline in
 `exhaustion_valid_until`. ACC's AFK dashboard uses this state to show an
 observed rate of 0% per hour for that account.
 
@@ -376,8 +387,9 @@ remaining. Open the taskbar indicator menu for the Mistral Vibe row and its
 local reset date. ACC's AFK display also shows the local reset time.
 
 While a Vibe session is running, the poller also estimates when the monthly
-allowance will run out from consecutive account reads (up to ten minutes
-apart) and publishes `exhaustion_at`, `exhaustion_seconds` and
+allowance will run out from the retained history of consecutive account reads
+(up to ten minutes apart), using the same adaptive rate estimator as Codex
+windows, and publishes `exhaustion_at`, `exhaustion_seconds` and
 `exhaustion_state` on the `month` window. ACC's AFK dashboard renders that
 projection next to the monthly line, the same way it does for Codex windows.
 
