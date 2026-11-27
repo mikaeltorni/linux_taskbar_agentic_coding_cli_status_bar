@@ -1558,6 +1558,18 @@ const FORECAST_ACTIVITY_MAX_AGE: f64 = 30.0;
 const FORECAST_SAMPLE_MAX_AGE: f64 = 120.0;
 /// Allow for the five-minute cadence of the read-only Vibe account read.
 const VIBE_FORECAST_SAMPLE_MAX_AGE: f64 = 700.0;
+/// Retained usage samples per window for the adaptive forecast history.
+const FORECAST_HISTORY_MAX_SAMPLES: usize = 240;
+/// Maximum age of retained usage history within the current run.
+const FORECAST_HISTORY_MAX_AGE: f64 = 6.0 * 3600.0;
+/// Minimum intervals before the newest one is compared against the established rate for change detection.
+const FORECAST_MIN_RECENT_INTERVALS: usize = 2;
+/// Newest-interval to established-rate ratio outside this band is a sudden change.
+const FORECAST_CHANGE_RATIO: f64 = 1.75;
+/// EWMA weight on the newest interval rate while the burn rate looks stable.
+const FORECAST_EWMA_ALPHA_CALM: f64 = 0.3;
+/// EWMA weight on the newest interval rate right after a detected sudden change.
+const FORECAST_EWMA_ALPHA_CHANGE: f64 = 0.85;
 
 /// Load the earliest current run for each tracked session of one harness kind.
 /// Parameters: home - user home for resolving tracker state; now - current epoch seconds; kind - session kind to match.
@@ -1627,19 +1639,101 @@ fn vibe_forecast_activity(home: &Path, now: f64) -> (Option<f64>, f64) {
     result
 }
 
-/// Measure the change between two recent observations from the current run.
-/// Parameters: sample - current usage sample; baseline - earlier usage sample; started - running activity floor; max_age - maximum usable gap between the observations.
-/// Returns: elapsed seconds and quota percentage-point increase, or None for an unusable pair.
-fn observed_usage_delta(sample: &Value, baseline: &Value, started: f64, max_age: f64) -> Option<(f64, f64)> {
-    println!("sample={sample}, baseline={baseline}, started={started}, max_age={max_age}");
-    let result = sample["observed_at"].as_f64().zip(sample["used_percent"].as_f64())
-        .zip(baseline["observed_at"].as_f64().zip(baseline["used_percent"].as_f64()))
-        .and_then(|((observed, used), (earlier, previous_used))| {
-            let elapsed = observed - earlier;
-            let increase = used - previous_used;
-            (earlier >= started && elapsed > 0.0 && elapsed <= max_age
-                && increase >= 0.0).then_some((elapsed, increase))
+/// Read the retained usage history of a prior window snapshot.
+/// Parameters: window - previous tick's window with the same label and reset.
+/// Returns: retained (observed_at, used_percent) samples in time order.
+fn parse_usage_history(window: &Value) -> Vec<(f64, f64)> {
+    println!("window={window}");
+    let mut result: Vec<(f64, f64)> = window["usage_history"].as_array().into_iter().flatten()
+        .filter_map(|row| row["observed_at"].as_f64().zip(row["used_percent"].as_f64()))
+        .filter(|(at, used)| at.is_finite() && used.is_finite())
+        .collect();
+    result.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    println!("{result:?}");
+    result
+}
+
+/// Fold a fresh sample into the retained history of the current run.
+/// Parameters: history - prior retained samples; sample - current (observed_at, used_percent) reading; started - running activity floor; now - current epoch seconds.
+/// Returns: pruned history capped at FORECAST_HISTORY_MAX_SAMPLES; usage dropping inside one reset window restarts the history.
+fn retain_usage_history(mut history: Vec<(f64, f64)>, sample: (f64, f64), started: f64, now: f64) -> Vec<(f64, f64)> {
+    println!("history={history:?}, sample={sample:?}, started={started}, now={now}");
+    if history.last().is_some_and(|(_, used)| sample.1 < *used) {
+        history.clear();
+    }
+    history.retain(|(at, _)| *at >= started && *at <= now && now - *at <= FORECAST_HISTORY_MAX_AGE);
+    history.retain(|(at, _)| *at != sample.0);
+    history.push(sample);
+    history.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    if history.len() > FORECAST_HISTORY_MAX_SAMPLES {
+        history.drain(..history.len() - FORECAST_HISTORY_MAX_SAMPLES);
+    }
+    println!("{history:?}");
+    history
+}
+
+/// Per-interval burn rates between consecutive retained samples.
+/// Parameters: history - retained samples in time order.
+/// Returns: (end epoch, percentage points per second) for each interval with positive elapsed time and nonnegative increase.
+fn interval_rates(history: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    println!("history={history:?}");
+    let result: Vec<(f64, f64)> = history.windows(2)
+        .filter_map(|pair| {
+            let elapsed = pair[1].0 - pair[0].0;
+            let increase = pair[1].1 - pair[0].1;
+            (elapsed > 0.0 && increase >= 0.0).then_some((pair[1].0, increase / elapsed))
+        })
+        .collect();
+    println!("{result:?}");
+    result
+}
+
+/// Measure the average burn rate over a span of the history.
+/// Parameters: history - retained samples in time order; since - only samples at or after this epoch count.
+/// Returns: percentage points per second over the whole span, or None when fewer than two samples qualify.
+fn span_rate(history: &[(f64, f64)], since: f64) -> Option<f64> {
+    println!("history={history:?}, since={since}");
+    let first = history.iter().find(|(at, _)| *at >= since);
+    let last = history.iter().rev().find(|(at, _)| *at >= since);
+    let result = first.zip(last)
+        .and_then(|(first, last)| {
+            let elapsed = last.0 - first.0;
+            let increase = last.1 - first.1;
+            (elapsed > 0.0 && increase >= 0.0).then_some(increase / elapsed)
         });
+    println!("{result:?}");
+    result
+}
+
+/// Estimate the current burn rate from the retained history, detecting sudden changes.
+/// Parameters: history - retained samples in time order.
+/// Returns: adaptive burn rate in percentage points per second (None without a usable interval) and whether the newest interval deviates from the established rate.
+fn adaptive_burn_rate(history: &[(f64, f64)]) -> (Option<f64>, bool) {
+    println!("history={history:?}");
+    let intervals = interval_rates(history);
+    let long_rate = span_rate(history, f64::NEG_INFINITY);
+    let mut established = long_rate;
+    for (_, rate) in intervals.iter().take(intervals.len().saturating_sub(1)) {
+        established = Some(match established {
+            Some(current) => FORECAST_EWMA_ALPHA_CALM * rate + (1.0 - FORECAST_EWMA_ALPHA_CALM) * current,
+            None => *rate,
+        });
+    }
+    let changed = match (established, intervals.last()) {
+        (Some(base), Some((_, latest))) if intervals.len() >= FORECAST_MIN_RECENT_INTERVALS && base > 0.0 => {
+            *latest > base * FORECAST_CHANGE_RATIO || *latest < base / FORECAST_CHANGE_RATIO
+        }
+        _ => false,
+    };
+    let alpha = if changed { FORECAST_EWMA_ALPHA_CHANGE } else { FORECAST_EWMA_ALPHA_CALM };
+    let mut ewma = long_rate;
+    for (_, rate) in &intervals {
+        ewma = Some(match ewma {
+            Some(current) => alpha * rate + (1.0 - alpha) * current,
+            None => *rate,
+        });
+    }
+    let result = (ewma.filter(|rate| rate.is_finite()), changed);
     println!("{result:?}");
     result
 }
@@ -1669,36 +1763,56 @@ fn forecast_account_limits(
             let used = window["used_percent"].as_f64().filter(|value| (0.0..100.0).contains(value));
             let mut sample = Value::Null;
             let mut baseline = Value::Null;
+            let mut history: Vec<(f64, f64)> = Vec::new();
             let mut deadline = None;
             let mut valid_until = None;
+            let mut rate = None;
+            let mut changed = false;
             let mut state = if active_since.is_none() { "idle" } else if stale { "stale" } else { "estimating" };
             if let (Some(started), Some(reset), Some(used)) = (sample_start, reset, used) {
                 sample = json!({"used_percent": used, "observed_at": observed});
-                if let Some(prior) = prior_windows.and_then(|rows| rows.iter().find(|row| {
+                let prior = prior_windows.and_then(|rows| rows.iter().find(|row| {
                     row["label"] == window["label"] && row["resets_at"].as_f64() == Some(reset)
-                })) {
-                    let prior_sample = &prior["usage_sample"];
-                    let anchor = if prior_sample == &sample { &prior["usage_baseline"] } else { prior_sample };
-                    if let Some((elapsed, increase)) = observed_usage_delta(&sample, anchor, started, sample_max_age) {
-                        if increase > 0.0 {
-                            let at = observed + (100.0 - used) * elapsed / increase;
-                            deadline = (at.is_finite() && at > now).then_some(at);
-                        }
-                        if increase == 0.0 || deadline.is_some() {
-                            baseline = anchor.clone();
-                            valid_until = Some(activity_expires.min(observed + sample_max_age)
-                                .min(reset).min(deadline.unwrap_or(reset)));
-                            state = match deadline {
-                                Some(at) if at > reset => "after_reset",
-                                Some(_) => "active",
-                                None => "flat",
-                            };
-                        }
+                }));
+                history = retain_usage_history(
+                    prior.map(parse_usage_history).unwrap_or_default(),
+                    (observed, used),
+                    started,
+                    now,
+                );
+                let intervals = interval_rates(&history);
+                let flat = intervals.last().is_some_and(|(_, latest)| *latest <= 0.0);
+                let (adaptive, detected) = adaptive_burn_rate(&history);
+                changed = detected;
+                if flat {
+                    rate = Some(0.0);
+                } else {
+                    rate = adaptive.filter(|value| *value > 0.0);
+                    if let Some(value) = rate {
+                        let at = observed + (100.0 - used) / value;
+                        deadline = (at.is_finite() && at > now).then_some(at);
                     }
+                }
+                if rate.is_some() || deadline.is_some() {
+                    baseline = history.first()
+                        .map(|(at, used)| json!({"observed_at": at, "used_percent": used}))
+                        .unwrap_or(Value::Null);
+                    valid_until = Some(activity_expires.min(observed + sample_max_age)
+                        .min(reset).min(deadline.unwrap_or(reset)));
+                    state = match deadline {
+                        Some(at) if at > reset => "after_reset",
+                        Some(_) => "active",
+                        None => "flat",
+                    };
                 }
             }
             window["usage_sample"] = sample;
             window["usage_baseline"] = baseline;
+            window["usage_history"] = json!(history.iter()
+                .map(|(at, used)| json!({"observed_at": at, "used_percent": used}))
+                .collect::<Vec<_>>());
+            window["usage_rate"] = json!(rate);
+            window["usage_rate_change"] = json!(changed);
             window["exhaustion_at"] = json!(deadline);
             window["exhaustion_valid_until"] = json!(valid_until);
             window["exhaustion_seconds"] = json!(deadline.filter(|_| state == "active").map(|at| at - now));
@@ -2623,6 +2737,115 @@ for method, line in zip(steps, sys.stdin, strict=True):
         let next = poll_once(Some(&sandbox.home), Some(&first_poll), Some(NOW + 60.0), None, None, &later);
         assert_eq!(next["clis"]["codex"]["instances"][0]["windows"][0]["exhaustion_seconds"], json!(480.0));
         assert!(next["clis"]["codex"]["instances"][1]["windows"][0]["exhaustion_seconds"].is_null());
+        println!("None");
+    }
+
+    /// Keep a rolling per-window history, detect a sudden burn-rate spike and adapt the projection over time.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn public_poll_forecast_adapts_to_sudden_rate_changes() {
+        println!("parameters=none");
+        let sandbox = Sandbox::new();
+        configure(false);
+        let account_home = sandbox.home.join(".codex");
+        write_instance_registry(&sandbox.home, &[(1, account_home.clone())], 1);
+        fs::create_dir_all(&account_home).unwrap();
+        fs::write(account_home.join("auth.json"), json!({"tokens":{"account_id":"account-one"}}).to_string()).unwrap();
+        let hooks_at = |used: f64| PollHooks { codex_metadata_reader: Some(Arc::new(move |_, _| Ok(json!({"resets_available": 1, "timer_windows": [{"label":"5h", "used_percent": used, "resets_at": NOW + 100_000.0}]})))), ..PollHooks::default() };
+        let running = |started: f64| json!([{
+            "kind": "codex", "codex_instance": "1", "phase": "RUNNING", "run_active": true,
+            "run_started_at": chrono::DateTime::from_timestamp(started as i64, 0).unwrap().to_rfc3339()
+        }]);
+        let window = |status: Value| status["clis"]["codex"]["instances"][0]["windows"][0].clone();
+        let history_len = |status: Value| window(status)["usage_history"].as_array().map(|rows| rows.len()).unwrap_or(0);
+
+        write_forecast_activity(&sandbox.home, NOW, running(NOW - 10.0));
+        let first = poll_once(Some(&sandbox.home), None, Some(NOW), None, None, &hooks_at(10.0));
+        assert_eq!(window(first.clone())["exhaustion_state"], "estimating");
+        assert_eq!(history_len(first.clone()), 1);
+
+        write_forecast_activity(&sandbox.home, NOW + 60.0, running(NOW - 10.0));
+        let second = poll_once(Some(&sandbox.home), Some(&first), Some(NOW + 60.0), None, None, &hooks_at(20.0));
+        // 10 points in 60s: the remaining 80 points need exactly 480s.
+        assert_eq!(window(second.clone())["exhaustion_seconds"], json!(480.0));
+        assert_eq!(window(second.clone())["usage_rate_change"], json!(false));
+        assert_eq!(history_len(second.clone()), 2);
+
+        write_forecast_activity(&sandbox.home, NOW + 120.0, running(NOW - 10.0));
+        let third = poll_once(Some(&sandbox.home), Some(&second), Some(NOW + 120.0), None, None, &hooks_at(30.0));
+        // Stable rate: the projection keeps the same deadline, now 420s away.
+        let third_seconds = window(third.clone())["exhaustion_seconds"].as_f64().unwrap();
+        assert!((third_seconds - 420.0).abs() < 1e-6, "third_seconds={third_seconds}");
+        assert_eq!(window(third.clone())["usage_rate_change"], json!(false));
+        assert_eq!(history_len(third.clone()), 3);
+
+        write_forecast_activity(&sandbox.home, NOW + 180.0, running(NOW - 10.0));
+        let fourth = poll_once(Some(&sandbox.home), Some(&third), Some(NOW + 180.0), None, None, &hooks_at(60.0));
+        // Sudden spike (30 points in 60s): detected, and the projection blends toward the spike
+        // instead of trusting the last interval alone (which would give exactly 80s).
+        let fourth_window = window(fourth.clone());
+        assert_eq!(fourth_window["exhaustion_state"], "active");
+        assert_eq!(fourth_window["usage_rate_change"], json!(true));
+        let fourth_seconds = fourth_window["exhaustion_seconds"].as_f64().unwrap();
+        assert!((fourth_seconds - 88.8149).abs() < 0.01, "fourth_seconds={fourth_seconds}");
+        assert!(fourth_seconds > 80.0, "fourth_seconds={fourth_seconds}");
+        assert_eq!(history_len(fourth.clone()), 4);
+
+        write_forecast_activity(&sandbox.home, NOW + 240.0, running(NOW - 10.0));
+        let fifth = poll_once(Some(&sandbox.home), Some(&fourth), Some(NOW + 240.0), None, None, &hooks_at(90.0));
+        // The spike persists: the established rate has adapted, so no new change is reported and
+        // the projection tightens further toward the new regime.
+        let fifth_window = window(fifth.clone());
+        assert_eq!(fifth_window["usage_rate_change"], json!(false));
+        let fifth_seconds = fifth_window["exhaustion_seconds"].as_f64().unwrap();
+        assert!((fifth_seconds - 26.5475).abs() < 0.01, "fifth_seconds={fifth_seconds}");
+        assert!(fifth_seconds < fourth_seconds, "fifth_seconds={fifth_seconds}");
+        assert_eq!(history_len(fifth.clone()), 5);
+        println!("None");
+    }
+
+    /// Prune, dedupe, cap and restart the retained usage history on backwards readings.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn usage_history_retention_prunes_and_restarts() {
+        println!("parameters=none");
+        let retained = retain_usage_history(vec![(100.0, 10.0), (200.0, 20.0)], (300.0, 30.0), 150.0, 300.0);
+        assert_eq!(retained, vec![(200.0, 20.0), (300.0, 30.0)]);
+        let deduped = retain_usage_history(vec![(200.0, 20.0)], (200.0, 25.0), 0.0, 300.0);
+        assert_eq!(deduped, vec![(200.0, 25.0)]);
+        let restarted = retain_usage_history(vec![(200.0, 50.0)], (300.0, 40.0), 0.0, 300.0);
+        assert_eq!(restarted, vec![(300.0, 40.0)]);
+        let aged: Vec<(f64, f64)> = (0..10).map(|i| (i as f64 * 60.0, i as f64)).collect();
+        let pruned = retain_usage_history(aged, (FORECAST_HISTORY_MAX_AGE + 60.0, 100.0), 0.0, FORECAST_HISTORY_MAX_AGE + 60.0);
+        assert!(pruned.iter().all(|(at, _)| FORECAST_HISTORY_MAX_AGE + 60.0 - *at <= FORECAST_HISTORY_MAX_AGE));
+        let many: Vec<(f64, f64)> = (0..300).map(|i| (i as f64, i as f64)).collect();
+        let capped = retain_usage_history(many, (300.0, 300.0), 0.0, 300.0);
+        assert_eq!(capped.len(), FORECAST_HISTORY_MAX_SAMPLES);
+        assert_eq!(capped.last(), Some(&(300.0, 300.0)));
+        println!("None");
+    }
+
+    /// Classify stable, spiking and flat burn rates through the adaptive estimator.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn adaptive_burn_rate_detects_sudden_changes() {
+        println!("parameters=none");
+        let stable = vec![(0.0, 10.0), (60.0, 20.0), (120.0, 30.0)];
+        let (rate, changed) = adaptive_burn_rate(&stable);
+        assert_eq!(changed, false);
+        assert!((rate.unwrap() - 1.0 / 6.0).abs() < 1e-12, "rate={rate:?}");
+        let spiked = vec![(0.0, 10.0), (60.0, 20.0), (120.0, 30.0), (180.0, 60.0)];
+        let (rate, changed) = adaptive_burn_rate(&spiked);
+        assert_eq!(changed, true);
+        let rate = rate.unwrap();
+        assert!(rate > 1.0 / 6.0 && rate < 0.5, "rate={rate}");
+        let flat = vec![(0.0, 10.0), (60.0, 20.0), (120.0, 20.0)];
+        let (rate, changed) = adaptive_burn_rate(&flat);
+        assert_eq!(changed, true);
+        assert!(rate.unwrap() < 1.0 / 6.0, "rate={rate:?}");
         println!("None");
     }
 
