@@ -147,8 +147,7 @@ scrapes, and Cursor only GETs the spending dashboard with a session cookie.
 
 ### tmux debug console
 
-The poller maintains a detached tmux session (default `agentic-cli-status`)
-with one window per monitored CLI running that CLI's TUI. Codex windows
+The poller uses a tmux session named `agentic-cli-status` by default. Codex windows
 wait until that account's `auth.json` exists, and a pane that started
 before login is rebuilt afterwards, so the TUI cannot keep opening a
 ChatGPT browser loop. The managed Codex launcher hands off to its adjacent
@@ -160,11 +159,20 @@ A pane that is still blank, or that shows the ChatGPT sign-in or "finish
 signing in via your browser" screen, gets no keys at all. An Enter there
 would open a browser tab, and the next Escape would cancel that login's
 localhost callback. That happens when an expired token still leaves an
-`auth.json` behind. The first time an account's pane shows that screen, the
-poller runs `~/.local/bin/acc ca instance login N` once. Agent Command Center
-then opens that account's sign-in console, and pressing Enter there starts
-the browser login. After sign-in rewrites `auth.json`, the pane is rebuilt
-and polling resumes. Attach any time to inspect what the CLIs report:
+`auth.json` behind. With one Codex account, sign in from your terminal.
+For multiple distinct accounts registered in Agent Command Center, the first
+time an account's pane shows that screen the poller requests
+`acc ca instance login N` once. Pressing Enter in the account's sign-in console
+starts the browser login. After sign-in rewrites `auth.json`, the pane is
+rebuilt and polling resumes.
+
+Start Grok Build or Claude from your terminal to sign in. Their monitoring uses
+the existing headless sources. To use optional tmux usage capture for either
+provider, start its signed-in CLI yourself in a window named `grok` or
+`claude_code` in the debug session. The poller waits when a pane is blank or
+shows a sign-in prompt.
+
+Attach to the debug session to inspect what the CLIs report.
 
 ```bash
 tmux attach -t agentic-cli-status    # detach again with Ctrl+B D
