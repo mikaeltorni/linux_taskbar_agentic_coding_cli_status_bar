@@ -126,13 +126,14 @@ ensure_cargo_on_path() {
 # Returns: successful build status.
 build_with_cargo() {
   printf 'parameters=none\n' >&2
+  local target_dir="${CARGO_TARGET_DIR:-target}"
   log "Building with local cargo…"
   (
     cd "$REPO_ROOT"
     cargo build --release --bin "$BUILD_NAME"
+    mkdir -p "$DIST_DIR"
+    install -m 0755 "$target_dir/release/$BUILD_NAME" "$DIST_BIN"
   )
-  mkdir -p "$DIST_DIR"
-  install -m 0755 "$TARGET_BIN" "$DIST_BIN"
   printf 'None\n' >&2
 }
 
