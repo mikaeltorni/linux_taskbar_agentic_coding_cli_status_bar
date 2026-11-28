@@ -933,8 +933,13 @@ tests/                       cargo tests (collectors/config/poller/gjs/deploy) +
 cargo test                   # Rust unit and integration tests
 cargo test --test harbor     # isolated Harbor CLI, ETA, progress, workspace and mocked-speech checks
 bash tests/test_install.sh   # sandboxed installer behavior test (no sudo, no desktop changes)
+bash tests/check_build_target.sh # release builder output routing for both binaries
 bash scripts/check.sh        # fmt, clippy, tests, shell syntax, installer test
 ```
+
+For local Cargo builds, `CARGO_TARGET_DIR` can point to a separate build volume.
+A relative directory is resolved from the repository root. The builder still
+publishes `agentic-cli-status` and `harbor-taskbar` in `dist/`.
 
 ### Isolated GNOME Shell tests
 
