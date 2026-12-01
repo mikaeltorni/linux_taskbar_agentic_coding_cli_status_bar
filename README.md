@@ -1,5 +1,7 @@
 # Linux Taskbar Agentic Coding CLI Status Bar — GNOME panel rate-limit monitor
 
+This repository is part of [Mt_stack](https://github.com/mikaeltorni/mt_stack), a collection of independent Linux setup projects.
+
 [![Last commit](https://img.shields.io/github/last-commit/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar)](https://github.com/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar/commits/master)
 [![Commit activity](https://img.shields.io/github/commit-activity/m/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar)](https://github.com/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar/graphs/commit-activity)
 [![Issues](https://img.shields.io/github/issues/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar)](https://github.com/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar/issues)
