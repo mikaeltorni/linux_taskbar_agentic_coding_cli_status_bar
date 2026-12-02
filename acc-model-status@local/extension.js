@@ -2898,11 +2898,16 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Activate one agent terminal through ACC's shared focus-and-pointer selector. */
+    /** Activate one agent terminal through ACC's shared focus-and-pointer selector.
+     * Parameters: this - status button; noteId - linked ACC note identifier.
+     * Returns: undefined after requesting activation.
+     */
     _focusAgent(noteId) {
+        print(`this=${this} noteId=${noteId}`);
         const targetNoteId = String(noteId || '').trim();
         if (!targetNoteId) {
             log('acc-model-status: cannot focus an agent without a note id');
+            print(undefined);
             return;
         }
         this.menu.close();
@@ -2924,6 +2929,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         } catch (error) {
             logError(error, 'acc-model-status: could not launch agent terminal selector');
         }
+        print(undefined);
     }
 
     /** Tear down timers and the file monitor before the actor goes away.
