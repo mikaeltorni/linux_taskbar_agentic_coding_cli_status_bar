@@ -427,6 +427,33 @@ fn model_status_menu_hotkey_is_registered_and_released() {
 }
 
 #[test]
+fn model_status_search_hotkey_is_registered_and_released() {
+    let js = code_only(&read("acc-model-status@local/extension.js"));
+    for required in [
+        "Main.wm.addKeybinding(",
+        "'search-accelerator'",
+        "Main.wm.removeKeybinding('search-accelerator')",
+        "Shell.ActionMode.ALL",
+        "_toggleSearch()",
+        "Clutter.KEY_Escape",
+        "set_text('')",
+        "filterAgentEntriesForQuery",
+        "agentSearchHaystack",
+    ] {
+        assert!(js.contains(required), "{required}");
+    }
+    let schema = read(
+        "acc-model-status@local/schemas/org.gnome.shell.extensions.acc-model-status.gschema.xml",
+    );
+    assert!(schema.contains("name=\"search-accelerator\""), "schema key missing");
+    assert!(
+        schema.contains("&lt;Super&gt;&lt;Shift&gt;f"),
+        "default search accelerator must be Super+Shift+F"
+    );
+    println!("None");
+}
+
+#[test]
 fn panel_running_count_is_left_of_icon() {
     let js = read("acc-model-status@local/extension.js");
     let empty = extract_method(&js, "_renderEmpty");
@@ -469,7 +496,7 @@ fn model_status_metadata_and_styles() {
     let metadata: Value =
         serde_json::from_str(&read("acc-model-status@local/metadata.json")).unwrap();
     assert_eq!(metadata["uuid"], "acc-model-status@local");
-    assert_eq!(metadata["version"], 15);
+    assert_eq!(metadata["version"], 16);
     let settings_schema = "org.gnome.shell.extensions.acc-model-status";
     assert_eq!(metadata["settings-schema"], settings_schema);
     let schema = read(

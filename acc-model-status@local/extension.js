@@ -714,6 +714,58 @@ function groupWorkspaceEntries(entries) {
 }
 
 /**
+ * Build the lowercase search haystack for one agent entry.
+ *
+ * Joins every human-meaningful field of the row (title, project tag, session
+ * and tmux identity, provider label/kind, phase, workspace tag) so one
+ * substring match can hit any of them.
+ *
+ * Parameters: entry - one {provider, agent} pair from the scoped payload.
+ * Returns: the single-space-joined lowercase haystack string.
+ */
+function agentSearchHaystack(entry) {
+    const agent = entry?.agent || {};
+    const provider = entry?.provider || {};
+    const parts = [
+        agent.title,
+        agent.project_tag,
+        agent.session_id,
+        agent.tmux_name,
+        agent.model,
+        agent.kind,
+        provider.label,
+        provider.kind,
+        agent.phase,
+        agent.workspace ? `w${agent.workspace}` : '',
+    ];
+    const result = parts
+        .filter(part => part !== null && part !== undefined && part !== '')
+        .map(part => String(part).toLowerCase())
+        .join(' ');
+    return result;
+}
+
+/**
+ * Filter agent entries by a case-insensitive multi-token query.
+ *
+ * An empty or blank query returns every entry; otherwise each
+ * whitespace-separated token must appear in the entry's haystack (AND).
+ *
+ * Parameters: entries - all {provider, agent} entries to search; query - raw search text.
+ * Returns: the matching entries, preserving the original order.
+ */
+function filterAgentEntriesForQuery(entries, query) {
+    const tokens = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0)
+        return (entries || []).slice();
+    const result = (entries || []).filter(entry => {
+        const haystack = agentSearchHaystack(entry);
+        return tokens.every(token => haystack.includes(token));
+    });
+    return result;
+}
+
+/**
  * Paint a dashed grey line across the separator's allocated content width.
  * Parameters: area - DrawingArea being repainted at the current menu width.
  * Returns: undefined after releasing its Cairo context.
@@ -2918,11 +2970,320 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
+    /** Open the search bar when closed, close it when already open.
+     * Parameters: this - status button owning the search overlay.
+     * Returns: undefined.
+     */
+    _toggleSearch() {
+        print(`this=${this}`);
+        if (this._searchPopup)
+            this._closeSearch();
+        else
+            this._openSearch();
+        print(undefined);
+    }
+
+    /** Pick the popup side so the search bar sits on the screen side of the panel.
+     * Parameters: this - status button whose monitor decides the side.
+     * Returns: St.Side.TOP when the panel is in the lower monitor half (bar above
+     *   the taskbar instances), otherwise St.Side.BOTTOM.
+     */
+    _searchPopupSide() {
+        print(`this=${this}`);
+        const [x, y] = this.get_transformed_position();
+        const height = this.get_height();
+        const monitors = Main.layoutManager.monitors || [];
+        const monitor = monitors.find(m =>
+            x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + m.height) ||
+            Main.layoutManager.primaryMonitor;
+        const result = monitor && (y + height / 2) > (monitor.y + monitor.height / 2)
+            ? St.Side.TOP
+            : St.Side.BOTTOM;
+        print(result);
+        return result;
+    }
+
+    /** Collect the current window-scoped agent entries the search bar filters.
+     * Parameters: this - status button owning the published payload.
+     * Returns: array of {provider, agent} entries for agents with open windows.
+     */
+    _searchEntriesNow() {
+        print(`this=${this}`);
+        const published = readPayload(this._file);
+        const windows = this._openWindowDescriptors();
+        const payload = published
+            ? scopePayloadToWindows(published, windows, this._taskRenameWindows)
+            : null;
+        const result = (payload?.providers || []).flatMap(provider =>
+            (provider.agents || []).map(agent => ({provider, agent})));
+        print(result.length);
+        return result;
+    }
+
+    /** Open the search bar above/below the taskbar agent instances, field cleared.
+     * Parameters: this - status button owning the search overlay.
+     * Returns: undefined after the popup is open and focused, or unchanged when
+     *   no keyboard grab is available.
+     */
+    _openSearch() {
+        print(`this=${this}`);
+        if (this._searchPopup) {
+            print(undefined);
+            return;
+        }
+        this._searchEntries = this._searchEntriesNow();
+        this._searchMatches = this._searchEntries.slice();
+        this._searchIndex = 0;
+        const popup = new BoxPointer.BoxPointer(this._searchPopupSide(), {reactive: true});
+        popup.add_style_class_name('popup-menu-boxpointer');
+        popup.add_style_class_name('ams-search-popup');
+        const bar = new St.BoxLayout({vertical: true, style_class: 'ams-search-bar'});
+        const entry = new St.Entry({
+            hint_text: 'Search agents…',
+            can_focus: true,
+            x_expand: true,
+            style_class: 'ams-search-entry',
+        });
+        entry.set_text('');
+        const results = new St.BoxLayout({vertical: true, style_class: 'ams-search-results'});
+        bar.add_child(entry);
+        bar.add_child(results);
+        popup.bin.set_child(bar);
+        Main.layoutManager.addChrome(popup);
+        popup.setPosition(this, 0.5);
+        this._searchPopup = popup;
+        this._searchEntry = entry;
+        this._searchResults = results;
+        const grab = Main.pushModal(global.stage, {actionMode: Shell.ActionMode.POPUP});
+        if (!(grab.get_seat_state() & Clutter.GrabState.KEYBOARD)) {
+            Main.popModal(grab);
+            popup.destroy();
+            this._searchPopup = null;
+            this._searchEntry = null;
+            this._searchResults = null;
+            log('acc-model-status: search bar needs a keyboard grab; not opened');
+            print(undefined);
+            return;
+        }
+        this._searchGrab = grab;
+        this._searchTextSignal = entry.clutter_text.connect('text-changed', () => {
+            this._searchIndex = 0;
+            this._renderSearchResults();
+        });
+        this._searchStageSignal = global.stage.connect('captured-event', (_stage, event) => {
+            if (event.type() === Clutter.EventType.KEY_PRESS) {
+                const key = event.get_key_symbol();
+                if (key === Clutter.KEY_Escape) {
+                    this._closeSearch();
+                    return Clutter.EVENT_STOP;
+                }
+                if (key === Clutter.KEY_Return || key === Clutter.KEY_KP_Enter) {
+                    this._activateSearchSelection();
+                    return Clutter.EVENT_STOP;
+                }
+                if (key === Clutter.KEY_Up) {
+                    this._moveSearchSelection(-1);
+                    return Clutter.EVENT_STOP;
+                }
+                if (key === Clutter.KEY_Down) {
+                    this._moveSearchSelection(1);
+                    return Clutter.EVENT_STOP;
+                }
+            } else if (event.type() === Clutter.EventType.BUTTON_PRESS) {
+                const target = global.stage.get_event_actor(event);
+                if (target !== popup && (!target || !popup.contains(target))) {
+                    this._closeSearch();
+                    return Clutter.EVENT_STOP;
+                }
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
+        popup.open(BoxPointer.PopupAnimation.NONE);
+        entry.clutter_text.grab_key_focus();
+        this._renderSearchResults();
+        log('acc-model-status: agent search bar opened');
+        print(undefined);
+    }
+
+    /** Close the search bar and always clear its field.
+     * Parameters: this - status button owning the search overlay.
+     * Returns: undefined after the popup, grab and signals are released.
+     */
+    _closeSearch() {
+        print(`this=${this}`);
+        const entry = this._searchEntry;
+        if (entry)
+            entry.set_text('');
+        if (this._searchStageSignal) {
+            global.stage.disconnect(this._searchStageSignal);
+            this._searchStageSignal = 0;
+        }
+        if (this._searchTextSignal && entry) {
+            entry.clutter_text.disconnect(this._searchTextSignal);
+            this._searchTextSignal = 0;
+        }
+        if (this._searchGrab) {
+            Main.popModal(this._searchGrab);
+            this._searchGrab = null;
+        }
+        this._searchPopup?.destroy();
+        this._searchPopup = null;
+        this._searchEntry = null;
+        this._searchResults = null;
+        this._searchEntries = [];
+        this._searchMatches = [];
+        this._searchIndex = 0;
+        print(undefined);
+    }
+
+    /** Rebuild the result rows for the current query text.
+     * Parameters: this - status button with an open search bar.
+     * Returns: undefined.
+     */
+    _renderSearchResults() {
+        print(`this=${this}`);
+        const results = this._searchResults;
+        if (!results) {
+            print(undefined);
+            return;
+        }
+        const query = this._searchEntry?.get_text() || '';
+        this._searchMatches = filterAgentEntriesForQuery(this._searchEntries || [], query);
+        if (this._searchIndex >= this._searchMatches.length)
+            this._searchIndex = Math.max(0, this._searchMatches.length - 1);
+        results.destroy_all_children();
+        const maxRows = 10;
+        const shown = this._searchMatches.slice(0, maxRows);
+        if (shown.length === 0) {
+            results.add_child(new St.Label({
+                text: 'No matching agents',
+                style_class: 'ams-search-empty',
+                x_align: Clutter.ActorAlign.START,
+            }));
+        }
+        shown.forEach((entry, index) =>
+            results.add_child(this._searchRow(entry, index === this._searchIndex)));
+        if (this._searchMatches.length > maxRows) {
+            results.add_child(new St.Label({
+                text: `+${this._searchMatches.length - maxRows} more`,
+                style_class: 'ams-search-more',
+                x_align: Clutter.ActorAlign.START,
+            }));
+        }
+        print(undefined);
+    }
+
+    /** Build one clickable search result row for an agent entry.
+     * Parameters: this - status button; entry - {provider, agent} match; selected -
+     *   whether the row carries the keyboard highlight.
+     * Returns: the St.Button row actor.
+     */
+    _searchRow(entry, selected) {
+        print(`this=${this} entry=${JSON.stringify(entry)} selected=${selected}`);
+        const {agent, provider} = entry;
+        const row = new St.Button({
+            can_focus: true,
+            x_expand: true,
+            style_class: selected
+                ? 'ams-search-row ams-search-row-selected'
+                : 'ams-search-row',
+        });
+        const box = new St.BoxLayout({style_class: 'ams-search-row-box'});
+        const icon = this._providerIcon(agent.kind || provider.kind, provider.icon);
+        box.add_child(new St.Icon({
+            gicon: icon,
+            style_class: 'ams-menu-provider-icon system-status-icon',
+            accessible_name: `${provider.label || provider.kind || 'Agent'}`,
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        const count = this._panelProgressPayload?.codexInstanceCount;
+        const instanceLabel = codexInstanceLabel(agent, count);
+        if (instanceLabel) {
+            const tag = new St.Label({
+                text: instanceLabel[0],
+                style_class: 'ams-instance-tag',
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            tag.set_style(`color: ${instanceLabel[1]};`);
+            box.add_child(tag);
+        }
+        const badge = new St.Label({
+            text: agentPhaseBadgeText(agent),
+            style_class: 'ams-phase',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        badge.set_style(`color: ${agentPhaseBadgeColor(agent)};`);
+        box.add_child(badge);
+        box.add_child(new St.Label({
+            text: String(agent.title || agent.session_id || agent.tmux_name || 'Agent'),
+            style_class: 'ams-search-title',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        const metaParts = [];
+        if (agent.workspace)
+            metaParts.push(`W${agent.workspace}`);
+        if (String(agent.project_tag || '').trim())
+            metaParts.push(String(agent.project_tag).trim());
+        if (metaParts.length)
+            box.add_child(new St.Label({
+                text: metaParts.join(' · '),
+                style_class: 'ams-search-meta',
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+        row.set_child(box);
+        row.connect('clicked', () => this._activateSearchEntry(entry));
+        print(row);
+        return row;
+    }
+
+    /** Move the keyboard highlight through the current matches.
+     * Parameters: this - status button with an open search bar; delta - -1 or +1.
+     * Returns: undefined.
+     */
+    _moveSearchSelection(delta) {
+        print(`this=${this} delta=${delta}`);
+        const count = this._searchMatches?.length || 0;
+        if (count === 0) {
+            print(undefined);
+            return;
+        }
+        this._searchIndex = Math.min(count - 1, Math.max(0, this._searchIndex + delta));
+        this._renderSearchResults();
+        print(undefined);
+    }
+
+    /** Activate the highlighted match: close the bar and focus its window.
+     * Parameters: this - status button with an open search bar.
+     * Returns: undefined.
+     */
+    _activateSearchSelection() {
+        print(`this=${this}`);
+        const entry = this._searchMatches?.[this._searchIndex];
+        if (entry)
+            this._activateSearchEntry(entry);
+        print(undefined);
+    }
+
+    /** Close the search bar and focus the window of one chosen entry.
+     * Parameters: this - status button; entry - chosen {provider, agent} match.
+     * Returns: undefined.
+     */
+    _activateSearchEntry(entry) {
+        print(`this=${this} entry=${JSON.stringify(entry)}`);
+        const sequence = entry?.agent?.windowSequence;
+        this._closeSearch();
+        if (Number.isInteger(sequence))
+            this._focusAgent(sequence);
+        print(undefined);
+    }
+
     /** Tear down timers and the file monitor before the actor goes away.
      * Parameters: this - status button being destroyed.
      * Returns: undefined.
      */
     destroy() {
+        this._closeSearch();
         this._hideTaskHover();
         this._hideTaskConfirmation();
         if (this._panelPulseId) {
@@ -3245,6 +3606,25 @@ export default class AccModelStatusExtension extends Extension {
             logError(error, 'acc-model-status: could not register Alt+§ menu shortcut');
             this._restoreMenuAccelerator();
         }
+
+        try {
+            Main.wm.addKeybinding(
+                'search-accelerator',
+                this.getSettings(),
+                Meta.KeyBindingFlags.NONE,
+                Shell.ActionMode.ALL,
+                () => {
+                    if (this._button) {
+                        this._button._toggleSearch();
+                        log('acc-model-status: toggled agent search bar');
+                    }
+                },
+            );
+            this._searchAcceleratorRegistered = true;
+            log('acc-model-status: registered agent search shortcut');
+        } catch (error) {
+            logError(error, 'acc-model-status: could not register agent search shortcut');
+        }
         print(undefined);
     }
 
@@ -3259,6 +3639,10 @@ export default class AccModelStatusExtension extends Extension {
         if (this._menuAcceleratorRegistered) {
             Main.wm.removeKeybinding('menu-accelerator');
             this._menuAcceleratorRegistered = false;
+        }
+        if (this._searchAcceleratorRegistered) {
+            Main.wm.removeKeybinding('search-accelerator');
+            this._searchAcceleratorRegistered = false;
         }
         this._menuAcceleratorSettings = null;
         this._restoreMenuAccelerator();
