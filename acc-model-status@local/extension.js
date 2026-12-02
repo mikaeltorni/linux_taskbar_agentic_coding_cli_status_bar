@@ -1675,7 +1675,7 @@ function sessionContextPresentation(agent, compact) {
     return result;
 }
 
-/** Update the background, completion glow and context without replacing row actors.
+/** Update task progress, completion glow and session details in place.
  * Parameters: widgets - retained row actors; agent - current session snapshot.
  * Returns: undefined.
  */
@@ -1690,7 +1690,15 @@ function updateTaskProgress(widgets, agent) {
         widgets.item.actor.add_style_class_name('ams-agent-unread');
     else
         widgets.item.actor.remove_style_class_name('ams-agent-unread');
-    widgets.item.accessible_name = [agent.title, agent.workflow?.label].filter(Boolean).join(' · ');
+    const model = typeof agent.model === 'string' ? agent.model.trim() : '';
+    const effort = typeof agent.reasoning_effort === 'string' ? agent.reasoning_effort.trim() : '';
+    const modelDetails = [model, effort].filter(Boolean).join(' · ');
+    if (widgets.modelLabel) {
+        widgets.modelLabel.text = modelDetails;
+        widgets.modelLabel.visible = Boolean(modelDetails);
+    }
+    widgets.item.accessible_name = [agent.title, modelDetails, agent.workflow?.label]
+        .filter(Boolean).join(' · ');
     widgets.badge.text = agentPhaseBadgeText(agent);
     widgets.badge.set_style(`color: ${agentPhaseBadgeColor(agent)};`);
     widgets.badge._amsAgent = agent;
@@ -2882,11 +2890,15 @@ class AccModelStatusButton extends PanelMenu.Button {
         const contextLabel = new St.Label({text: '', visible: false,
             style_class: 'ams-agent-context', x_expand: true, width: 0});
         contextLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        const modelLabel = new St.Label({text: '', visible: false,
+            style_class: 'ams-agent-origin'});
         content.add_child(row);
         content.add_child(contextLabel);
+        content.add_child(modelLabel);
         const widgets = buildTaskProgressLayer(item, content, badge, agent);
         widgets.estimateLabel = estimateLabel;
         widgets.contextLabel = contextLabel;
+        widgets.modelLabel = modelLabel;
         widgets.compactContext = !track;
         updateTaskProgress(widgets, agent);
         const key = String(agent.session_id || agent.tmux_name || agent.key || '');
