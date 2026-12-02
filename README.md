@@ -541,7 +541,15 @@ task keeps running while it is hidden. Click the workspace label area, such as
 the bar. The target includes the padding around the label across the full
 taskbar height. Click the same area again to close the popup, or click another
 workspace label with hidden tasks to switch to its popup.
-**Ctrl+left-click** an instance in the popup to put it back on the bar. The
+
+Each hidden session has one row with its task tile and the same details as the
+ACC menu, including its provider, instance badge, project, title, branch, status,
+progress, estimate, and active goal or prompt when available. Vibe uses its ACC
+instance number (for example, **VA2**), and Codex uses its account number (for
+example, **CX2**). On X11, the outline's window ID keeps same-title sessions
+bound to their own terminals when you change focus.
+
+**Ctrl+left-click** a task tile in the popup to put it back on the bar. The
 workspace label stays available when its last instance is hidden. A small
 teal number above the label shows how many instances are hidden in that
 workspace. It disappears when the count reaches zero. For tracked instances,
