@@ -348,7 +348,7 @@ fn model_status_extension_contract() {
         "win.get_monitor()",
         "win.located_on_workspace(activeWorkspace)",
         "win.get_title()",
-        "scopePayloadToWindows(published, windows, this._taskRenameWindows)",
+        "scopePayloadToWindows(published, windows, this._taskRenameWindows, outline)",
         "monitor: match.monitor",
         "workspace: match.workspace",
         "current_workspace: match.current",

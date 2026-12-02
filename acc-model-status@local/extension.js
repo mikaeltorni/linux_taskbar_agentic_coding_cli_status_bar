@@ -426,8 +426,12 @@ function instanceTagColor(id, count) {
     return `#${hex}`;
 }
 
-/** Return a numbered menu identity label and color when the agent kind is known. */
+/** Return a numbered menu identity label and color when the agent kind is known.
+ * Parameters: agent - task with provider and account or session identity; count - registered Codex account count.
+ * Returns: label and color pair, or null when the identity is unknown.
+ */
 function codexInstanceLabel(agent, count) {
+    print(`agent=${agent} count=${count}`);
     const kind = String(agent?.kind || '').toLowerCase();
     const tags = {
         api: 'AP',
@@ -439,17 +443,26 @@ function codexInstanceLabel(agent, count) {
         opencode: 'OC',
         openrouter: 'OA',
         qwen: 'QA',
+        vibe: 'VA',
     };
     const prefix = tags[kind] || '';
-    if (!prefix)
+    if (!prefix) {
+        print(null);
         return null;
-    let id = Number(agent?.codex_instance);
-    if (!Number.isInteger(id) || id < 1) {
-        if (kind === 'codex')
+    }
+    const isVibe = kind === 'vibe';
+    const publishedId = isVibe ? agent.instance : agent?.codex_instance;
+    let id = Number(publishedId);
+    if (!Number.isSafeInteger(id) || id < 1 || (isVibe && typeof publishedId === 'boolean')) {
+        if (kind === 'codex' || isVibe) {
+            print(null);
             return null;
+        }
         id = 1;
     }
-    return [`${prefix}${id}`, instanceTagColor(id, count)];
+    const result = [`${prefix}${id}`, instanceTagColor(id, isVibe ? 1 : count)];
+    print(result);
+    return result;
 }
 
 /**
@@ -622,9 +635,10 @@ function workspaceSortValue(workspace) {
 /**
  * Read the corner badge IDs published by ACC's outline helper.
  * Parameters: file - outline_window_index.json beside the task payload.
- * Returns: a map from note identity to its 1-based workspace badge and desktop.
+ * Returns: a map from note identity to its workspace badge, desktop and optional X11 window ID.
  */
 function readWindowDisplayIds(file) {
+    print(`file=${file}`);
     const ids = new Map();
     try {
         const [ok, bytes] = file.load_contents(null);
@@ -633,12 +647,15 @@ function readWindowDisplayIds(file) {
             const identity = row?.note_id;
             const id = row?.number;
             if (identity && (typeof id === 'number' || typeof id === 'string') &&
-                Number.isInteger(Number(id)) && Number(id) > 0)
-                ids.set(String(identity), {id: Number(id), desktop: row.desktop});
+                Number.isInteger(Number(id)) && Number(id) > 0) {
+                const x11Id = Number.isSafeInteger(row.x11_id) && row.x11_id > 0 ? row.x11_id : null;
+                ids.set(String(identity), {id: Number(id), desktop: row.desktop, x11Id});
+            }
         }
     } catch (_error) {
         // Missing or corrupt numbering must not hide open task rows.
     }
+    print(ids);
     return ids;
 }
 
@@ -656,21 +673,36 @@ function windowDisplaySortValue(agent) {
 }
 
 /**
+ * Look up the outline entry for a published task.
+ * Parameters: agent - task with its stable identities; ids - outline entries by published identity.
+ * Returns: the most specific available outline entry, or undefined.
+ */
+function windowDisplayIndexEntry(agent, ids) {
+    print(`agent=${agent} ids=${ids}`);
+    const result = [agent.note_id, agent.tmux_name, agent.session_id, agent.key]
+        .map(identity => ids.get(String(identity || ''))).find(Boolean);
+    print(result);
+    return result;
+}
+
+/**
  * Join the outline helper's IDs to scoped task rows without changing identity.
  * Parameters: payload - task rows scoped to live windows; ids - published ID map.
  * Returns: a copied payload with corner display IDs on matching desktops.
  */
 function withWindowDisplayIds(payload, ids) {
+    print(`payload=${payload} ids=${ids}`);
     const providers = payload.providers.map(provider => ({...provider,
         agents: (provider.agents || []).map(agent => {
-            const indexed = [agent.note_id, agent.tmux_name, agent.session_id, agent.key]
-                .map(identity => ids.get(String(identity || ''))).find(Boolean);
+            const indexed = windowDisplayIndexEntry(agent, ids);
             const matches = indexed && Number.isInteger(indexed.desktop) &&
-                indexed.desktop + 1 === Number(agent.workspace);
+                indexed.desktop + 1 === Number(agent.workspace) &&
+                (!indexed.x11Id || !agent.windowX11Id || indexed.x11Id === agent.windowX11Id);
             return {...agent, window_display_id: matches ? indexed.id : null};
         }),
     }));
     const result = {...payload, providers};
+    print(result);
     return result;
 }
 
@@ -761,11 +793,12 @@ function buildMonitorSeparator() {
  * Provider and footer counts are recomputed from the selected rows.
  *
  * Parameters: payload - normalized ACC document; windows - live Shell window descriptors;
- * renames - temporary session-to-window associations awaiting the renamed title.
+ * renames - temporary session-to-window associations awaiting the renamed title;
+ * outline - published window index with exact X11 identities when available.
  * Returns: payload containing only agents backed by open windows.
  */
-function scopePayloadToWindows(payload, windows, renames) {
-    print(`payload=${payload} windows=${windows} renames=${renames}`);
+function scopePayloadToWindows(payload, windows, renames, outline = new Map()) {
+    print(`payload=${payload} windows=${windows} renames=${renames} outline=${outline}`);
     const candidates = [];
     for (const provider of payload.providers) {
         const agents = Array.isArray(provider.agents) ? provider.agents : [];
@@ -789,6 +822,21 @@ function scopePayloadToWindows(payload, windows, renames) {
         if (agent.title !== rename.previousTitle &&
             agentWindowMatchScore(agent, window.title))
             renames.delete(sessionId);
+    }
+    // Resolve indexed windows first so equal titles cannot swap sessions as
+    // windows are restacked. Confirm the title still fits to reject a stale XID.
+    const windowsByX11Id = new Map(windows.filter(window => window.x11Id)
+        .map(window => [window.x11Id, window]));
+    if (windowsByX11Id.size && outline.size) {
+        for (const {agent} of candidates) {
+            if (selected.has(agent))
+                continue;
+            const window = windowsByX11Id.get(windowDisplayIndexEntry(agent, outline)?.x11Id);
+            if (window && !reservedWindows.has(window) && agentWindowMatchScore(agent, window.title)) {
+                selected.set(agent, window);
+                reservedWindows.add(window);
+            }
+        }
     }
     for (const window of windows) {
         if (reservedWindows.has(window))
@@ -824,6 +872,7 @@ function scopePayloadToWindows(payload, windows, renames) {
                     current_workspace: match.current,
                     focused: match.focused,
                     windowSequence: match.sequence,
+                    windowX11Id: match.x11Id,
                 };
             })
             .sort((left, right) => compareWorkspaceEntries(
@@ -1901,7 +1950,9 @@ class AccModelStatusButton extends PanelMenu.Button {
             if (current && typeof win.is_on_all_workspaces === 'function' &&
                 win.is_on_all_workspaces())
                 workspace = activeWorkspaceNumber;
-            windows.push({title, monitor, workspace, current,
+            const description = win.get_description();
+            const x11Id = /^0x[0-9a-f]+$/i.test(description) ? Number(description) : null;
+            windows.push({title, monitor, workspace, current, x11Id,
                 focused: win === focusedWindow, sequence: win.get_stable_sequence()});
         }
         print(windows);
@@ -1975,9 +2026,11 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(`this=${Object.prototype.toString.call(this)}`);
         const published = readPayload(this._file);
         const windows = this._openWindowDescriptors();
+        const outline = published
+            ? readWindowDisplayIds(this._file.get_parent().get_child('outline_window_index.json'))
+            : new Map();
         const payload = published
-            ? withWindowDisplayIds(scopePayloadToWindows(published, windows, this._taskRenameWindows),
-                readWindowDisplayIds(this._file.get_parent().get_child('outline_window_index.json')))
+            ? withWindowDisplayIds(scopePayloadToWindows(published, windows, this._taskRenameWindows, outline), outline)
             : null;
         const stale = published ? ageSeconds(published.updatedAt) > STALE_SECONDS : false;
         const previousUnreadState = JSON.stringify([...this._unreadStates]);
@@ -2051,7 +2104,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Show the colored task row in a box anchored above its panel cell.
+    /** Show the task preview or bind the inline recovery row as the rename target.
      * Parameters: this - status button; cell - hovered task actor; agent - current task;
      * provider - task provider; codexInstanceCount - account count for the instance color.
      * Returns: undefined.
@@ -2073,6 +2126,14 @@ class AccModelStatusButton extends PanelMenu.Button {
             this._taskRenameBinding?.sessionId === sessionId;
         if (!keepBinding)
             this._hideTaskHover();
+        const inlineDetail = cell._amsRecoveryDetail;
+        if (inlineDetail) {
+            this._taskHoverCell = cell;
+            if (!keepBinding && sessionId && inlineDetail._amsTitle)
+                this._watchTaskRename(inlineDetail._amsTitle, sessionId, agent.windowSequence);
+            print(undefined);
+            return;
+        }
         const item = this._agentMenuItem(agent, provider, codexInstanceCount, false);
         item.add_style_class_name('ams-task-hover-content');
         item.reactive = false;
@@ -2139,7 +2200,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             global.stage.disconnect(editor.signal);
             editor.label.visible = true;
             editor.entry.destroy();
-            this._taskHoverPopup.reactive = false;
+            editor.popup.reactive = editor.wasReactive;
             Main.popModal(editor.grab);
         }
         this._taskRename = null;
@@ -2180,7 +2241,8 @@ class AccModelStatusButton extends PanelMenu.Button {
             return;
         }
 
-        const popup = this._taskHoverPopup;
+        const popup = this._taskHoverPopup || this._panelRecoveryPopup;
+        const wasReactive = popup.reactive;
         const entry = new St.Entry({
             text: label.text,
             accessible_name: 'Task title',
@@ -2213,7 +2275,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             }
             return Clutter.EVENT_PROPAGATE;
         });
-        Object.assign(editor, {grab, signal, entry, label});
+        Object.assign(editor, {grab, signal, entry, label, popup, wasReactive});
         entry.clutter_text.grab_key_focus();
         entry.clutter_text.set_selection(0, -1);
         print(undefined);
@@ -2830,6 +2892,8 @@ class AccModelStatusButton extends PanelMenu.Button {
         const key = String(agent.session_id || agent.tmux_name || agent.key || '');
         if (track && key)
             this._taskRows.set(key, widgets);
+        else
+            item._amsTaskProgress = widgets;
         print(item);
         return item;
     }
@@ -3048,7 +3112,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
             const recoveryBox = this._recoveryWorkspace === group.workspace
                 ? new St.BoxLayout({
                     style_class: 'popup-menu-content ams-panel-recovery',
-                    height: 68,
+                    vertical: true,
                 }) : null;
             let previousMonitor = null;
             for (const entry of group.entries) {
@@ -3079,7 +3143,18 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
                         this._hideTaskConfirmation();
                 });
                 this._panelProgressBars.set(entry.key, bar);
-                target.add_child(cell);
+                if (target === recoveryBox) {
+                    const row = new St.BoxLayout({style_class: 'ams-panel-recovery-row'});
+                    const detail = this._agentMenuItem(entry.agent, entry.provider, payload?.codexInstanceCount, false);
+                    detail.x_expand = true;
+                    cell.height = 68;
+                    cell._amsRecoveryDetail = detail;
+                    row.add_child(cell);
+                    row.add_child(detail);
+                    target.add_child(row);
+                } else {
+                    target.add_child(cell);
+                }
             }
             const hiddenCount = hiddenCounts.get(group.workspace);
             const label = new St.Label({
@@ -3148,6 +3223,12 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
         bar._amsInstanceCount = payload?.codexInstanceCount;
         const cell = bar.get_parent();
         cell._amsSelection.visible = entry.agent.focused === true;
+        const detail = cell._amsRecoveryDetail;
+        if (detail) {
+            if (detail._amsTitle)
+                detail._amsTitle.text = String(entry.agent.title || '');
+            updateTaskProgress(detail._amsTaskProgress, entry.agent);
+        }
         const kind = entry.agent.kind || entry.provider.kind;
         const publishedIcon = kind === entry.provider.kind ? entry.provider.icon : null;
         const icon = publishedIcon && publishedIcon !== FALLBACK_ICON ? publishedIcon :
