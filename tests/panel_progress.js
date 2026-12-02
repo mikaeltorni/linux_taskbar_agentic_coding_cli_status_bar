@@ -1114,12 +1114,12 @@ print('PASS: active-only HH:MM runtime, minute ticks, completion clearing and hi
 // Exercise real retained taskbar cells using the same selector action as menu rows.
 Clutter.EVENT_STOP = 1;
 Clutter.EVENT_PROPAGATE = 0;
-const selectedNotes = [];
-button._focusAgent = noteId => selectedNotes.push(noteId);
+const selectedWindows = [];
+button._focusAgent = sequence => selectedWindows.push(sequence);
 const selectionAgents = [
-    {session_id: 'select-a', note_id: '  note-a  ', workspace: 2, monitor: 0, phase: 'DRAFT'},
-    {session_id: 'select-b', note_id: 'note-b', workspace: 5, monitor: 1, phase: 'DONE'},
-    {session_id: 'select-c', note_id: 'note-c', workspace: 5, monitor: 1, phase: 'RUNNING', run_active: true},
+    {session_id: 'select-a', note_id: '  note-a  ', windowSequence: 21, workspace: 2, monitor: 0, phase: 'DRAFT'},
+    {session_id: 'select-b', note_id: 'note-b', windowSequence: 22, workspace: 5, monitor: 1, phase: 'DONE'},
+    {session_id: 'select-c', note_id: 'note-c', windowSequence: 23, workspace: 5, monitor: 1, phase: 'RUNNING', run_active: true},
     {session_id: 'select-unlinked', note_id: '', workspace: 5, monitor: 1, phase: 'DONE'},
 ];
 const selectionPayload = {providers: [{kind: 'codex', agents: selectionAgents}]};
@@ -1132,26 +1132,60 @@ for (const key of ['select-a', 'select-b', 'select-c']) {
     check(cell['button-press-event'](cell, {get_button: () => 1}) === Clutter.EVENT_STOP,
         'individual left-click is consumed before the enclosing panel menu');
 }
-check(JSON.stringify(selectedNotes) === '["note-a","note-b","note-c"]', 'draft, done and running instances select their own exact note');
+check(JSON.stringify(selectedWindows) === '[21,22,23]', 'draft, done and running instances select their own window');
 const retainedSelectionCell = selectionCell('select-b');
 button._updatePanelProgress({providers: [{kind: 'codex', agents: selectionAgents.map(agent =>
     agent.session_id === 'select-b' ? {...agent, note_id: 'note-b-new'} : agent)}]}, true);
 check(selectionCell('select-b') === retainedSelectionCell, 'refresh retains selection actor');
 retainedSelectionCell['button-press-event'](retainedSelectionCell, {get_button: () => 1});
-check(selectedNotes.at(-1) === 'note-b-new', 'click reads current identity after retained/stale refresh');
+check(selectedWindows.at(-1) === 22, 'a note change after a stale refresh keeps the same window');
 for (const mouseButton of [2, 3, 8]) {
-    const before = selectedNotes.length;
+    const before = selectedWindows.length;
     check(retainedSelectionCell['button-press-event'](retainedSelectionCell, {get_button: () => mouseButton}) === Clutter.EVENT_PROPAGATE,
         'other mouse buttons do not invoke instance selection');
-    check(selectedNotes.length === before, 'rejected selection leaves prior focus calls unchanged');
+    check(selectedWindows.length === before, 'rejected selection leaves prior focus calls unchanged');
     check(selectionCell('select-b') === retainedSelectionCell, 'rejected selection preserves rendered cells');
 }
 check(selectionCell('select-unlinked').can_focus === false, 'unlinked cells cannot focus a terminal');
-button._updatePanelProgress({providers: [{agents: selectionAgents.map(agent => ({...agent, note_id: ''}))}]}, false);
-check(retainedSelectionCell.can_focus === false, 'retained cell stops offering terminal focus when note identity disappears');
+button._updatePanelProgress({providers: [{agents: selectionAgents.map(agent => ({...agent, windowSequence: undefined}))}]}, false);
+check(selectionCell('select-b').can_focus === false, 'a row without a live window sequence is inert');
 button._updatePanelProgress(null, false);
 check(retainedSelectionCell.destroyed && button._panelProgressBars.size === 0, 'closing instances destroys their click targets');
 print('PASS: individual instance left-click selection, current identity, all phases, other-button rejection and cleanup.');
+
+const jumpAgents = [
+    {session_id: 'review', title: 'Review all commits', windowSequence: 11, workspace: 5},
+    {session_id: 'commit-review', title: 'Session commit review', note_id: 'commit-review-note', windowSequence: 12, workspace: 5},
+    {session_id: 'glitch', title: 'Fix glitch', note_id: 'shared-fix-note', windowSequence: 13, workspace: 5},
+    {session_id: 'size-cap', title: 'Fix workflow resize cap', note_id: 'shared-fix-note', windowSequence: 14, workspace: 5},
+];
+const jumpPayload = {providers: [{kind: 'codex', agents: jumpAgents}]};
+const jumpButton = Object.assign({_iconsDir: iconsDir, _box: new Actor(), _syncTaskHover: () => {}}, owners.updater);
+const jumpTargets = [];
+jumpButton._focusAgent = target => jumpTargets.push(target);
+jumpButton._updatePanelProgress(jumpPayload, false);
+for (const agent of jumpAgents) {
+    const tile = jumpButton._panelProgressBars.get(agent.session_id).get_parent();
+    tile['button-press-event'](tile, {get_button: () => 1});
+}
+check(jumpTargets.join() === '11,12,13,14',
+    `each title must activate its rendered window, including unlinked and shared notes: ${jumpTargets}`);
+
+const glitchTile = jumpButton._panelProgressBars.get('glitch').get_parent();
+glitchTile.hover = true;
+const moved = {...jumpAgents[2], workspace: 6, workflow: {fraction: 0.75}};
+jumpButton._updatePanelProgress({providers: [{kind: 'codex',
+    agents: [moved, jumpAgents[3], jumpAgents[0]]}]}, false);
+check(jumpButton._panelProgressBars.get('glitch').get_parent() === glitchTile && !glitchTile.destroyed,
+    'background workspace and membership changes keep the hovered target at its original position');
+check(glitchTile._amsBar._amsAgent.workflow.fraction === 0.75, 'hovered tile still gets live progress');
+glitchTile['button-press-event'](glitchTile, {get_button: () => 1});
+check(jumpTargets.at(-1) === 13, 'a click during the refresh still targets Fix glitch');
+glitchTile.hover = false;
+jumpButton._updatePanelProgress({providers: [{kind: 'codex', agents: [moved, jumpAgents[3], jumpAgents[0]]}]}, false);
+check(glitchTile.destroyed && !jumpButton._panelProgressBars.has('commit-review'),
+    'the pending layout is applied after leaving the hovered tile');
+jumpButton._updatePanelProgress(null, false);
 
 // Hover belongs to each retained instance cell, never to its progress/clock children.
 button._updatePanelProgress(selectionPayload, false);
@@ -1342,9 +1376,9 @@ button._refresh();
 check(steadySummaries.every(child => child.destroyed) && button._box.children[0].text === '1',
     'leaving the instance applies the latest deferred provider counts');
 steadyCell.hover = true;
-const steadySelections = selectedNotes.length;
+const steadySelections = selectedWindows.length;
 steadyCell['button-press-event'](steadyCell, {get_button: () => 1});
-check(selectedNotes.length === steadySelections + 1 && selectedNotes.at(-1) === 'note-a',
+check(selectedWindows.length === steadySelections + 1 && selectedWindows.at(-1) === 21,
     'steady hover preserves exact instance click action');
 for (const open of [true, false, true, false]) {
     button.menu.isOpen = open;
@@ -1839,7 +1873,7 @@ print('PASS: rendered taskbar wires Left Alt-click to current-instance confirmat
 const focusedQuestions = [];
 const questionButton = Object.assign({_iconsDir: iconsDir, _box: new Actor(),
     _syncTaskHover: () => {}, _focusAgent: id => focusedQuestions.push(id)}, owners.updater);
-const asking = {session_id: 'asking', note_id: 'asking-note', kind: 'vibe',
+const asking = {session_id: 'asking', note_id: 'asking-note', windowSequence: 24, kind: 'vibe',
     workspace: 5, phase: 'ATTN', phase_reason: 'awaiting-user-answer'};
 const approval = {session_id: 'approval', note_id: 'approval-note', workspace: 2,
     phase: 'ATTN', phase_reason: 'attention-pulse'};
@@ -1855,7 +1889,7 @@ check(questionBox.children.filter(cell => cell._amsBar).length === 1 &&
     visibleBars(questionButton._panelProgress).map(bar => bar._amsAgent.session_id).join() === 'approval',
     'only agent questions move into the separate row');
 questionCell['button-press-event'](questionCell, leftClick);
-check(focusedQuestions.join() === 'asking-note', 'clicking the question focuses the exact asking terminal');
+check(focusedQuestions.join() === '24', 'clicking the question focuses the exact asking terminal');
 const questionBar = questionCell._amsBar;
 questionButton._applyPanelProgressPulse(0);
 const bright = questionBar.opacity;

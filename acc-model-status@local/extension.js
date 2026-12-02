@@ -12,7 +12,7 @@
  *     so only agents with an open terminal window are rendered, across every
  *     workspace. It never scans tmux or talks to the network; it watches the
  *     file and Shell window/workspace signals directly. Activating an agent
- *     row launches ACC's shared window selector for that exact note id.
+ *     row focuses the exact live window bound to that row.
  *
  * Components:
  *   AccModelStatusButton  panel button: segment box + agent list menu
@@ -1359,7 +1359,7 @@ function exhaustedCodexAccounts(snapshot, now) {
 /**
  * Stack runtime, branded progress and the instance and forecast footer in the panel height.
  * Parameters: agent - scoped open-window agent whose bar and timing are displayed;
- * focusAgent - callback selecting the exact agent note, or null for noninteractive rendering;
+ * focusAgent - callback activating the scoped window sequence, or null for noninteractive rendering;
  * toggleHidden - callback changing panel visibility, or null for an inert cell;
  * inRecovery - whether to use the larger task cell and logo in the recovery popup;
  * requestCompletion - callback for the selected cell and its current task details.
@@ -1367,6 +1367,7 @@ function exhaustedCodexAccounts(snapshot, now) {
  */
 function buildPanelTaskCell(agent, focusAgent = null, toggleHidden = null, inRecovery = false, requestCompletion = null) {
     print(`agent=${agent} focusAgent=${focusAgent} toggleHidden=${toggleHidden} inRecovery=${inRecovery} requestCompletion=${requestCompletion}`);
+    const actionable = Boolean(focusAgent && Number.isInteger(agent.windowSequence));
     const cell = new St.Widget({
         style_class: 'ams-panel-task-cell',
         layout_manager: new Clutter.BinLayout(),
@@ -1374,9 +1375,9 @@ function buildPanelTaskCell(agent, focusAgent = null, toggleHidden = null, inRec
         y_expand: true,
         y_align: Clutter.ActorAlign.FILL,
         clip_to_allocation: true,
-        reactive: Boolean(toggleHidden || requestCompletion || (focusAgent && String(agent.note_id || '').trim())),
-        can_focus: Boolean(focusAgent && String(agent.note_id || '').trim()),
-        track_hover: Boolean(focusAgent && String(agent.note_id || '').trim()),
+        reactive: Boolean(toggleHidden || requestCompletion || actionable),
+        can_focus: actionable,
+        track_hover: actionable,
     });
     const logo = new St.Icon({
         style_class: 'ams-panel-task-logo',
@@ -1447,9 +1448,9 @@ function buildPanelTaskCell(agent, focusAgent = null, toggleHidden = null, inRec
             requestCompletion(cell, bar._amsAgent, bar._amsProvider, bar._amsInstanceCount);
             return Clutter.EVENT_STOP;
         }
-        const noteId = String(bar._amsAgent.note_id || '').trim();
-        if (noteId && focusAgent)
-            focusAgent(noteId);
+        const sequence = bar._amsAgent.windowSequence;
+        if (Number.isInteger(sequence) && focusAgent)
+            focusAgent(sequence);
         return Clutter.EVENT_STOP;
     });
     cell._amsBar = bar;
@@ -2735,14 +2736,14 @@ class AccModelStatusButton extends PanelMenu.Button {
      */
     _agentMenuItem(agent, provider, codexInstanceCount, track = true) {
         print(`this=${this} agent=${agent} provider=${provider} codexInstanceCount=${codexInstanceCount} track=${track}`);
-        const noteId = String(agent.note_id || '').trim();
-        const actionable = Boolean(noteId);
+        const sequence = agent.windowSequence;
+        const actionable = track && Number.isInteger(sequence);
         const item = new PopupMenu.PopupBaseMenuItem({
             reactive: actionable,
             can_focus: actionable,
         });
         if (actionable)
-            item.connect('activate', () => this._focusAgent(noteId));
+            item.connect('activate', () => this._focusAgent(sequence));
         const row = new St.BoxLayout({style_class: 'ams-agent-row'});
 
         const projectTag = String(agent.project_tag || '').trim();
@@ -2847,7 +2848,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         if (!this._hiddenPanelFile || !isPersistentPanelTaskKey(key) ||
             saveHiddenPanelTasks(this._hiddenPanelFile, nextHidden)) {
             this._hiddenPanelTasks = nextHidden;
-            this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale);
+            this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
         }
         print(undefined);
     }
@@ -2859,7 +2860,7 @@ class AccModelStatusButton extends PanelMenu.Button {
     _togglePanelRecovery(workspace) {
         print(`this=${this} workspace=${workspace}`);
         this._recoveryWorkspace = this._recoveryWorkspace === workspace ? null : workspace;
-        this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale);
+        this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
         print(undefined);
     }
 
@@ -2898,32 +2899,23 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Activate one agent terminal through ACC's shared focus-and-pointer selector. */
-    _focusAgent(noteId) {
-        const targetNoteId = String(noteId || '').trim();
-        if (!targetNoteId) {
-            log('acc-model-status: cannot focus an agent without a note id');
-            return;
+    /** Focus the displayed GNOME window and center the pointer on its current frame.
+     * Parameters: this - status button; sequence - stable Shell sequence bound to the selected tile or row.
+     * Returns: undefined after activating the matching live window, if it still exists.
+     */
+    _focusAgent(sequence) {
+        print(`this=${this} sequence=${sequence}`);
+        const window = global.get_window_actors().find(
+            actor => actor.meta_window && actor.meta_window.get_stable_sequence() === sequence)?.meta_window;
+        if (window?.get_workspace()) {
+            this.menu.close();
+            Main.activateWindow(window);
+            const {x, y, width, height} = window.get_frame_rect();
+            if (width > 0 && height > 0)
+                Clutter.get_default_backend().get_default_seat()?.warp_pointer(
+                    x + Math.floor(width / 2), y + Math.floor(height / 2));
         }
-        this.menu.close();
-        const selectorPath = GLib.build_filenamev([
-            GLib.get_home_dir(), '.local', 'bin', 'acc-window-select',
-        ]);
-        try {
-            const process = Gio.Subprocess.new(
-                [selectorPath, '--note-id', targetNoteId],
-                Gio.SubprocessFlags.NONE,
-            );
-            process.wait_check_async(null, (child, result) => {
-                try {
-                    child.wait_check_finish(result);
-                } catch (error) {
-                    logError(error, 'acc-model-status: agent terminal focus failed');
-                }
-            });
-        } catch (error) {
-            logError(error, 'acc-model-status: could not launch agent terminal selector');
-        }
+        print(undefined);
     }
 
     /** Tear down timers and the file monitor before the actor goes away.
@@ -2971,11 +2963,12 @@ class AccModelStatusButton extends PanelMenu.Button {
 /**
  * Refresh progress bars, runtime clocks and running forecasts while retaining stable actors.
  * Parameters: this - status button with independent Harbor entries; payload - scoped agent snapshot or null;
- * stale - whether ACC metadata is old; fresh Harbor entries retain their own liveness.
+ * stale - whether ACC metadata is old; fresh Harbor entries retain their own liveness;
+ * forceLayout - whether an explicit visibility gesture requested an immediate rebuild.
  * Returns: undefined after refreshing all tasks in their shared workspace groups.
  */
-AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale) {
-    print(`this=${this} payload=${payload} stale=${stale}`);
+AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, forceLayout = false) {
+    print(`this=${this} payload=${payload} stale=${stale} forceLayout=${forceLayout}`);
     this._panelProgressPayload = payload;
     this._panelProgressStale = stale;
     if (!this._panelProgress) {
@@ -3016,9 +3009,14 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale) 
         }
     }
     const key = JSON.stringify([this._recoveryWorkspace, groups.map(group => [group.workspace,
-        group.entries.map(entry => [entry.key, monitorSortValue(entry.agent.monitor), hidden.has(entry.key),
+        group.entries.map(entry => [entry.key, entry.agent.windowSequence, monitorSortValue(entry.agent.monitor), hidden.has(entry.key),
             questions.has(entry.key)])])]);
-    if (key !== this._panelProgressKey) {
+    const layoutChanged = key !== this._panelProgressKey;
+    // Keep the tiles in place until the pointer leaves. A new task, workspace
+    // move, or renumbering can otherwise put another actor under the same click.
+    this._panelLayoutDeferred = layoutChanged && entries.length > 0 && !forceLayout &&
+        [...this._panelProgressBars.values()].some(bar => bar.get_parent().hover);
+    if (layoutChanged && !this._panelLayoutDeferred) {
         this._hideTaskHover();
         this._destroyPanelRecoveryPopup();
         this._panelProgress.destroy_all_children();
@@ -3065,12 +3063,15 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale) 
                         box.add_child(buildPanelMonitorSeparator());
                     previousMonitor = monitor;
                 }
-                const cell = buildPanelTaskCell(entry.agent, noteId => this._focusAgent(noteId),
+                const cell = buildPanelTaskCell(entry.agent, sequence => this._focusAgent(sequence),
                     asking ? null : () => this._setPanelTaskHidden(entry.key, !hiddenTask), asking || hiddenTask,
                     (targetCell, agent, provider, count) => this._showTaskConfirmation(targetCell, agent, provider, count));
                 const bar = cell._amsBar;
-                cell.connect('notify::hover', () => this._syncTaskHover(
-                    cell, bar._amsAgent, bar._amsProvider, bar._amsInstanceCount));
+                cell.connect('notify::hover', () => {
+                    if (!cell.hover && this._panelLayoutDeferred)
+                        this._queueRefresh();
+                    this._syncTaskHover(cell, bar._amsAgent, bar._amsProvider, bar._amsInstanceCount);
+                });
                 cell.connect('destroy', () => {
                     if (this._taskHoverCell === cell)
                         this._hideTaskHover();
@@ -3140,7 +3141,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale) 
     for (const entry of entries) {
         const entryStale = entry.agent.harbor ? false : stale;
         const bar = this._panelProgressBars.get(entry.key);
-        if (!bar)
+        if (!bar || (this._panelLayoutDeferred && bar._amsAgent.windowSequence !== entry.agent.windowSequence))
             continue;
         bar._amsAgent = entry.agent;
         bar._amsProvider = entry.provider;
@@ -3157,7 +3158,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale) 
         }
         bar._amsLogo.visible = true;
         bar._amsLogo.opacity = entryStale ? 31 : 62;
-        cell.can_focus = Boolean(String(entry.agent.note_id || '').trim());
+        cell.can_focus = Number.isInteger(entry.agent.windowSequence);
         cell.track_hover = cell.can_focus;
         const estimate = bar._amsEstimateLabel;
         estimate.text = panelAgentEstimateText(entry.agent);
