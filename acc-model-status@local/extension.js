@@ -426,8 +426,12 @@ function instanceTagColor(id, count) {
     return `#${hex}`;
 }
 
-/** Return a numbered menu identity label and color when the agent kind is known. */
+/** Return a numbered menu identity label and color when the agent kind is known.
+ * Parameters: agent - task with provider and account identity; count - registered account count.
+ * Returns: label and color pair, or null when the identity is unknown.
+ */
 function codexInstanceLabel(agent, count) {
+    print(`agent=${agent} count=${count}`);
     const kind = String(agent?.kind || '').toLowerCase();
     const tags = {
         api: 'AP',
@@ -441,15 +445,21 @@ function codexInstanceLabel(agent, count) {
         qwen: 'QA',
     };
     const prefix = tags[kind] || '';
-    if (!prefix)
+    if (!prefix) {
+        print(null);
         return null;
+    }
     let id = Number(agent?.codex_instance);
     if (!Number.isInteger(id) || id < 1) {
-        if (kind === 'codex')
+        if (kind === 'codex') {
+            print(null);
             return null;
+        }
         id = 1;
     }
-    return [`${prefix}${id}`, instanceTagColor(id, count)];
+    const result = [`${prefix}${id}`, instanceTagColor(id, count)];
+    print(result);
+    return result;
 }
 
 /**
@@ -625,6 +635,7 @@ function workspaceSortValue(workspace) {
  * Returns: a map from note identity to its 1-based workspace badge and desktop.
  */
 function readWindowDisplayIds(file) {
+    print(`file=${file}`);
     const ids = new Map();
     try {
         const [ok, bytes] = file.load_contents(null);
@@ -639,6 +650,7 @@ function readWindowDisplayIds(file) {
     } catch (_error) {
         // Missing or corrupt numbering must not hide open task rows.
     }
+    print(ids);
     return ids;
 }
 
@@ -661,6 +673,7 @@ function windowDisplaySortValue(agent) {
  * Returns: a copied payload with corner display IDs on matching desktops.
  */
 function withWindowDisplayIds(payload, ids) {
+    print(`payload=${payload} ids=${ids}`);
     const providers = payload.providers.map(provider => ({...provider,
         agents: (provider.agents || []).map(agent => {
             const indexed = [agent.note_id, agent.tmux_name, agent.session_id, agent.key]
@@ -671,6 +684,7 @@ function withWindowDisplayIds(payload, ids) {
         }),
     }));
     const result = {...payload, providers};
+    print(result);
     return result;
 }
 
