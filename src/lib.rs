@@ -13,6 +13,7 @@
 
 pub mod collectors;
 pub mod config;
+pub mod failover_click;
 pub mod http;
 pub mod installer_ops;
 pub mod logging;

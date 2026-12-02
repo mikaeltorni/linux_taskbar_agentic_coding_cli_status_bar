@@ -242,16 +242,113 @@ pub fn load_codex_account_instances(home: &Path) -> Vec<CodexAccountInstance> {
     instances
 }
 
+/// ACC registry tag marking a session row that was transferred away.
+pub const TRANSFERRED_SOURCE_SESSION_TAG: &str = "trasfered";
+
+/// Parse a stored failover destination into a Codex instance id.
+///
+/// Accepts the badge tag form (`CX2`) and the legacy numeric form. Targets
+/// pointing at another provider have no Codex id and read as `None`.
+/// Parameters: raw - raw `cli_failover_target` / `codex_failover_target` value.
+/// Returns: the destination Codex instance id, or None.
+fn parse_failover_target(raw: &Value) -> Option<i64> {
+    println!("raw={raw}");
+    let result = match raw {
+        Value::Number(number) => number.as_i64().filter(|id| *id > 0),
+        Value::String(tag) => {
+            let digits = tag.strip_prefix("CX").unwrap_or(tag);
+            digits.parse::<i64>().ok().filter(|id| *id > 0)
+        }
+        _ => None,
+    };
+    println!("{result:?}");
+    result
+}
+
+/// Map each live Codex instance id to the failover target its consoles use.
+///
+/// Reads ACC's `sessions/registry.json`: every live Codex console row (one
+/// with a tmux name that was not transferred away) contributes its stored
+/// `cli_failover_target`/`codex_failover_target` for the instance it runs on
+/// (`launch_env.ACC_CODEX_INSTANCE`, else the persisted selection). This is
+/// the simple 2->1 mapping ACC applies automatically on quota exhaustion and
+/// that the taskbar cycles with Alt+click / Shift+Alt+click.
+/// Parameters: home - user home used to resolve the ACC tracker state dir.
+/// Returns: source instance id -> destination instance id for live consoles.
+pub fn codex_failover_targets(home: &Path) -> HashMap<i64, i64> {
+    println!("home={home:?}");
+    let path = tracker_state_dir(home)
+        .join("sessions")
+        .join("registry.json");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        println!("{{}}");
+        return HashMap::new();
+    };
+    let Ok(document) = serde_json::from_str::<Value>(&text) else {
+        println!("{{}}");
+        return HashMap::new();
+    };
+    let (_, selected) = load_codex_account_registry(home);
+    let mut targets = HashMap::new();
+    let Some(sessions) = document.get("sessions").and_then(Value::as_object) else {
+        println!("{{}}");
+        return targets;
+    };
+    for row in sessions.values() {
+        if row.get("kind").and_then(Value::as_str) != Some("codex") {
+            continue;
+        }
+        if row
+            .get("tmux_name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .is_empty()
+        {
+            continue;
+        }
+        let tags = row.get("session_tags").and_then(Value::as_array);
+        if tags.is_some_and(|tags| {
+            tags.iter()
+                .any(|tag| tag.as_str() == Some(TRANSFERRED_SOURCE_SESSION_TAG))
+        }) {
+            continue;
+        }
+        let launch_env = row.get("launch_env").and_then(Value::as_object);
+        let pinned = launch_env
+            .and_then(|env| env.get("ACC_CODEX_INSTANCE"))
+            .and_then(Value::as_str)
+            .and_then(|raw| raw.parse::<i64>().ok())
+            .filter(|id| *id > 0);
+        let current = pinned.unwrap_or(selected);
+        let target = ["cli_failover_target", "codex_failover_target"]
+            .iter()
+            .find_map(|field| row.get(field).and_then(parse_failover_target));
+        if let Some(target) = target {
+            if target != current {
+                targets.entry(current).or_insert(target);
+            }
+        }
+    }
+    println!("{targets:?}");
+    targets
+}
+
 /// Build an account-specific snapshot, preserving its reset and timer metadata.
-/// Parameters: row - registered Codex account; collected - collected snapshot; selected_id - selected account identifier.
+/// Parameters: row - registered Codex account; collected - collected snapshot; selected_id - selected account identifier; failover_target - destination instance id when this account's consoles have one scheduled.
 /// Returns: the account snapshot.
-fn instance_snapshot(row: &CodexAccountInstance, collected: Value, selected_id: i64) -> Value {
-    println!("row_id={}, row_home={:?}, row_label={}, collected={collected}, selected_id={selected_id}", row.id, row.home, row.label);
+fn instance_snapshot(
+    row: &CodexAccountInstance,
+    collected: Value,
+    selected_id: i64,
+    failover_target: Option<i64>,
+) -> Value {
+    println!("row_id={}, row_home={:?}, row_label={}, collected={collected}, selected_id={selected_id}, failover_target={failover_target:?}", row.id, row.home, row.label);
     let mut snap = json!({
         "id": row.id,
         "label": row.label,
         "home": row.home.to_string_lossy(),
         "selected": row.id == selected_id,
+        "failover_target": failover_target.map(Value::from).unwrap_or(Value::Null),
         "source": collected.get("source").cloned().unwrap_or(Value::Null),
         "observed_at": collected.get("observed_at").cloned().unwrap_or(Value::Null),
         "plan": collected.get("plan").cloned().unwrap_or(Value::Null),
@@ -259,7 +356,15 @@ fn instance_snapshot(row: &CodexAccountInstance, collected: Value, selected_id: 
         "credits": collected.get("credits").cloned().unwrap_or(Value::Null),
         "error": collected.get("error").cloned().unwrap_or(Value::Null),
     });
-    for key in ["resets_available", "resets_checked_at", "reset_probe_at", "timer_windows", "timer_observed_at", "timer_home", "timer_confirm_after"] {
+    for key in [
+        "resets_available",
+        "resets_checked_at",
+        "reset_probe_at",
+        "timer_windows",
+        "timer_observed_at",
+        "timer_home",
+        "timer_confirm_after",
+    ] {
         if let Some(value) = collected.get(key) {
             snap[key] = value.clone();
         }
@@ -343,6 +448,7 @@ pub fn collect_codex_accounts(home: &Path, now: Option<f64>, last: Option<&Value
             rows.len()
         ));
     }
+    let failover_targets = codex_failover_targets(home);
     let mut collected_rows = Vec::new();
     for row in &rows {
         let last_inst = last_instance_by_id(last, row.id);
@@ -372,7 +478,12 @@ pub fn collect_codex_accounts(home: &Path, now: Option<f64>, last: Option<&Value
             }
         }
         snap = carry_reset_metadata(snap, last_inst);
-        collected_rows.push(instance_snapshot(row, snap, selected_id));
+        collected_rows.push(instance_snapshot(
+            row,
+            snap,
+            selected_id,
+            failover_targets.get(&row.id).copied(),
+        ));
     }
     let mut combined = collected_rows
         .iter()
@@ -1772,5 +1883,96 @@ mod tests {
         assert!(!codex_home_authenticated(&home));
         write_codex_auth(&home);
         assert!(codex_home_authenticated(&home));
+    }
+
+    /// Write an ACC session registry fixture for failover-target checks.
+    /// Parameters: home - isolated home; sessions - the `sessions` object.
+    /// Returns: None.
+    fn write_session_registry(home: &Path, sessions: &Value) {
+        println!("home={home:?}, sessions={sessions}");
+        let dir = tracker_state_dir(home).join("sessions");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("registry.json"),
+            serde_json::to_string(&json!({"sessions": sessions})).unwrap(),
+        )
+        .unwrap();
+        println!("None");
+    }
+
+    #[test]
+    fn failover_targets_follow_live_console_rows_only() {
+        println!("parameters=none");
+        let sandbox = Sandbox::new();
+        let primary = sandbox.home.join(".codex");
+        let extra = sandbox.home.join(".codex-account-2");
+        write_registry(
+            &sandbox.home,
+            &json!([
+                {"id": 1, "home": primary.to_string_lossy(), "label": ""},
+                {"id": 2, "home": extra.to_string_lossy(), "label": "main"},
+            ]),
+            2,
+        );
+        write_session_registry(
+            &sandbox.home,
+            &json!({
+                "on-two": {"id": "on-two", "kind": "codex", "tmux_name": "acc-a",
+                    "launch_env": {"ACC_CODEX_INSTANCE": "2"}, "cli_failover_target": "CX1"},
+                "on-one-legacy-int": {"id": "on-one-legacy-int", "kind": "codex", "tmux_name": "acc-b",
+                    "launch_env": {"ACC_CODEX_INSTANCE": "1"}, "codex_failover_target": 2},
+                "moved-away": {"id": "moved-away", "kind": "codex", "tmux_name": "acc-c",
+                    "launch_env": {"ACC_CODEX_INSTANCE": "2"}, "cli_failover_target": "CX1",
+                    "session_tags": ["trasfered"]},
+                "no-console": {"id": "no-console", "kind": "codex",
+                    "launch_env": {"ACC_CODEX_INSTANCE": "2"}, "cli_failover_target": "CX1"},
+                "other-cli": {"id": "other-cli", "kind": "grok", "tmux_name": "acc-d",
+                    "launch_env": {}, "cli_failover_target": "CX1"},
+                "self-target": {"id": "self-target", "kind": "codex", "tmux_name": "acc-e",
+                    "launch_env": {"ACC_CODEX_INSTANCE": "1"}, "cli_failover_target": "CX1"},
+                "fallback-selected": {"id": "fallback-selected", "kind": "codex", "tmux_name": "acc-f",
+                    "launch_env": {}, "cli_failover_target": "CX1"}
+            }),
+        );
+        let targets = codex_failover_targets(&sandbox.home);
+        // CX2 consoles (pinned and via the selected fallback) fail over 2->1;
+        // the CX1 legacy int target 1->2 is kept; self-targets and moved-away
+        // rows contribute nothing.
+        assert_eq!(targets.get(&2), Some(&1));
+        assert_eq!(targets.get(&1), Some(&2));
+        assert_eq!(targets.len(), 2);
+    }
+
+    #[test]
+    fn instance_snapshots_carry_failover_target() {
+        println!("parameters=none");
+        let sandbox = Sandbox::new();
+        let primary = sandbox.home.join(".codex");
+        let extra = sandbox.home.join(".codex-account-2");
+        write_registry(
+            &sandbox.home,
+            &json!([
+                {"id": 1, "home": primary.to_string_lossy(), "label": ""},
+                {"id": 2, "home": extra.to_string_lossy(), "label": "main"},
+            ]),
+            2,
+        );
+        write_session_registry(
+            &sandbox.home,
+            &json!({
+                "on-two": {"id": "on-two", "kind": "codex", "tmux_name": "acc-a",
+                    "launch_env": {"ACC_CODEX_INSTANCE": "2"}, "cli_failover_target": "CX1"}
+            }),
+        );
+        let result = collect_codex_accounts(&sandbox.home, Some(FIXTURE_NOW), None);
+        let instances = result["instances"].as_array().unwrap();
+        assert_eq!(instances[0]["id"], json!(1));
+        assert!(instances[0]["failover_target"].is_null());
+        assert_eq!(instances[1]["id"], json!(2));
+        assert_eq!(instances[1]["failover_target"], json!(1));
+        // The combined top-level snapshot mirrors the selected instance (2).
+        assert_eq!(result["selected"], json!(2));
+        assert_eq!(result["failover_target"], json!(1));
+        println!("None");
     }
 }

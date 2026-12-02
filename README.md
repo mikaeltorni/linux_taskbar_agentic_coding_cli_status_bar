@@ -73,6 +73,18 @@ always lists the reserve under that account as `Luna Reserve`.
 Claude's third value is its active model-scoped weekly limit (currently
 Fable) when `/usage` exposes one. Clicking the indicator opens a details menu
 with each window's remaining budget, plan, and reset time.
+
+Each Codex account is its own clickable tile. **Alt+left-click** a `CXN` tile
+cycles the failover target of the ACC consoles running on that instance to the
+next registered Codex account — the simple 2→1 mapping, e.g. `CX2` → `CX1` —
+shown on the tile as `CX2 12→CX1` and in the menu as `Codex [2] main * → CX1`.
+**Shift+Alt+left-click** applies the same change to every instance at once
+(mirroring the Alt+click group sync on the CLI-side console banners). The
+target is persisted through Agent Command Center's own session registry by
+the poller's `agentic-cli-status codex-failover-click single <id> | all`
+subcommand (same `registry.lock` protocol as ACC's `codex_failover`), and ACC
+applies it automatically when the ratelimit is hit. A plain left-click still
+only opens the details menu.
 Codex's manual-reset allowance is refreshed independently for each account
 through the installed CLI's read-only `account/rateLimits/read` metadata request
 normally once a minute. At a known five-hour or weekly reset, the poller reads
