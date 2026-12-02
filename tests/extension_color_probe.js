@@ -361,5 +361,49 @@ const results = {
     ]}, NOW),
   },
   cold_start_garbage: cliEnabledFromConfig({clis: {openrouter: {enabled: 'yes'}}}, DEFAULTS),
+  failover_arrow_set: failoverTargetMarkup(1),
+  failover_arrow_off: failoverTargetMarkup(0),
+  failover_arrow_null: failoverTargetMarkup(null),
+  failover_arrow_string: failoverTargetMarkup('2'),
+  tile_with_failover: codexInstanceTileMarkup(
+    {id: 2, label: 'main', failover_target: 1,
+      windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},
+    {selected: 2, instances: [
+      {id: 1, windows: [{label: '5h', used_percent: 43, resets_at: NOW + 3600}]},
+      {id: 2, windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},
+    ]},
+    2, NOW),
+  tile_without_failover: codexInstanceTileMarkup(
+    {id: 1, windows: [{label: '5h', used_percent: 43, resets_at: NOW + 3600}]},
+    {selected: 1}, 1, NOW),
+  combined_bar_with_failover: codexBarMarkup('CX', {
+    selected: 2,
+    instances: [
+      {id: 1, windows: [{label: '5h', used_percent: 43, resets_at: NOW + 3600}]},
+      {id: 2, failover_target: 1, windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},
+    ],
+  }, NOW),
+  click_hit_second_tile: codexInstanceIdAtX(
+    [{id: '1', x: 0, width: 50}, {id: '2', x: 54, width: 50}], 70),
+  click_hit_first_tile_edge: codexInstanceIdAtX(
+    [{id: '2', x: 54, width: 50}, {id: '1', x: 0, width: 50}], 0),
+  click_miss_outside_tiles: codexInstanceIdAtX([{id: '1', x: 0, width: 50}], 80),
+  click_argv_single: codexFailoverClickArgv('/home/x/.local/bin/agentic-cli-status', 2, false),
+  click_argv_all: codexFailoverClickArgv('/home/x/.local/bin/agentic-cli-status', 2, true),
+  forecast_prefix_on: codexForecastPrefixMarkup({enabled: true, consensus_percent: 26}),
+  forecast_prefix_off: codexForecastPrefixMarkup({enabled: false}),
+  forecast_prefix_empty: codexForecastPrefixMarkup({enabled: true}),
+  instance_title_failover: codexInstanceTitle({id: 2, label: 'main', selected: true, failover_target: 1}),
+  flash_chunk_brightens_idle_full: flashCodexInstanceChunk(
+    codexInstanceTileMarkup(
+      {id: 1, home: '/h/.codex', windows: [{label: '5h', used_percent: 0, resets_at: NOW + 3600}]},
+      {selected: 1}, 1, NOW),
+    {id: 1, home: '/h/.codex', windows: [{label: '5h', used_percent: 0, resets_at: NOW + 3600}]},
+    {selected: 1}, NOW,
+    new Map([['1:/h/.codex:5h', {idle: true, latest: NOW}]])),
+  shift_mask_const: SHIFT_MASK,
+  mod1_mask_const: MOD1_MASK,
+  failover_subcommand_const: CODEX_FAILOVER_SUBCOMMAND,
+  poller_bin_const: POLLER_BIN,
 };
 print(JSON.stringify(results));

@@ -24,7 +24,10 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 //
 // Components:
 //   - log()                  Centralized, level-aware journal logging helper.
-//   - AgenticCliStatusButton Panel button: per-CLI colored segments + details menu.
+//   - AgenticCliStatusButton Panel button: per-CLI colored segments + details
+//     menu; each Codex instance is its own tile — Alt+click cycles that
+//     instance's failover target (simple 2→1), Shift+Alt+click applies it to
+//     every instance, via the poller's codex-failover-click subcommand.
 //   - AgenticCliStatusExtension  Lifecycle: enable/disable, file monitor, timer.
 
 // Fallback-timer bounds mirror the poller's poll_interval_seconds validation
@@ -81,6 +84,18 @@ const CLUTTER_MARKUP_PREFIX = '\u200A';
 // Ordered log levels; everything at or above ACTIVE_LOG_LEVEL is emitted.
 const LOG_LEVELS = { verbose: 0, debug: 1, info: 2, warn: 3, error: 4 };
 const ACTIVE_LOG_LEVEL = LOG_LEVELS.info;
+
+// Modifier masks for the Codex failover click (Clutter.ModifierType values,
+// spelled out so the routing stays testable without a live Clutter): Alt
+// (Mod1) + left-click cycles the clicked instance's failover target, Shift+Alt
+// + left-click applies it to every instance. Plain left-click still opens the
+// details menu.
+const SHIFT_MASK = 1;
+const MOD1_MASK = 8;
+// The installed poller binary carries the failover-click subcommand; it
+// persists the target through Agent Command Center's own registry.
+const POLLER_BIN = 'agentic-cli-status';
+const CODEX_FAILOVER_SUBCOMMAND = 'codex-failover-click';
 
 /**
  * Centralized logging helper for the extension.
@@ -728,39 +743,97 @@ function updateCodexWindowTracking(tracking, snapshot, nowEpoch, maxAge = 300) {
 function codexBarMarkup(tag, snapshot, nowEpoch = GLib.get_real_time() / 1000000) {
   const instances = snapshot?.instances;
   if (!Array.isArray(instances) || instances.length < 1) {
-    const id = snapshot?.selected || 1;
-    const base = segmentMarkup(
-      `CX${id}`,
-      snapshot,
-      nowEpoch,
-      instanceTagColor(id, 1),
-    );
-    const reserve = lunaReserveMarkup(
-      codexLunaReserveWindow(snapshot, id),
-      nowEpoch,
-    );
-    return reserve
-      ? `${base}<span foreground="${NEUTRAL_COLOR}">·</span>${reserve}`
-      : base;
+    return codexInstanceTileMarkup(snapshot, snapshot, 1, nowEpoch);
   }
   const count = instances.length;
   const sep = `<span foreground="${NEUTRAL_COLOR}"> | </span>`;
-  return instances.map((instance) => {
-    const id = instance?.id ?? 1;
-    const base = segmentMarkup(
-      `CX${id}`,
-      instance,
-      nowEpoch,
-      instanceTagColor(id, count),
-    );
-    const reserveMarkup = lunaReserveMarkup(
-      codexLunaReserveWindow(snapshot, id),
-      nowEpoch,
-    );
-    return reserveMarkup
-      ? `${base}<span foreground="${NEUTRAL_COLOR}">·</span>${reserveMarkup}`
-      : base;
-  }).join(sep);
+  return instances.map((instance) => codexInstanceTileMarkup(instance, snapshot, count, nowEpoch)).join(sep);
+}
+
+/**
+ * Render the failover arrow shown on a Codex instance tile.
+ *
+ * The poller publishes `failover_target` (a Codex instance id) for accounts
+ * whose live ACC consoles have a scheduled destination — the simple 2→1
+ * mapping applied automatically when the ratelimit is hit and cycled by
+ * Alt+click / Shift+Alt+click on the tile.
+ *
+ * @param {?number|string} target - Destination instance id from status.json.
+ * @returns {string} Pango markup `→CXn`, or '' when no target is scheduled.
+ */
+function failoverTargetMarkup(target) {
+  const id = Number(target);
+  if (!Number.isInteger(id) || id <= 0)
+    return '';
+  return `<span foreground="${NEUTRAL_COLOR}">→CX${id}</span>`;
+}
+
+/**
+ * Render one clickable Codex instance tile, e.g. "CX2 43·57→CX1".
+ *
+ * @param {object} instance - One entry from snapshot.instances (the combined
+ *   snapshot itself for single-account installs).
+ * @param {object} snapshot - Combined Codex entry from status.json.
+ * @param {number} count - How many instances are on the bar.
+ * @param {number} [nowEpoch] - Current epoch seconds; injectable for tests.
+ * @returns {string} Tile Pango markup.
+ */
+function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_real_time() / 1000000) {
+  const id = instance?.id ?? snapshot?.selected ?? 1;
+  const base = segmentMarkup(
+    `CX${id}`,
+    instance,
+    nowEpoch,
+    instanceTagColor(id, count),
+  );
+  const failover = failoverTargetMarkup(instance?.failover_target);
+  const reserveMarkup = lunaReserveMarkup(
+    codexLunaReserveWindow(snapshot, id),
+    nowEpoch,
+  );
+  return reserveMarkup
+    ? `${base}${failover}<span foreground="${NEUTRAL_COLOR}">·</span>${reserveMarkup}`
+    : `${base}${failover}`;
+}
+
+/**
+ * Map a click x-coordinate onto a Codex instance tile.
+ *
+ * @param {Array<{id: string, x: number, width: number}>} tiles - Tile boxes
+ *   in stage coordinates, any order.
+ * @param {number} x - Click x in stage coordinates.
+ * @returns {?string} The tile's instance id, or null when the click landed
+ *   outside every tile (forecast prefix, gap, separator).
+ */
+function codexInstanceIdAtX(tiles, x) {
+  const sorted = [...tiles].sort((a, b) => a.x - b.x);
+  for (const tile of sorted) {
+    if (x >= tile.x && x < tile.x + tile.width)
+      return tile.id;
+  }
+  return null;
+}
+
+/**
+ * Build the failover-helper argv for one taskbar click.
+ *
+ * @param {string} helper - Absolute helper path.
+ * @param {number|string} instanceId - Clicked instance id.
+ * @param {boolean} all - True for Shift+Alt+click (every instance), false for
+ *   Alt+click (only the clicked instance).
+ * @returns {Array<string>} Subprocess argv.
+ */
+function codexFailoverClickArgv(poller, instanceId, all) {
+  return [poller, CODEX_FAILOVER_SUBCOMMAND, all ? 'all' : 'single', String(instanceId)];
+}
+
+/**
+ * Resolve the installed poller binary that serves the failover-click subcommand.
+ *
+ * @returns {string} Absolute path to ~/.local/bin/agentic-cli-status.
+ */
+function codexFailoverPollerPath() {
+  return GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', POLLER_BIN]);
 }
 
 /**
@@ -791,6 +864,48 @@ function forecastMenuMarkup(text) {
  *   snapshot - Codex usage snapshot; nowEpoch - current epoch seconds.
  * Returns: Forecast and Codex usage Pango markup.
  */
+/**
+ * Render just the reset-forecast prefix of the Codex segment.
+ *
+ * Extracted so the per-instance tile box can paint the forecast ahead of the
+ * first CXn tile without joining every instance into one label.
+ *
+ * @param {?object} forecast - The `codex_reset_forecast` status entry.
+ * @returns {string} Pango markup for the forecast percentages, or '' when
+ *   the forecast is disabled or has no consensus.
+ */
+function codexForecastPrefixMarkup(forecast) {
+  if (forecast?.enabled !== true)
+    return '';
+  const roundedPercent = (value) => {
+    if (typeof value !== 'number' || !Number.isFinite(value))
+      return null;
+    return Math.round(Math.min(100, Math.max(0, value)));
+  };
+  let p24 = roundedPercent(forecast.consensus_percent_24h);
+  let p48 = roundedPercent(forecast.consensus_percent_48h);
+  const configured = roundedPercent(forecast.consensus_percent);
+  const horizon = String(forecast.horizon ?? '24h');
+  if (p24 === null && horizon !== '48h')
+    p24 = configured;
+  if (p48 === null && horizon === '48h')
+    p48 = configured;
+  if (p24 === null && p48 === null)
+    return '';
+  let percentages = '';
+  if (p24 !== null)
+    percentages += forecastPercentMarkup(p24);
+  if (p24 !== null && p48 !== null)
+    percentages += `<span foreground="${NEUTRAL_COLOR}">-</span>`;
+  if (p48 !== null)
+    percentages += forecastPercentMarkup(p48);
+  const staleMark = forecast.stale
+    ? `<span foreground="${NEUTRAL_COLOR}">?</span>`
+    : '';
+  return `${CLUTTER_MARKUP_PREFIX}` +
+    `<span>${percentages}${staleMark}</span>`;
+}
+
 function codexBarWithForecastMarkup(
   forecast,
   tag,
@@ -798,37 +913,7 @@ function codexBarWithForecastMarkup(
   nowEpoch = GLib.get_real_time() / 1000000,
 ) {
   const codex = codexBarMarkup(tag, snapshot, nowEpoch);
-  let resetForecast = '';
-  if (forecast?.enabled === true) {
-    const roundedPercent = (value) => {
-      if (typeof value !== 'number' || !Number.isFinite(value))
-        return null;
-      return Math.round(Math.min(100, Math.max(0, value)));
-    };
-    let p24 = roundedPercent(forecast.consensus_percent_24h);
-    let p48 = roundedPercent(forecast.consensus_percent_48h);
-    const configured = roundedPercent(forecast.consensus_percent);
-    const horizon = String(forecast.horizon ?? '24h');
-    if (p24 === null && horizon !== '48h')
-      p24 = configured;
-    if (p48 === null && horizon === '48h')
-      p48 = configured;
-
-    if (p24 !== null || p48 !== null) {
-      let percentages = '';
-      if (p24 !== null)
-        percentages += forecastPercentMarkup(p24);
-      if (p24 !== null && p48 !== null)
-        percentages += `<span foreground="${NEUTRAL_COLOR}">-</span>`;
-      if (p48 !== null)
-        percentages += forecastPercentMarkup(p48);
-      const staleMark = forecast.stale
-        ? `<span foreground="${NEUTRAL_COLOR}">?</span>`
-        : '';
-      resetForecast = `${CLUTTER_MARKUP_PREFIX}` +
-        `<span>${percentages}${staleMark}</span>`;
-    }
-  }
+  const resetForecast = codexForecastPrefixMarkup(forecast);
   const result = resetForecast
     ? `${resetForecast}<span foreground="${NEUTRAL_COLOR}"> | </span>${codex}`
     : codex;
@@ -855,24 +940,39 @@ function flashingCodexBarMarkup(forecast, tag, snapshot, nowEpoch, tracking, bri
     const instance = instances[index];
     if (instance.error || offset + index < 0)
       continue;
-    const id = instance.id ?? snapshot.selected ?? 1;
-    const windows = (instance.windows ?? []).filter(window => window?.label !== 'luna_reserve');
-    const weekly = windows.find(window => window.label === 'week');
-    if (weekly && percentLeft(weekly, nowEpoch) === 0)
-      continue;
-    const full = windows.filter(window => percentLeft(window, nowEpoch) === 100);
-    let position = 0;
-    const needle = `<span foreground="${percentColor(100)}">100</span>`;
-    chunks[offset + index] = chunks[offset + index].replaceAll(needle, match => {
-      const window = full[position++];
-      const key = `${id}:${instance.home ?? ''}:${window?.label}`;
-      return window?.used_percent === 0 && tracking.get(key)?.idle
-        ? '<span foreground="#ffffff">100</span>' : match;
-    });
+    chunks[offset + index] = flashCodexInstanceChunk(
+      chunks[offset + index], instance, snapshot, nowEpoch, tracking);
   }
   const result = chunks.join(separator);
   print(result);
   return result;
+}
+
+/**
+ * Apply the idle-window flash to one instance's tile markup.
+ *
+ * @param {string} chunk - The instance's segment markup.
+ * @param {object} instance - One entry from snapshot.instances.
+ * @param {object} snapshot - Combined Codex entry from status.json.
+ * @param {number} nowEpoch - Current epoch seconds.
+ * @param {Map} tracking - Observed timer states keyed by `id:home:label`.
+ * @returns {string} Chunk with verified inactive full windows painted white.
+ */
+function flashCodexInstanceChunk(chunk, instance, snapshot, nowEpoch, tracking) {
+  const id = instance.id ?? snapshot.selected ?? 1;
+  const windows = (instance.windows ?? []).filter(window => window?.label !== 'luna_reserve');
+  const weekly = windows.find(window => window.label === 'week');
+  if (weekly && percentLeft(weekly, nowEpoch) === 0)
+    return chunk;
+  const full = windows.filter(window => percentLeft(window, nowEpoch) === 100);
+  let position = 0;
+  const needle = `<span foreground="${percentColor(100)}">100</span>`;
+  return chunk.replaceAll(needle, match => {
+    const window = full[position++];
+    const key = `${id}:${instance.home ?? ''}:${window?.label}`;
+    return window?.used_percent === 0 && tracking.get(key)?.idle
+      ? '<span foreground="#ffffff">100</span>' : match;
+  });
 }
 
 /** Format a forecast probability for the details menu. */
@@ -1007,7 +1107,9 @@ function codexInstanceTitle(instance) {
   const id = instance?.id ?? '?';
   const label = String(instance?.label ?? '').trim();
   const mark = instance?.selected ? ' *' : '';
-  return label ? `Codex [${id}] ${label}${mark}` : `Codex [${id}]${mark}`;
+  const target = Number(instance?.failover_target);
+  const failover = Number.isInteger(target) && target > 0 ? ` → CX${target}` : '';
+  return label ? `Codex [${id}] ${label}${mark}${failover}` : `Codex [${id}]${mark}${failover}`;
 }
 
 /**
@@ -1077,9 +1179,19 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     this._codexTracking = new Map();
     this._codexFlashId = 0;
     this._codexStatus = null;
+    // Each Codex instance gets its own label so Alt+click can hit-test the
+    // exact CXn tile; the other CLIs keep a single segment label.
+    this._codexTiles = new Map();
     this._box = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER });
     this._segments = new Map();
     for (const [cliId, tag] of CLI_TAGS) {
+      if (cliId === 'codex') {
+        const tiles = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER });
+        tiles.visible = false;
+        this._segments.set(cliId, tiles);
+        this._box.add_child(tiles);
+        continue;
+      }
       const label = new St.Label({
         text: `${tag} –`,
         y_align: Clutter.ActorAlign.CENTER,
@@ -1089,6 +1201,115 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       this._box.add_child(label);
     }
     this.add_child(this._box);
+    print(null);
+  }
+
+  /** Route Alt+click failover clicks; every other event keeps native handling.
+   *
+   * Alt+left-click on a Codex instance tile cycles that instance's failover
+   * target (simple 2→1) through ACC's registry; Shift+Alt+left-click applies
+   * the change to every instance. The click is consumed so the details menu
+   * does not open; plain clicks still open it.
+   *
+   * Parameters: self - button instance; event - incoming Clutter event.
+   * Returns: Clutter.EVENT_STOP when the click was consumed, otherwise the
+   *   native propagation result.
+   */
+  vfunc_event(event) {
+    print(`self=${this}, event=${event}`);
+    if (event.type() === Clutter.EventType.BUTTON_PRESS && event.get_button() === 1) {
+      const state = event.get_state() ?? 0;
+      if ((state & MOD1_MASK) && this._segments.get('codex')?.visible) {
+        const [ok, x] = event.get_coords();
+        const tiles = [...this._codexTiles.entries()].map(([id, label]) => {
+          const [tx] = label.get_transformed_position();
+          return {id, x: tx, width: label.get_width()};
+        });
+        let instanceId = ok ? codexInstanceIdAtX(tiles, x) : null;
+        if (instanceId == null)
+          instanceId = this._codexStatus?.clis?.codex?.selected ?? 1;
+        const all = (state & SHIFT_MASK) !== 0;
+        this._runCodexFailoverClick(instanceId, all);
+        print(Clutter.EVENT_STOP);
+        return Clutter.EVENT_STOP;
+      }
+    }
+    const result = super.vfunc_event(event);
+    print(result);
+    return result;
+  }
+
+  /** Spawn the failover helper for one taskbar click (fire and forget).
+   * Parameters: self - button instance; instanceId - clicked instance id;
+   *   all - true for Shift+Alt+click (every instance), false for Alt+click.
+   * Returns: None.
+   */
+  _runCodexFailoverClick(instanceId, all) {
+    print(`self=${this}, instanceId=${instanceId}, all=${all}`);
+    const argv = codexFailoverClickArgv(codexFailoverPollerPath(), instanceId, all);
+    try {
+      const proc = Gio.Subprocess.new(argv,
+        Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
+      proc.wait_async(null, (source, res) => {
+        try {
+          source.wait_finish(res);
+          log('info', `codex failover click '${argv.slice(1).join(' ')}' exited ${source.get_exit_status()}`);
+        } catch (error) {
+          log('warn', `codex failover click failed: ${error}`);
+        }
+      });
+    } catch (error) {
+      log('error', `could not spawn ${argv[0]}: ${error}`);
+    }
+    print(null);
+  }
+
+  /** Rebuild the per-instance Codex tiles and the forecast prefix in the bar.
+   * Parameters: self - button instance; snapshot - Codex CLI entry from
+   *   status.json; forecast - the codex_reset_forecast entry; nowEpoch -
+   *   current epoch seconds; bright - current flash phase.
+   * Returns: None.
+   */
+  _renderCodexTiles(snapshot, forecast, nowEpoch, bright) {
+    print(`self=${this}, snapshot=${JSON.stringify(snapshot)}, forecast=${JSON.stringify(forecast)}, nowEpoch=${nowEpoch}, bright=${bright}`);
+    const box = this._segments.get('codex');
+    box.remove_all_children();
+    this._codexTiles.clear();
+    const separator = `<span foreground="${NEUTRAL_COLOR}"> | </span>`;
+    const prefix = codexForecastPrefixMarkup(forecast);
+    if (prefix) {
+      const forecastLabel = new St.Label({
+        y_align: Clutter.ActorAlign.CENTER,
+        style_class: 'acs-segment',
+      });
+      forecastLabel.clutter_text.set_markup(`${prefix}${separator}`);
+      box.add_child(forecastLabel);
+    }
+    const instances = Array.isArray(snapshot?.instances) && snapshot.instances.length
+      ? snapshot.instances
+      : [snapshot];
+    const count = instances.length;
+    instances.forEach((instance, index) => {
+      if (index > 0 || prefix) {
+        const sepLabel = new St.Label({
+          y_align: Clutter.ActorAlign.CENTER,
+          style_class: 'acs-segment',
+        });
+        sepLabel.clutter_text.set_markup(separator);
+        box.add_child(sepLabel);
+      }
+      const id = String(instance?.id ?? snapshot?.selected ?? 1);
+      const label = new St.Label({
+        y_align: Clutter.ActorAlign.CENTER,
+        style_class: instance?.stale ? 'acs-segment acs-stale' : 'acs-segment',
+      });
+      let markup = codexInstanceTileMarkup(instance, snapshot, count, nowEpoch);
+      if (bright && !instance?.error)
+        markup = flashCodexInstanceChunk(markup, instance, snapshot, nowEpoch, this._codexTracking);
+      label.clutter_text.set_markup(markup);
+      this._codexTiles.set(id, label);
+      box.add_child(label);
+    });
     print(null);
   }
 
@@ -1136,16 +1357,18 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         continue;
       }
       label.visible = true;
-      const markup = cliId === 'codex'
-        ? flashingCodexBarMarkup(status.codex_reset_forecast, tag, snapshot,
-          GLib.get_real_time() / 1000000, this._codexTracking, Math.floor(Date.now() / 1000) % 2 === 0)
-        : cliId === 'cursor'
+      if (cliId === 'codex') {
+        this._renderCodexTiles(snapshot, status.codex_reset_forecast,
+          GLib.get_real_time() / 1000000, Math.floor(Date.now() / 1000) % 2 === 0);
+      } else {
+        const markup = cliId === 'cursor'
           ? cursorBarMarkup(tag, snapshot)
           : segmentMarkup(tag, snapshot);
-      label.clutter_text.set_markup(markup);
-      label.style_class = snapshot.stale
-        ? 'acs-segment acs-stale'
-        : 'acs-segment';
+        label.clutter_text.set_markup(markup);
+        label.style_class = snapshot.stale
+          ? 'acs-segment acs-stale'
+          : 'acs-segment';
+      }
       if (cliId === 'codex' && Array.isArray(snapshot.instances) &&
           snapshot.instances.length > 0) {
         for (const instance of snapshot.instances) {
@@ -1174,14 +1397,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     const active = idle.length > 0;
     if (active) {
       const status = this._codexStatus;
-      const snapshot = status.clis.codex;
-      const now = GLib.get_real_time() / 1000000;
       const maxAge = Math.max(300, Number(status.poll_interval_seconds || 5) * 3);
       this._codexFlashUntil = Math.min(...idle.map(row => row.latest + maxAge));
-      this._codexFlashNormal = flashingCodexBarMarkup(status.codex_reset_forecast, 'CX', snapshot,
-        now, this._codexTracking, false);
-      this._codexFlashBright = flashingCodexBarMarkup(status.codex_reset_forecast, 'CX', snapshot,
-        now, this._codexTracking, true);
     }
     if (!active && this._codexFlashId) {
       GLib.source_remove(this._codexFlashId);
@@ -1190,8 +1407,10 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       this._codexFlashId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
         const fresh = GLib.get_real_time() / 1000000 <= this._codexFlashUntil;
         const bright = fresh && Math.floor(Date.now() / 1000) % 2 === 0;
-        this._segments.get('codex').clutter_text.set_markup(
-          bright ? this._codexFlashBright : this._codexFlashNormal);
+        const status = this._codexStatus;
+        if (status?.clis?.codex)
+          this._renderCodexTiles(status.clis.codex, status.codex_reset_forecast,
+            GLib.get_real_time() / 1000000, bright);
         if (!fresh) {
           this._codexFlashId = 0;
           return GLib.SOURCE_REMOVE;

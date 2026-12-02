@@ -206,6 +206,13 @@ assert_eq "$(cfg_get codex_reset_forecast.enabled)" "true" \
   "Codex reset forecasting must be enabled by a default install"
 assert_file_exists "$TARGET_HOME/.local/bin/crs" \
   "Core deploy should install the crs setup shorthand"
+if "$ACS_BIN_PATH" codex-failover-click bogus >"$TMP_DIR/failover-bogus.out" 2>&1; then
+  FAIL=$((FAIL + 1)); echo "FAIL: codex-failover-click should reject an unknown mode"
+else
+  PASS=$((PASS + 1))
+fi
+assert_file_contains "$TMP_DIR/failover-bogus.out" "usage" \
+  "codex-failover-click should print usage for an unknown mode"
 assert_eq "$(cfg_get clis.cursor.fetch_min_interval_seconds)" "30" \
   "Default Cursor website scrape interval should be 30 seconds"
 assert_not_contains "$CONFIG_FILE" '"cline"' "Cline must not be monitored"

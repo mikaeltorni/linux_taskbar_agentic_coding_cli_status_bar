@@ -9,6 +9,7 @@
 //!     agentic-cli-status --show     # pretty-print the status file
 //!     agentic-cli-status config-get KEY
 //!     agentic-cli-status config-set KEY JSON_VALUE
+//!     agentic-cli-status codex-failover-click single <id> | all
 
 use std::fs;
 use std::path::PathBuf;
@@ -75,6 +76,14 @@ enum Command {
     WriteCursorCreds { path: PathBuf, cookie: String },
     /// Exit 0 when Cursor spending credentials in PATH are valid.
     CursorCredsValid { path: PathBuf },
+    /// Cycle ACC's persisted Codex failover target (taskbar Alt+click on a
+    /// CXN tile; Shift+Alt+click uses `all` for every instance).
+    CodexFailoverClick {
+        /// `single <id>` cycles consoles on that instance; `all` cycles all.
+        mode: String,
+        /// Clicked instance id, required with `single`.
+        instance_id: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -112,6 +121,13 @@ fn main() -> ExitCode {
                 installer_ops::write_cursor_creds(&path, &cookie)
             }
             Command::CursorCredsValid { path } => installer_ops::cursor_creds_valid(&path),
+            Command::CodexFailoverClick { mode, instance_id } => {
+                agentic_cli_status::failover_click::run(
+                    &mode,
+                    instance_id.as_deref(),
+                    &agentic_cli_status::failover_click::default_home(),
+                )
+            }
         }
     } else if cli.show {
         let target = status_path(None);

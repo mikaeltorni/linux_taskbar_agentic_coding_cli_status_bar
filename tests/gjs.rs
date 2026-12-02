@@ -209,6 +209,10 @@ fn agentic_results() -> Option<Value> {
         "CLUTTER_MARKUP_PREFIX",
         "INSTANCE_TAG_FIRST_RGB",
         "INSTANCE_TAG_LAST_RGB",
+        "SHIFT_MASK",
+        "MOD1_MASK",
+        "POLLER_BIN",
+        "CODEX_FAILOVER_SUBCOMMAND",
     ];
     let functions = [
         "resetPassed",
@@ -230,6 +234,12 @@ fn agentic_results() -> Option<Value> {
         "lunaReserveMarkup",
         "codexBarMarkup",
         "codexBarWithForecastMarkup",
+        "codexInstanceTileMarkup",
+        "failoverTargetMarkup",
+        "codexInstanceIdAtX",
+        "codexFailoverClickArgv",
+        "codexForecastPrefixMarkup",
+        "flashCodexInstanceChunk",
         "forecastPercentMarkup",
         "forecastMenuMarkup",
         "formatForecastPercent",
@@ -269,7 +279,10 @@ fn gradient_and_segments() {
     assert_eq!(js["exhaustion_estimate"], " — limit in 8m");
     assert_eq!(js["exhaustion_unknown"], "");
     assert_eq!(js["exhaustion_after_reset"], " — not expected before reset");
-    assert!(js["forecast_market_counts"][1]["text"].as_str().unwrap().contains("0: 37% · 1: 46% · 4+: 33%"));
+    assert!(js["forecast_market_counts"][1]["text"]
+        .as_str()
+        .unwrap()
+        .contains("0: 37% · 1: 46% · 4+: 33%"));
     assert_eq!(js["missing_forecast_volume"], "");
     assert_eq!(js["invalid_forecast_volume"], "");
     assert_eq!(js["color_100"], "#8ff0a4");
@@ -651,6 +664,86 @@ fn gradient_and_segments() {
     );
     assert!(!extra_blob.contains("ondemand"), "{extras:?}");
     assert!(!source.contains("usage limit reset${"));
+    println!("None");
+}
+
+/// Verify the Alt+click / Shift+Alt+click Codex failover tile rendering and routing.
+/// Parameters: none.
+/// Returns: None after every failover-click assertion passes.
+#[test]
+fn codex_failover_click_tiles() {
+    println!("parameters=none");
+    let Some(js) = agentic_results() else {
+        println!("None");
+        return;
+    };
+    assert_eq!(
+        js["failover_arrow_set"],
+        "<span foreground=\"#9a9996\">→CX1</span>"
+    );
+    assert_eq!(js["failover_arrow_off"], "");
+    assert_eq!(js["failover_arrow_null"], "");
+    assert_eq!(
+        js["failover_arrow_string"],
+        "<span foreground=\"#9a9996\">→CX2</span>"
+    );
+    let tile = js["tile_with_failover"].as_str().unwrap();
+    assert!(tile.contains(">CX2 "), "tile tag missing: {tile}");
+    assert!(tile.contains("→CX1"), "failover arrow missing: {tile}");
+    assert!(tile.contains(">43<"), "remaining percent missing: {tile}");
+    let plain = js["tile_without_failover"].as_str().unwrap();
+    assert!(plain.contains(">CX1 "), "{plain}");
+    assert!(!plain.contains("→"), "unexpected failover arrow: {plain}");
+    let combined = js["combined_bar_with_failover"].as_str().unwrap();
+    assert!(
+        combined.contains(">CX2 ") && combined.contains("→CX1"),
+        "{combined}"
+    );
+    assert_eq!(js["click_hit_second_tile"], "2");
+    assert_eq!(js["click_hit_first_tile_edge"], "1");
+    assert!(js["click_miss_outside_tiles"].is_null());
+    assert_eq!(
+        js["click_argv_single"],
+        serde_json::json!([
+            "/home/x/.local/bin/agentic-cli-status",
+            "codex-failover-click",
+            "single",
+            "2"
+        ])
+    );
+    assert_eq!(
+        js["click_argv_all"],
+        serde_json::json!([
+            "/home/x/.local/bin/agentic-cli-status",
+            "codex-failover-click",
+            "all",
+            "2"
+        ])
+    );
+    assert!(js["forecast_prefix_on"].as_str().unwrap().contains(">26%<"));
+    assert_eq!(js["forecast_prefix_off"], "");
+    assert_eq!(js["forecast_prefix_empty"], "");
+    assert_eq!(js["instance_title_failover"], "Codex [2] main * → CX1");
+    let flash = js["flash_chunk_brightens_idle_full"].as_str().unwrap();
+    assert!(
+        flash.contains("<span foreground=\"#ffffff\">100</span>"),
+        "idle full window must flash white: {flash}"
+    );
+    assert_eq!(js["mod1_mask_const"], serde_json::json!(8));
+    assert_eq!(js["shift_mask_const"], serde_json::json!(1));
+    assert_eq!(js["failover_subcommand_const"], "codex-failover-click");
+    assert_eq!(js["poller_bin_const"], "agentic-cli-status");
+    let source = fs::read_to_string(
+        repo_root()
+            .join("agentic-cli-status@local")
+            .join("extension.js"),
+    )
+    .unwrap();
+    assert!(source.contains("vfunc_event(event)"));
+    assert!(source.contains("state & MOD1_MASK"));
+    assert!(source.contains("state & SHIFT_MASK"));
+    assert!(source.contains("codexInstanceIdAtX(tiles, x)"));
+    assert!(source.contains("Gio.Subprocess.new(argv"));
     println!("None");
 }
 
@@ -1072,8 +1165,20 @@ print(JSON.stringify({unconfirmed, historical, lostStateOld, fresh, repeated,
     finishedFocused, noReplay, invalid, future}));
 "#,
     );
-    for field in ["unconfirmed", "historical", "lostStateOld", "opened", "redraw",
-        "changedHistory", "olderPayload", "restoredPayload", "finishedFocused", "noReplay", "invalid", "future"] {
+    for field in [
+        "unconfirmed",
+        "historical",
+        "lostStateOld",
+        "opened",
+        "redraw",
+        "changedHistory",
+        "olderPayload",
+        "restoredPayload",
+        "finishedFocused",
+        "noReplay",
+        "invalid",
+        "future",
+    ] {
         assert_eq!(js[field], 0, "{field}");
     }
     for field in ["fresh", "repeated", "reloadUnread", "newCompletion"] {
@@ -1499,8 +1604,17 @@ function agentPhaseBadgeColor() { return '#fff'; }
         item
     );
     let result = run_gjs(
-        &[task_progress_stubs(), stubs, extract_function(&model, "taskProgressValue"),
-            extract_function(&model, "taskProgressRectangles"), extract_function(&model, "taskEstimateText"), extract_function(&model, "sessionContextPresentation"), extract_function(&model, "updateTaskProgress"), extract_function(&model, "buildTaskProgressLayer"), extension],
+        &[
+            task_progress_stubs(),
+            stubs,
+            extract_function(&model, "taskProgressValue"),
+            extract_function(&model, "taskProgressRectangles"),
+            extract_function(&model, "taskEstimateText"),
+            extract_function(&model, "sessionContextPresentation"),
+            extract_function(&model, "updateTaskProgress"),
+            extract_function(&model, "buildTaskProgressLayer"),
+            extension,
+        ],
         r#"
 const unread = extension._agentMenuItem({windowSequence: 11, note_id: 'same-note', unread_completion: true}, {}, 0);
 const read = extension._agentMenuItem({windowSequence: 12, note_id: 'same-note', unread_completion: false}, {}, 0);
@@ -1619,8 +1733,11 @@ fn installer_delegates_readonly_routing() {
 
 #[test]
 fn model_status_task_progress_validates_payload() {
-    let source = fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
-    let js = run_gjs(&[extract_function(&source, "taskProgressValue")], r#"
+    let source =
+        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+    let js = run_gjs(
+        &[extract_function(&source, "taskProgressValue")],
+        r#"
 const inputs = [
     {}, {workflow: null}, {workflow: {fraction: NaN}}, {workflow: {fraction: '0.5'}},
     {workflow: {fraction: -1}}, {workflow: {fraction: 2}}, {workflow: {fraction: 0}},
@@ -1628,8 +1745,12 @@ const inputs = [
     {workflow: {fraction: .5}, phase: 'DONE', ready_completed_at: '2026-10-07T01:00:00Z'},
     {workflow: {fraction: .5}, phase: 'DONE', ready_completed_at: ''}];
 print(JSON.stringify(inputs.map(taskProgressValue)));
-"#);
-    assert_eq!(js, serde_json::json!([null, null, null, null, 0, 1, 0, 0.25, null, null, 0.5]));
+"#,
+    );
+    assert_eq!(
+        js,
+        serde_json::json!([null, null, null, null, 0, 1, 0, 0.25, null, null, 0.5])
+    );
 }
 
 fn task_progress_stubs() -> String {
@@ -1661,10 +1782,19 @@ function agentPhaseBadgeColor() { return '#fff'; }
 
 #[test]
 fn model_status_task_progress_layer_updates_in_place() {
-    let source = fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
-    let snippets = vec![task_progress_stubs(), extract_function(&source, "taskProgressValue"),
-        extract_function(&source, "taskProgressRectangles"), extract_function(&source, "taskEstimateText"), extract_function(&source, "updateTaskProgress"), extract_function(&source, "buildTaskProgressLayer")];
-    let js = run_gjs(&snippets, r#"
+    let source =
+        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+    let snippets = vec![
+        task_progress_stubs(),
+        extract_function(&source, "taskProgressValue"),
+        extract_function(&source, "taskProgressRectangles"),
+        extract_function(&source, "taskEstimateText"),
+        extract_function(&source, "updateTaskProgress"),
+        extract_function(&source, "buildTaskProgressLayer"),
+    ];
+    let js = run_gjs(
+        &snippets,
+        r#"
 const item = new Actor(); item.actor = item;
 const text = new Actor(), badge = new Actor();
 const agent = {phase: 'RUNNING', title: 'First task', workflow: {fraction: .25, label: 'Write code 1 out of 4'}};
@@ -1687,23 +1817,36 @@ updateTaskProgress(widgets, {phase: 'RUNNING', workflow: {fraction: .5}});
 const resumed = {shown: widgets.track.visible, width: widgets.fill.width, glow: item.styles.includes('ams-agent-unread')};
 updateTaskProgress(widgets, {phase: 'RUNNING'});
 print(JSON.stringify({before, resized, done, read, resumed, missingHidden: !widgets.track.visible}));
-"#);
-    assert_eq!(js, serde_json::json!({
-        "before": {"behind": true, "firstWidth": 100, "otherWidth": 300, "caption": "First task · Write code 1 out of 4"},
-        "resized": 50,
-        "done": {"hidden": true, "glow": true}, "read": {"hidden": true, "glow": false},
-        "resumed": {"shown": true, "width": 100, "glow": false}, "missingHidden": true
-    }));
+"#,
+    );
+    assert_eq!(
+        js,
+        serde_json::json!({
+            "before": {"behind": true, "firstWidth": 100, "otherWidth": 300, "caption": "First task · Write code 1 out of 4"},
+            "resized": 50,
+            "done": {"hidden": true, "glow": true}, "read": {"hidden": true, "glow": false},
+            "resumed": {"shown": true, "width": 100, "glow": false}, "missingHidden": true
+        })
+    );
 }
 
 #[test]
 fn model_status_open_menu_progress_refresh_keeps_actor_identity() {
-    let source = fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+    let source =
+        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
     let method = extract_method(&source, "_updateTaskRows");
-    let snippets = vec![task_progress_stubs(), extract_function(&source, "taskProgressValue"),
-        extract_function(&source, "taskProgressRectangles"), extract_function(&source, "taskEstimateText"), extract_function(&source, "updateTaskProgress"), extract_function(&source, "buildTaskProgressLayer"),
-        format!("const updater = {{ {method} }};")];
-    let js = run_gjs(&snippets, r#"
+    let snippets = vec![
+        task_progress_stubs(),
+        extract_function(&source, "taskProgressValue"),
+        extract_function(&source, "taskProgressRectangles"),
+        extract_function(&source, "taskEstimateText"),
+        extract_function(&source, "updateTaskProgress"),
+        extract_function(&source, "buildTaskProgressLayer"),
+        format!("const updater = {{ {method} }};"),
+    ];
+    let js = run_gjs(
+        &snippets,
+        r#"
 const item = new Actor(); item.actor = item;
 const row = new Actor(), badge = new Actor();
 const widgets = buildTaskProgressLayer(item, row, badge, {phase: 'RUNNING', workflow: {fraction: .25}});
@@ -1715,15 +1858,21 @@ update({phase: 'DONE', unread_completion: true, ready_completed_at: 'finish'});
 print(JSON.stringify({width, hidden: !widgets.track.visible, glow: item.styles.includes('ams-agent-unread'),
     sameItem: widgets.item === item, sameText: item.children[0].children[1] === row,
     badge: badge.text}));
-"#);
-    assert_eq!(js, serde_json::json!({"width":300,"hidden":true,"glow":true,"sameItem":true,"sameText":true,"badge":"DONE"}));
+"#,
+    );
+    assert_eq!(
+        js,
+        serde_json::json!({"width":300,"hidden":true,"glow":true,"sameItem":true,"sameText":true,"badge":"DONE"})
+    );
 }
-
 
 #[test]
 fn model_status_segmented_task_background() {
-    let source = fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
-    let js = run_gjs(&[extract_function(&source, "taskProgressRectangles")], r#"
+    let source =
+        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+    let js = run_gjs(
+        &[extract_function(&source, "taskProgressRectangles")],
+        r#"
 const agent = {workflow: {segments: [
     {phase: 'Plan', status: 'complete'}, {phase: 'Establish worktree', status: 'complete'},
     {phase: 'Write code', status: 'complete'}, {phase: 'Write code', status: 'complete'},
@@ -1743,19 +1892,30 @@ const invalid = [{}, {workflow: {segments: 'bad'}},
     {workflow: {segments: [{phase: 'Plan', status: 'bad'}]}}];
 print(JSON.stringify({colors: rects.map(r => r.color), gaps, bounded,
     edge: rects[6].x + rects[6].width, skipped, many: many.length, invalid: invalid.map(a => taskProgressRectangles(a, 280))}));
-"#);
-    assert_eq!(js, serde_json::json!({"colors": ["92, 168, 255", "174, 129, 255", "55, 211, 190", "55, 211, 190", "255, 198, 79", "48, 52, 64", "48, 52, 64"],
-        "gaps": [7,7,2,2,2,7], "bounded": true, "edge": 280, "skipped": "72, 77, 89", "many": 20, "invalid": [[],[],[],[],[]]}));
+"#,
+    );
+    assert_eq!(
+        js,
+        serde_json::json!({"colors": ["92, 168, 255", "174, 129, 255", "55, 211, 190", "55, 211, 190", "255, 198, 79", "48, 52, 64", "48, 52, 64"],
+        "gaps": [7,7,2,2,2,7], "bounded": true, "edge": 280, "skipped": "72, 77, 89", "many": 20, "invalid": [[],[],[],[],[]]})
+    );
 }
-
 
 #[test]
 fn model_status_segmented_actors_resize_and_retain_click_target() {
-    let source = fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
-    let snippets = vec![task_progress_stubs(), extract_function(&source, "taskProgressValue"),
-        extract_function(&source, "taskProgressRectangles"), extract_function(&source, "taskEstimateText"), extract_function(&source, "updateTaskProgress"),
-        extract_function(&source, "buildTaskProgressLayer")];
-    let js = run_gjs(&snippets, r#"
+    let source =
+        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+    let snippets = vec![
+        task_progress_stubs(),
+        extract_function(&source, "taskProgressValue"),
+        extract_function(&source, "taskProgressRectangles"),
+        extract_function(&source, "taskEstimateText"),
+        extract_function(&source, "updateTaskProgress"),
+        extract_function(&source, "buildTaskProgressLayer"),
+    ];
+    let js = run_gjs(
+        &snippets,
+        r#"
 const item = new Actor(); item.actor = item;
 const row = new Actor(), badge = new Actor();
 const agent = {phase: 'RUNNING', workflow: {fraction: .5, segments: [
@@ -1778,21 +1938,31 @@ updateTaskProgress(widgets, {phase: 'DONE', ready_completed_at: 'finish', unread
 print(JSON.stringify({initial, resize, changed, shrunk,
     done: {hidden: !widgets.track.visible, glow: item.styles.includes('ams-agent-unread')},
     sameItem: widgets.item === item}));
-"#);
-    assert_eq!(js, serde_json::json!({"initial": {"count": 2, "fillHidden": true,
+"#,
+    );
+    assert_eq!(
+        js,
+        serde_json::json!({"initial": {"count": 2, "fillHidden": true,
         "firstColor": "background-color: rgba(92, 168, 255, 0.24);", "activeColor": "background-color: rgba(255, 198, 79, 0.24);", "behind": true, "inert": true},
         "resize": {"edge": 100, "height": 24, "sameBlock": true},
         "changed": "background-color: rgba(55, 211, 190, 0.24);", "shrunk": 1,
-        "done": {"hidden": true, "glow": true}, "sameItem": true}));
+        "done": {"hidden": true, "glow": true}, "sameItem": true})
+    );
 }
-
 
 #[test]
 fn model_status_compact_workflow_count_precedes_timer() {
-    let source = fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
-    let snippets = [extract_function(&source, "formatRunTimer"), extract_function(&source, "taskMarkedDone"),
-        extract_function(&source, "displayedPhase"), extract_function(&source, "agentPhaseBadgeText")];
-    let js = run_gjs(&snippets, r#"
+    let source =
+        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+    let snippets = [
+        extract_function(&source, "formatRunTimer"),
+        extract_function(&source, "taskMarkedDone"),
+        extract_function(&source, "displayedPhase"),
+        extract_function(&source, "agentPhaseBadgeText"),
+    ];
+    let js = run_gjs(
+        &snippets,
+        r#"
 const now = Date.parse('2026-10-07T12:02:05Z');
 const agent = {phase: 'RUNNING', run_active: true, run_started_at: '2026-10-07T12:00:00Z',
     workflow: {phase_completed: 1, phase_total: 4, label: 'Establish worktree'}};
@@ -1812,12 +1982,16 @@ const finishedRate = agentPhaseBadgeText({phase: 'RATE', workflow: {phase_comple
     queued_reset_at: '2026-10-07T18:00:00Z'}, now);
 const waitingRate = agentPhaseBadgeText({phase: 'RATE', workflow: {phase_completed: 1, phase_total: 6}}, now);
 print(JSON.stringify({text, tick, bad, zero, full, queued, waiting, done, unread, finishedRate, waitingRate}));
-"#);
-    assert_eq!(js, serde_json::json!({"text": "[1/4] 2:05", "tick": "[1/4] 2:06",
+"#,
+    );
+    assert_eq!(
+        js,
+        serde_json::json!({"text": "[1/4] 2:05", "tick": "[1/4] 2:06",
         "bad": ["2:05", "2:05", "2:05", "2:05", "2:05", "2:05", "2:05"],
         "zero": "[0/4] 2:05", "full": "[4/4] 2:05", "queued": "[1/4] -1:00",
         "waiting": "[1/4] WAITING", "done": "DONE", "unread": "DONE",
-        "finishedRate": "DONE", "waitingRate": "[1/6] RATE"}));
+        "finishedRate": "DONE", "waitingRate": "[1/6] RATE"})
+    );
 }
 
 /// Keep the estimate aligned and refreshable in the session row.
@@ -1893,7 +2067,8 @@ print(JSON.stringify({initial, refreshed, idle, states, waiting, same: actor ===
 #[test]
 fn panel_refresh_has_no_trailing_estimate() {
     println!("parameters=none");
-    let source = fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+    let source =
+        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
     let estimate_method = if source.contains("\n    _updatePanelTaskEstimate(") {
         format!(", {}", extract_method(&source, "_updatePanelTaskEstimate"))
     } else {
@@ -1935,7 +2110,9 @@ const St = {Label: class {
 const Clutter = {ActorAlign: {CENTER: 0}};
 "#.into(),
     ];
-    let result = run_gjs(&snippets, r#"
+    let result = run_gjs(
+        &snippets,
+        r#"
 const box = {children: [], add_child: child => box.children.push(child), destroy_all_children: () => {box.children = [];}};
 const menu = {isOpen: false, target: {}, removeAll: () => {menu.target = {};}};
 const button = Object.assign({_file: {get_parent: () => ({get_child: () => ({})})}, _box: box, menu,
@@ -1960,9 +2137,13 @@ published = {providers: []};
 button._refresh();
 const empty = box.children.map(child => child.style_class);
 emit(JSON.stringify({initial, open, missing, empty, sameTarget}));
-"#);
-    assert_eq!(result, serde_json::json!({"initial": ["provider"], "open": ["provider"],
-        "missing": ["provider"], "empty": [], "sameTarget": true}));
+"#,
+    );
+    assert_eq!(
+        result,
+        serde_json::json!({"initial": ["provider"], "open": ["provider"],
+        "missing": ["provider"], "empty": [], "sameTarget": true})
+    );
     println!("None");
 }
 
@@ -2171,7 +2352,9 @@ fn status_menu_hotkeys_remain_available_when_open() {
     )
     .unwrap();
     let helper = extract_function(&source, "setStatusMenuActionMode");
-    let result = run_gjs(&[helper], r#"
+    let result = run_gjs(
+        &[helper],
+        r#"
 const traces = [];
 const print = (...values) => traces.push(values);
 const Shell = {ActionMode: {NORMAL: 1, POPUP: 2}};
@@ -2180,14 +2363,21 @@ setStatusMenuActionMode(manager, true, Shell.ActionMode.POPUP);
 const openMode = manager._grabParams.actionMode;
 setStatusMenuActionMode(manager, false, Shell.ActionMode.POPUP);
 globalThis.print(JSON.stringify({openMode, closedMode: manager._grabParams.actionMode, traces}));
-"#);
+"#,
+    );
     assert_eq!(result["openMode"], 3);
     assert_eq!(result["closedMode"], 2);
-    assert!(source.contains(
-        "setStatusMenuActionMode(menuManager, isOpen, this._statusMenuActionMode)"
-    ));
-    assert!(source.find("this.menu.connect('open-state-changed'").unwrap()
-        < source.find("Main.panel.addToStatusArea('acc-model-status'").unwrap());
+    assert!(
+        source.contains("setStatusMenuActionMode(menuManager, isOpen, this._statusMenuActionMode)")
+    );
+    assert!(
+        source
+            .find("this.menu.connect('open-state-changed'")
+            .unwrap()
+            < source
+                .find("Main.panel.addToStatusArea('acc-model-status'")
+                .unwrap()
+    );
     println!("{:?}", ());
 }
 
@@ -2197,8 +2387,11 @@ globalThis.print(JSON.stringify({openMode, closedMode: manager._grabParams.actio
 #[test]
 fn taskbar_dashed_separator_paints_full_allocated_width() {
     println!("parameters=none");
-    let source = fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
-    let result = run_gjs(&[extract_function(&source, "paintMonitorSeparator")], r#"
+    let source =
+        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+    let result = run_gjs(
+        &[extract_function(&source, "paintMonitorSeparator")],
+        r#"
 const emit = print; print = value => {};
 const samples = [];
 for (const width of [200, 460, 780]) {
@@ -2215,12 +2408,21 @@ for (const width of [200, 460, 780]) {
  samples.push(calls);
 }
 emit(JSON.stringify(samples));
-"#);
+"#,
+    );
     for (sample, width) in result.as_array().unwrap().iter().zip([200, 460, 780]) {
-        assert_eq!(sample, &serde_json::json!([
-            ["color", 0.63, 0.63, 0.63, 0.55], ["thickness", 1], ["dash", [6, 4], 0],
-            ["start", 0, 0.5], ["end", width, 0.5], ["stroke"], ["dispose"]
-        ]));
+        assert_eq!(
+            sample,
+            &serde_json::json!([
+                ["color", 0.63, 0.63, 0.63, 0.55],
+                ["thickness", 1],
+                ["dash", [6, 4], 0],
+                ["start", 0, 0.5],
+                ["end", width, 0.5],
+                ["stroke"],
+                ["dispose"]
+            ])
+        );
     }
     println!("None");
 }
@@ -2232,12 +2434,51 @@ emit(JSON.stringify(samples));
 fn codex_full_window_flashes_only_for_advancing_reset() {
     println!("parameters=none");
     assert!(gjs_available(), "gjs is required");
-    let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
-    let mut snippets: Vec<String> = ["GRADIENT_FULL_RGB", "GRADIENT_MID_RGB", "GRADIENT_LOW_RGB", "EMPTY_COLOR", "NEUTRAL_COLOR", "CLUTTER_MARKUP_PREFIX", "INSTANCE_TAG_FIRST_RGB", "INSTANCE_TAG_LAST_RGB"]
-        .iter().map(|name| extract_constant(&source, name)).collect();
-    snippets.extend(["resetPassed", "percentLeft", "percentColor", "instanceTagColor", "resetClock", "resetDate", "resetCountdown", "creditBlocked", "segmentMarkup", "lunaReserveWindow", "codexLunaReserveWindow", "lunaReserveMarkup", "updateCodexWindowTracking", "codexBarMarkup", "forecastPercentMarkup", "codexBarWithForecastMarkup", "flashingCodexBarMarkup"]
-        .iter().map(|name| extract_function(&source, name)));
-    let result = run_gjs(&snippets, r#"
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let mut snippets: Vec<String> = [
+        "GRADIENT_FULL_RGB",
+        "GRADIENT_MID_RGB",
+        "GRADIENT_LOW_RGB",
+        "EMPTY_COLOR",
+        "NEUTRAL_COLOR",
+        "CLUTTER_MARKUP_PREFIX",
+        "INSTANCE_TAG_FIRST_RGB",
+        "INSTANCE_TAG_LAST_RGB",
+    ]
+    .iter()
+    .map(|name| extract_constant(&source, name))
+    .collect();
+    snippets.extend(
+        [
+            "resetPassed",
+            "percentLeft",
+            "percentColor",
+            "instanceTagColor",
+            "resetClock",
+            "resetDate",
+            "resetCountdown",
+            "creditBlocked",
+            "segmentMarkup",
+            "lunaReserveWindow",
+            "codexLunaReserveWindow",
+            "lunaReserveMarkup",
+            "updateCodexWindowTracking",
+            "codexBarMarkup",
+            "codexInstanceTileMarkup",
+            "failoverTargetMarkup",
+            "codexForecastPrefixMarkup",
+            "flashCodexInstanceChunk",
+            "forecastPercentMarkup",
+            "codexBarWithForecastMarkup",
+            "flashingCodexBarMarkup",
+        ]
+        .iter()
+        .map(|name| extract_function(&source, name)),
+    );
+    let result = run_gjs(
+        &snippets,
+        r#"
         const GLib = imports.gi.GLib;
         let tracking = new Map();
         let snapshot = {instances: [
@@ -2298,20 +2539,93 @@ fn codex_full_window_flashes_only_for_advancing_reset() {
         updateCodexWindowTracking(tracking, snapshot, 2000);
         let stale = flashingCodexBarMarkup(null, 'CX', snapshot, 2000, tracking, true);
         print(JSON.stringify({initial, explicitIdle, wrongAccount, bright, immediatelyFixed, immediatelyUsed, dim, otherAccount, withForecast, stoppedSliding, error, rounded, stale}));
-    "#);
-    assert!(!result["initial"].as_str().unwrap().contains("#ffffff"), "one reading cannot prove an idle timer");
-    assert_eq!(result["explicitIdle"].as_str().unwrap().matches("#ffffff").count(), 1, "explicit idle metadata flashes immediately");
-    assert!(!result["wrongAccount"].as_str().unwrap().contains("#ffffff"), "another account's metadata must not flash");
-    assert_eq!(result["bright"].as_str().unwrap().matches("#ffffff").count(), 2, "only the independently advancing 5h and week digits flash");
-    assert_eq!(result["immediatelyFixed"].as_str().unwrap().matches("#ffffff").count(), 1, "a freshly fixed timer stops flashing without waiting three minutes");
-    assert!(!result["immediatelyUsed"].as_str().unwrap().contains("#ffffff"), "fresh usage stops flashing despite a stale rendered percentage");
-    assert!(!result["dim"].as_str().unwrap().contains("#ffffff"), "flash has a normal phase");
-    assert_eq!(result["otherAccount"].as_str().unwrap().matches("#ffffff").count(), 1, "one account's error must not suppress another idle account");
-    assert_eq!(result["withForecast"].as_str().unwrap().matches("#ffffff").count(), 2, "forecast and Luna percentages must not flash");
-    assert_eq!(result["stoppedSliding"].as_str().unwrap().matches("#ffffff").count(), 1, "fixed reset stops flashing its own digit");
-    assert!(!result["error"].as_str().unwrap().contains("#ffffff"), "errored snapshots cannot flash");
-    assert!(!result["rounded"].as_str().unwrap().contains("#ffffff"), "a rounded 100 with nonzero usage does not flash");
-    assert!(!result["stale"].as_str().unwrap().contains("#ffffff"), "old observations cannot prove a sliding reset");
+    "#,
+    );
+    assert!(
+        !result["initial"].as_str().unwrap().contains("#ffffff"),
+        "one reading cannot prove an idle timer"
+    );
+    assert_eq!(
+        result["explicitIdle"]
+            .as_str()
+            .unwrap()
+            .matches("#ffffff")
+            .count(),
+        1,
+        "explicit idle metadata flashes immediately"
+    );
+    assert!(
+        !result["wrongAccount"].as_str().unwrap().contains("#ffffff"),
+        "another account's metadata must not flash"
+    );
+    assert_eq!(
+        result["bright"]
+            .as_str()
+            .unwrap()
+            .matches("#ffffff")
+            .count(),
+        2,
+        "only the independently advancing 5h and week digits flash"
+    );
+    assert_eq!(
+        result["immediatelyFixed"]
+            .as_str()
+            .unwrap()
+            .matches("#ffffff")
+            .count(),
+        1,
+        "a freshly fixed timer stops flashing without waiting three minutes"
+    );
+    assert!(
+        !result["immediatelyUsed"]
+            .as_str()
+            .unwrap()
+            .contains("#ffffff"),
+        "fresh usage stops flashing despite a stale rendered percentage"
+    );
+    assert!(
+        !result["dim"].as_str().unwrap().contains("#ffffff"),
+        "flash has a normal phase"
+    );
+    assert_eq!(
+        result["otherAccount"]
+            .as_str()
+            .unwrap()
+            .matches("#ffffff")
+            .count(),
+        1,
+        "one account's error must not suppress another idle account"
+    );
+    assert_eq!(
+        result["withForecast"]
+            .as_str()
+            .unwrap()
+            .matches("#ffffff")
+            .count(),
+        2,
+        "forecast and Luna percentages must not flash"
+    );
+    assert_eq!(
+        result["stoppedSliding"]
+            .as_str()
+            .unwrap()
+            .matches("#ffffff")
+            .count(),
+        1,
+        "fixed reset stops flashing its own digit"
+    );
+    assert!(
+        !result["error"].as_str().unwrap().contains("#ffffff"),
+        "errored snapshots cannot flash"
+    );
+    assert!(
+        !result["rounded"].as_str().unwrap().contains("#ffffff"),
+        "a rounded 100 with nonzero usage does not flash"
+    );
+    assert!(
+        !result["stale"].as_str().unwrap().contains("#ffffff"),
+        "old observations cannot prove a sliding reset"
+    );
     println!("None");
 }
 
@@ -2321,9 +2635,15 @@ fn codex_full_window_flashes_only_for_advancing_reset() {
 #[test]
 fn codex_flash_timer_starts_refreshes_and_stops() {
     println!("parameters=none");
-    let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
-    let methods = [extract_method(&source, "_syncCodexFlash"), extract_method(&source, "stopCodexFlash")].join("\n");
-    let probe = format!(r#"
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let methods = [
+        extract_method(&source, "_syncCodexFlash"),
+        extract_method(&source, "stopCodexFlash"),
+    ]
+    .join("\n");
+    let probe = format!(
+        r#"
         const timers = new Map();
         let next = 1;
         let clock = 1120;
@@ -2335,17 +2655,15 @@ fn codex_flash_timer_starts_refreshes_and_stops() {
           print(tracking);
           return tracking;
         }}
-        function flashingCodexBarMarkup(forecast, tag, snapshot, nowEpoch, tracking, bright) {{
-          print(`forecast=${{forecast}}, tag=${{tag}}, snapshot=${{snapshot}}, nowEpoch=${{nowEpoch}}, tracking=${{tracking}}, bright=${{bright}}`);
-          const result = bright ? 'bright' : 'normal'; print(result); return result;
-        }}
         class Button {{ {methods} }}
         const button = new Button();
         button._codexTracking = new Map([['1::5h', {{idle:true, latest:1120}}]]);
         button._codexFlashId = 0;
         button._codexStatus = {{clis: {{codex: {{windows: []}}}}}};
         const values = [];
-        button._segments = new Map([['codex', {{clutter_text: {{set_markup: value => values.push(value)}}}}]]);
+        button._segments = new Map([['codex', {{visible: true}}]]);
+        button._codexTiles = new Map();
+        button._renderCodexTiles = (snapshot, forecast, now, bright) => values.push(bright ? 'bright' : 'normal');
         button._syncCodexFlash(); button._syncCodexFlash();
         const one = timers.size;
         const currentStatus = button._codexStatus;
@@ -2364,7 +2682,8 @@ fn codex_flash_timer_starts_refreshes_and_stops() {
         button._codexTracking.set('1::week', {{idle:true, latest:1500}});
         button._syncCodexFlash(); button.stopCodexFlash();
         print(JSON.stringify({{one, hidden, restored, continued, removed, repaint, after:timers.size, id:button._codexFlashId}}));
-    "#);
+    "#
+    );
     let result = run_gjs(&[], &probe);
     assert_eq!(result["one"], 1);
     assert_eq!(result["hidden"], 0);
@@ -2383,21 +2702,33 @@ fn codex_flash_timer_starts_refreshes_and_stops() {
 #[test]
 fn codex_flash_is_connected_to_status_rendering() {
     println!("parameters=none");
-    let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
-    let method = format!("{}\nclass Button {{ {} }}", format!("{}\n{}\n{}", extract_function(&source, "hasVerifiedUsage"), extract_function(&source, "verifiedCodexSnapshot"), extract_function(&source, "statusIsCurrent")), extract_method(&source, "render"));
-    let probe = format!(r#"
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let method = format!(
+        "{}\nclass Button {{ {} }}",
+        format!(
+            "{}\n{}\n{}",
+            extract_function(&source, "hasVerifiedUsage"),
+            extract_function(&source, "verifiedCodexSnapshot"),
+            extract_function(&source, "statusIsCurrent")
+        ),
+        extract_method(&source, "render")
+    );
+    let probe = format!(
+        r#"
         const GLib = {{get_real_time: () => 1120000000}};
         const CLI_TAGS = [['codex', 'CX']];
         const PopupMenu = {{PopupSeparatorMenuItem: class {{}}}};
         let routed = false, synchronized = false, painted = '';
         const updateCodexWindowTracking = (tracking, snapshot, now) => {{ tracking.set('observed', snapshot.observed_at); return tracking; }};
-        const flashingCodexBarMarkup = (forecast, tag, snapshot, now, tracking, bright) => {{
-          routed = tracking.get('observed') === 1120 && bright; return 'codex-markup';
-        }};
         {method}
         const button = new Button();
         button._codexTracking = new Map();
-        button._segments = new Map([['codex', {{clutter_text: {{set_markup: value => painted = value}}}}]]);
+        button._codexTiles = new Map();
+        button._segments = new Map([['codex', {{visible: true}}]]);
+        button._renderCodexTiles = (snapshot, forecast, now, bright) => {{
+          routed = button._codexTracking.get('observed') === 1120 && bright; painted = 'codex-markup';
+        }};
         button.menu = {{removeAll: () => {{}}, isEmpty: () => true, addMenuItem: () => {{}}}};
         button._syncCodexFlash = () => synchronized = true;
         button._appendForecastSection = () => {{}};
@@ -2405,7 +2736,8 @@ fn codex_flash_is_connected_to_status_rendering() {
         Date.now = () => 2000;
         button.render({{generated_at:1120, clis: {{codex: {{available:true, observed_at:1120, windows:[{{used_percent:0}}]}}}}}});
         print(JSON.stringify({{routed, synchronized, painted}}));
-    "#);
+    "#
+    );
     let result = run_gjs(&[], &probe);
     assert_eq!(result["routed"], true);
     assert_eq!(result["synchronized"], true);
@@ -2419,9 +2751,19 @@ fn codex_flash_is_connected_to_status_rendering() {
 #[test]
 fn codex_status_button_initializes_with_native_gobject() {
     println!("parameters=none");
-    let output = Command::new("gjs").args(["tests/codex_status_native_init.js", env!("CARGO_MANIFEST_DIR")])
-        .current_dir(repo_root()).output().expect("gjs is required");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = Command::new("gjs")
+        .args([
+            "tests/codex_status_native_init.js",
+            env!("CARGO_MANIFEST_DIR"),
+        ])
+        .current_dir(repo_root())
+        .output()
+        .expect("gjs is required");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     println!("None");
 }
 
@@ -2431,10 +2773,17 @@ fn codex_status_button_initializes_with_native_gobject() {
 #[test]
 fn status_panel_hides_providers_without_verified_usage() {
     println!("parameters=none");
-    let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
     let render = extract_method(&source, "render");
-    let availability = format!("{}\n{}\n{}", extract_function(&source, "hasVerifiedUsage"), extract_function(&source, "verifiedCodexSnapshot"), extract_function(&source, "statusIsCurrent"));
-    let probe = format!(r#"
+    let availability = format!(
+        "{}\n{}\n{}",
+        extract_function(&source, "hasVerifiedUsage"),
+        extract_function(&source, "verifiedCodexSnapshot"),
+        extract_function(&source, "statusIsCurrent")
+    );
+    let probe = format!(
+        r#"
         {availability}
         const GLib = {{get_real_time: () => 2000000000}};
         const CLI_TAGS = [['codex', 'CX'], ['claude_code', 'CC'], ['grok', 'G']];
@@ -2443,11 +2792,12 @@ fn status_panel_hides_providers_without_verified_usage() {
         const cliEnabledFromConfig = () => DEFAULT_CLI_ENABLED;
         const PopupMenu = {{PopupMenuItem: class {{}}, PopupSeparatorMenuItem: class {{}}}};
         const updateCodexWindowTracking = () => {{}};
-        const flashingCodexBarMarkup = () => 'codex';
         const segmentMarkup = () => 'provider';
         class Button {{ {render} }}
         const button = new Button();
         button._codexTracking = new Map();
+        button._codexTiles = new Map();
+        button._renderCodexTiles = () => {{}};
         button._segments = new Map(CLI_TAGS.map(([id]) => [id, {{visible:true, clutter_text:{{set_markup:() => {{}}}}}}]));
         let sections = [];
         button.menu = {{removeAll: () => {{sections=[]}}, isEmpty: () => true, addMenuItem: () => {{}}}};
@@ -2466,15 +2816,34 @@ fn status_panel_hides_providers_without_verified_usage() {
         const future = read();
         button.render({{generated_at:2000, clis: {{codex: {{available:true}}}}}});
         print(JSON.stringify({{absent, present, sections:validSections, invalid, stale, future, recovered:read()}}));
-    "#);
+    "#
+    );
     let result = run_gjs(&[], &probe);
-    assert_eq!(result["absent"], serde_json::json!({"codex":false,"claude_code":false,"grok":false}));
-    assert_eq!(result["present"], serde_json::json!({"codex":true,"claude_code":false,"grok":true}));
+    assert_eq!(
+        result["absent"],
+        serde_json::json!({"codex":false,"claude_code":false,"grok":false})
+    );
+    assert_eq!(
+        result["present"],
+        serde_json::json!({"codex":true,"claude_code":false,"grok":true})
+    );
     assert_eq!(result["sections"], serde_json::json!(["Codex", "Grok CLI"]));
-    assert_eq!(result["invalid"], serde_json::json!({"codex":false,"claude_code":false,"grok":false}));
-    assert_eq!(result["stale"], serde_json::json!({"codex":false,"claude_code":false,"grok":false}));
-    assert_eq!(result["future"], serde_json::json!({"codex":false,"claude_code":false,"grok":false}));
-    assert_eq!(result["recovered"], serde_json::json!({"codex":true,"claude_code":false,"grok":false}));
+    assert_eq!(
+        result["invalid"],
+        serde_json::json!({"codex":false,"claude_code":false,"grok":false})
+    );
+    assert_eq!(
+        result["stale"],
+        serde_json::json!({"codex":false,"claude_code":false,"grok":false})
+    );
+    assert_eq!(
+        result["future"],
+        serde_json::json!({"codex":false,"claude_code":false,"grok":false})
+    );
+    assert_eq!(
+        result["recovered"],
+        serde_json::json!({"codex":true,"claude_code":false,"grok":false})
+    );
     println!("None");
 }
 
@@ -2484,29 +2853,38 @@ fn status_panel_hides_providers_without_verified_usage() {
 #[test]
 fn status_panel_filters_codex_accounts_independently() {
     println!("parameters=none");
-    let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
     let render = extract_method(&source, "render");
-    let availability = format!("{}\n{}\n{}", extract_function(&source, "hasVerifiedUsage"), extract_function(&source, "verifiedCodexSnapshot"), extract_function(&source, "statusIsCurrent"));
-    let probe = format!(r#"
+    let availability = format!(
+        "{}\n{}\n{}",
+        extract_function(&source, "hasVerifiedUsage"),
+        extract_function(&source, "verifiedCodexSnapshot"),
+        extract_function(&source, "statusIsCurrent")
+    );
+    let probe = format!(
+        r#"
         {availability}
         const GLib = {{get_real_time: () => 2000000000}};
         const CLI_TAGS = [['codex', 'CX']];
         const PopupMenu = {{PopupSeparatorMenuItem: class {{}}}};
         const updateCodexWindowTracking = () => {{}};
-        const flashingCodexBarMarkup = (_f, _t, s) => s.instances.map(x => x.id).join(',');
         const codexInstanceTitle = x => `CX${{x.id}}`;
         class Button {{ {render} }}
         const button = new Button();
         let painted = '', sections = [];
-        const label = {{visible:false, clutter_text:{{set_markup:x => painted=x}}}};
+        const label = {{visible:false}};
         button._segments = new Map([['codex',label]]); button._codexTracking = new Map();
+        button._codexTiles = new Map();
+        button._renderCodexTiles = s => {{ painted = s.instances.map(x => x.id).join(','); }};
         button._syncCodexFlash = () => {{}}; button._appendForecastSection = () => {{}};
         button._appendMenuSection = name => sections.push(name);
         button.menu = {{removeAll:()=>{{}}, isEmpty:()=>true, addMenuItem:()=>{{}}}};
         const good = id => ({{id, available:true, observed_at:1999, windows:[{{used_percent:0}}]}});
         button.render({{generated_at:2000, clis:{{codex:{{enabled:true, error:'unavailable', instances:[good(1),good(2),{{id:3,error:'login required',windows:[]}},{{...good(4),available:false,authenticated:false}},{{...good(5),available:false,stale:true}}]}}}}}});
         print(JSON.stringify({{visible:label.visible, painted, sections}}));
-    "#);
+    "#
+    );
     let result = run_gjs(&[], &probe);
     assert_eq!(result["visible"], true);
     assert_eq!(result["painted"], "1,2");
@@ -2520,12 +2898,51 @@ fn status_panel_filters_codex_accounts_independently() {
 #[test]
 fn codex_idle_flash_survives_boot_snapshot_reordering() {
     println!("parameters=none");
-    let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
-    let mut snippets: Vec<String> = ["GRADIENT_FULL_RGB", "GRADIENT_MID_RGB", "GRADIENT_LOW_RGB", "EMPTY_COLOR", "NEUTRAL_COLOR", "CLUTTER_MARKUP_PREFIX", "INSTANCE_TAG_FIRST_RGB", "INSTANCE_TAG_LAST_RGB"]
-        .iter().map(|name| extract_constant(&source, name)).collect();
-    snippets.extend(["resetPassed", "percentLeft", "percentColor", "instanceTagColor", "resetClock", "resetDate", "resetCountdown", "creditBlocked", "segmentMarkup", "lunaReserveWindow", "codexLunaReserveWindow", "lunaReserveMarkup", "updateCodexWindowTracking", "codexBarMarkup", "forecastPercentMarkup", "codexBarWithForecastMarkup", "flashingCodexBarMarkup"]
-        .iter().map(|name| extract_function(&source, name)));
-    let result = run_gjs(&snippets, r#"
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let mut snippets: Vec<String> = [
+        "GRADIENT_FULL_RGB",
+        "GRADIENT_MID_RGB",
+        "GRADIENT_LOW_RGB",
+        "EMPTY_COLOR",
+        "NEUTRAL_COLOR",
+        "CLUTTER_MARKUP_PREFIX",
+        "INSTANCE_TAG_FIRST_RGB",
+        "INSTANCE_TAG_LAST_RGB",
+    ]
+    .iter()
+    .map(|name| extract_constant(&source, name))
+    .collect();
+    snippets.extend(
+        [
+            "resetPassed",
+            "percentLeft",
+            "percentColor",
+            "instanceTagColor",
+            "resetClock",
+            "resetDate",
+            "resetCountdown",
+            "creditBlocked",
+            "segmentMarkup",
+            "lunaReserveWindow",
+            "codexLunaReserveWindow",
+            "lunaReserveMarkup",
+            "updateCodexWindowTracking",
+            "codexBarMarkup",
+            "codexInstanceTileMarkup",
+            "failoverTargetMarkup",
+            "codexForecastPrefixMarkup",
+            "flashCodexInstanceChunk",
+            "forecastPercentMarkup",
+            "codexBarWithForecastMarkup",
+            "flashingCodexBarMarkup",
+        ]
+        .iter()
+        .map(|name| extract_function(&source, name)),
+    );
+    let result = run_gjs(
+        &snippets,
+        r#"
         const GLib = imports.gi.GLib;
         const tracking = new Map();
         const account = {id:1, home:'/one', timer_home:'/one', timer_observed_at:1794086068.236,
@@ -2567,13 +2984,40 @@ fn codex_idle_flash_survives_boot_snapshot_reordering() {
         updateCodexWindowTracking(tracking, snapshot, 1794086179);
         const rolling = flashingCodexBarMarkup(null, 'CX', snapshot, 1794086179, tracking, true);
         print(JSON.stringify({prompt, reordered, clockMoved, staleReordered, paneFallback, rolling}));
-    "#);
-    assert_eq!(result["prompt"].as_str().unwrap().matches("#ffffff").count(), 1, "moving reset flashes; fixed reset with two-second jitter remains steady");
-    assert!(result["reordered"].as_str().unwrap().contains("#ffffff"), "older snapshots do not erase confirmed history");
-    assert!(!result["clockMoved"].as_str().unwrap().contains("#ffffff"), "a clock correction cannot retain future idle evidence");
-    assert!(result["staleReordered"].as_str().unwrap().contains("#ffffff"), "very old snapshots cannot erase fresher history");
-    assert!(result["paneFallback"].as_str().unwrap().contains("#ffffff"), "a temporary pane-only reading does not erase fresh metadata history");
-    assert!(!result["rolling"].as_str().unwrap().contains("#ffffff"), "a fresh fixed reset stops the idle flash");
+    "#,
+    );
+    assert_eq!(
+        result["prompt"]
+            .as_str()
+            .unwrap()
+            .matches("#ffffff")
+            .count(),
+        1,
+        "moving reset flashes; fixed reset with two-second jitter remains steady"
+    );
+    assert!(
+        result["reordered"].as_str().unwrap().contains("#ffffff"),
+        "older snapshots do not erase confirmed history"
+    );
+    assert!(
+        !result["clockMoved"].as_str().unwrap().contains("#ffffff"),
+        "a clock correction cannot retain future idle evidence"
+    );
+    assert!(
+        result["staleReordered"]
+            .as_str()
+            .unwrap()
+            .contains("#ffffff"),
+        "very old snapshots cannot erase fresher history"
+    );
+    assert!(
+        result["paneFallback"].as_str().unwrap().contains("#ffffff"),
+        "a temporary pane-only reading does not erase fresh metadata history"
+    );
+    assert!(
+        !result["rolling"].as_str().unwrap().contains("#ffffff"),
+        "a fresh fixed reset stops the idle flash"
+    );
     println!("None");
 }
 
@@ -2583,19 +3027,33 @@ fn codex_idle_flash_survives_boot_snapshot_reordering() {
 #[test]
 fn model_status_active_context_appears_below_menu_row_and_fills_hover() {
     println!("parameters=none");
-    let source = fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
-    let menu = format!("const builder = {{ {}, {} }};", extract_method(&source, "_agentMenuItem"), extract_method(&source, "_updateTaskRows"));
+    let source =
+        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+    let menu = format!(
+        "const builder = {{ {}, {} }};",
+        extract_method(&source, "_agentMenuItem"),
+        extract_method(&source, "_updateTaskRows")
+    );
     let stubs = r#"
 const PopupMenu = {PopupBaseMenuItem: class extends Actor { constructor(options) { super(options); this.actor = this; } }};
 St.BoxLayout = Actor; St.Icon = Actor; St.Label = Actor;
 Clutter.ActorAlign = {CENTER: 0, END: 1};
 function codexInstanceLabel() { return null; }
 "#.to_string();
-    let snippets = vec![task_progress_stubs(), stubs,
-        extract_function(&source, "taskEstimateText"), extract_function(&source, "taskProgressValue"),
-        extract_function(&source, "taskProgressRectangles"), extract_function(&source, "sessionContextPresentation"),
-        extract_function(&source, "updateTaskProgress"), extract_function(&source, "buildTaskProgressLayer"), menu];
-    let result = run_gjs(&snippets, r#"
+    let snippets = vec![
+        task_progress_stubs(),
+        stubs,
+        extract_function(&source, "taskEstimateText"),
+        extract_function(&source, "taskProgressValue"),
+        extract_function(&source, "taskProgressRectangles"),
+        extract_function(&source, "sessionContextPresentation"),
+        extract_function(&source, "updateTaskProgress"),
+        extract_function(&source, "buildTaskProgressLayer"),
+        menu,
+    ];
+    let result = run_gjs(
+        &snippets,
+        r#"
 const extension = Object.assign({_runClockActors: [], _taskRows: new Map(), _icon() { return {}; }, _providerIcon() { return {}; }}, builder);
 const goal = {session_id: 'x', phase: 'RUNNING', session_context: {kind: 'goal', text: 'Create a useful feature for this session and then verify it carefully'}};
 const item = extension._agentMenuItem(goal, {}, 0);
@@ -2613,16 +3071,29 @@ const missing = label.visible;
 const hoverLabel = extension._agentMenuItem(goal, {}, 0, false).children[0].children[1].children[1];
 const hover = {text: hoverLabel.text, width: hoverLabel.width, ellipsize: hoverLabel.clutter_text?.ellipsize};
 print(JSON.stringify({initial, prompt, inactive, missing, hover}));
-"#);
+"#,
+    );
     assert_eq!(result["initial"]["below"], true);
     assert_eq!(result["initial"]["visible"], true);
-    assert!(result["initial"]["text"].as_str().unwrap().contains("Create a useful feature"));
-    assert!(result["initial"]["style"].as_str().unwrap().contains("#c59af4"));
+    assert!(result["initial"]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Create a useful feature"));
+    assert!(result["initial"]["style"]
+        .as_str()
+        .unwrap()
+        .contains("#c59af4"));
     assert_eq!(result["prompt"]["text"], "Latest human request");
-    assert!(result["prompt"]["style"].as_str().unwrap().contains("#a9bac8"));
+    assert!(result["prompt"]["style"]
+        .as_str()
+        .unwrap()
+        .contains("#a9bac8"));
     assert_eq!(result["inactive"], false);
     assert_eq!(result["missing"], false);
-    assert_eq!(result["hover"]["text"], "Create a useful feature for this session and then verify it carefully");
+    assert_eq!(
+        result["hover"]["text"],
+        "Create a useful feature for this session and then verify it carefully"
+    );
     assert_eq!(result["hover"]["width"], 0);
     assert_eq!(result["hover"]["ellipsize"], 3);
     println!("None");
@@ -2634,10 +3105,15 @@ print(JSON.stringify({initial, prompt, inactive, missing, hover}));
 #[test]
 fn codex_menu_hides_projection_for_idle_instances() {
     println!("parameters=none");
-    let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
-    let method = extract_method(&source.replace("\n  _appendMenuSection(", "\n    _appendMenuSection("), "_appendMenuSection");
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let method = extract_method(
+        &source.replace("\n  _appendMenuSection(", "\n    _appendMenuSection("),
+        "_appendMenuSection",
+    );
     let helper = extract_function(&source, "exhaustionText");
-    let probe = format!(r#"
+    let probe = format!(
+        r#"
         {helper}
         const GLib = {{ get_real_time:()=>2000000000, markup_escape_text:s=>s }};
         const PopupMenu = {{PopupMenuItem: class {{ constructor() {{ this.label={{clutter_text:{{set_markup:s=>lines.push(s)}}}}; }} }} }};
@@ -2655,13 +3131,20 @@ fn codex_menu_hides_projection_for_idle_instances() {
           variants[name]=lines.pop();
         }}
         print(JSON.stringify(variants));
-    "#);
+    "#
+    );
     let result = run_gjs(&[], &probe);
     assert!(result["active"].as_str().unwrap().contains("limit in 8m"));
     for key in ["idle", "expired", "flat", "legacy"] {
-        assert!(result[key].as_str().unwrap().ends_with(" — resets later"), "{key}: {result}");
+        assert!(
+            result[key].as_str().unwrap().ends_with(" — resets later"),
+            "{key}: {result}"
+        );
     }
-    assert!(result["afterReset"].as_str().unwrap().contains("not expected before reset"));
+    assert!(result["afterReset"]
+        .as_str()
+        .unwrap()
+        .contains("not expected before reset"));
     println!("None");
 }
 
@@ -2671,10 +3154,20 @@ fn codex_menu_hides_projection_for_idle_instances() {
 #[test]
 fn status_panel_routes_each_codex_account_to_its_menu() {
     println!("parameters=none");
-    let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
-    let helpers = ["hasVerifiedUsage", "verifiedCodexSnapshot", "statusIsCurrent"].iter().map(|name| extract_function(&source, name)).collect::<Vec<_>>().join("\n");
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let helpers = [
+        "hasVerifiedUsage",
+        "verifiedCodexSnapshot",
+        "statusIsCurrent",
+    ]
+    .iter()
+    .map(|name| extract_function(&source, name))
+    .collect::<Vec<_>>()
+    .join("\n");
     let render = extract_method(&source, "render");
-    let probe = format!(r#"
+    let probe = format!(
+        r#"
       {helpers}
       const now=Date.parse('2026-01-01T00:00:00Z')/1000;
       const GLib={{get_real_time:()=>now*1000000}}, CLI_TAGS=[['codex','CX']];
@@ -2682,15 +3175,20 @@ fn status_panel_routes_each_codex_account_to_its_menu() {
         flashingCodexBarMarkup=()=>'', codexInstanceTitle=x=>`Codex ${{x.id}}`;
       class Button {{ {render} }}
       const b=new Button(), sections=[];
-      b._segments=new Map([['codex',{{clutter_text:{{set_markup:()=>{{}}}}}}]]); b._codexTracking=new Map();
+      b._segments=new Map([['codex',{{visible:true}}]]); b._codexTracking=new Map(); b._codexTiles=new Map();
+      b._renderCodexTiles=()=>{{}};
       b._syncCodexFlash=()=>{{}}; b._appendForecastSection=()=>{{}};
       b._appendMenuSection=(name, snapshot)=>sections.push([name,snapshot.windows[0].exhaustion_state]);
       b.menu={{removeAll:()=>{{}},isEmpty:()=>true,addMenuItem:()=>{{}}}};
       const account=id=>({{id,available:true,observed_at:now,windows:[{{used_percent:20,exhaustion_state:id===1?'idle':'active'}}]}});
       b.render({{generated_at:now,clis:{{codex:{{instances:[account(1),account(2)]}}}}}});
       print(JSON.stringify(sections));
-    "#);
-    assert_eq!(run_gjs(&[], &probe), serde_json::json!([["Codex 1","idle"],["Codex 2","active"]]));
+    "#
+    );
+    assert_eq!(
+        run_gjs(&[], &probe),
+        serde_json::json!([["Codex 1", "idle"], ["Codex 2", "active"]])
+    );
     println!("None");
 }
 
@@ -2700,9 +3198,14 @@ fn status_panel_routes_each_codex_account_to_its_menu() {
 #[test]
 fn status_panel_refreshes_at_projection_expiry() {
     println!("parameters=none");
-    let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
-    let method = extract_method(&source.replace("\n  _scheduleRefresh(", "\n    _scheduleRefresh("), "_scheduleRefresh");
-    let probe = format!(r#"
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let method = extract_method(
+        &source.replace("\n  _scheduleRefresh(", "\n    _scheduleRefresh("),
+        "_scheduleRefresh",
+    );
+    let probe = format!(
+        r#"
       let now = 2000;
       const timers = [];
       const GLib = {{
@@ -2727,7 +3230,11 @@ fn status_panel_refreshes_at_projection_expiry() {
       extension._scheduleRefresh(status);
       extension._scheduleRefresh({{clis:{{codex:{{instances:{{length:1}}, windows:{{}}}}}}}});
       print(JSON.stringify(timers));
-    "#);
-    assert_eq!(run_gjs(&[], &probe), serde_json::json!([10000, 20000, 600000, 5000]));
+    "#
+    );
+    assert_eq!(
+        run_gjs(&[], &probe),
+        serde_json::json!([10000, 20000, 600000, 5000])
+    );
     println!("None");
 }

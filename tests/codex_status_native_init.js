@@ -2,7 +2,12 @@
 const Gio = imports.gi.Gio;
 const GObject = imports.gi.GObject;
 const [, bytes] = Gio.File.new_for_path(`${ARGV[0]}/agentic-cli-status@local/extension.js`).load_contents(null);
-const source = new TextDecoder().decode(bytes).replace(/^import .*;$/gm, '').replace('export default class', 'class');
+// GObject.Object has no Clutter `event` vfunc outside the Shell process, so
+// the native registration check strips vfunc_event (covered separately by the
+// pure routing helpers and the source assertions in tests/gjs.rs).
+const source = new TextDecoder().decode(bytes).replace(/^import .*;$/gm, '')
+    .replace('export default class', 'class')
+    .replace(/  vfunc_event\(event\) \{\n(?:[^\n]*\n)*?  \}\n/, '');
 class Actor {
     /** Create an isolated actor.
      * Parameters: self - actor instance; options - actor properties.
