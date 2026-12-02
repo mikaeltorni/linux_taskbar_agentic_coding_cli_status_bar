@@ -2,7 +2,7 @@
 
 This repository is part of [Mt_stack](https://github.com/mikaeltorni/mt_stack), a collection of independent Linux setup projects.
 
-Codex, Claude Code, Grok, OpenCode Go, and Mistral Vibe monitors use their matching CLI. Mt_stack reuses an existing CLI or installs the missing provider through [Linux CLI Setup](https://github.com/mikaeltorni/linux_codex_claude_code_setup). The workstation profile applies the same rule to the debug console and tmux from [Linux Installations Setup](https://github.com/mikaeltorni/linux_installations_setup). Live usage also needs the applicable account data.
+Codex, Claude Code, Grok, OpenCode Go, and Mistral Vibe monitors use their matching CLI. Mt_stack reuses an existing CLI or installs the missing provider through [Linux CLI Setup](https://github.com/mikaeltorni/linux_codex_claude_code_setup). Mt_stack applies the same rule to the debug console and tmux from [Linux Installations Setup](https://github.com/mikaeltorni/linux_installations_setup). Live usage also needs the applicable account data.
 
 [![Last commit](https://img.shields.io/github/last-commit/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar)](https://github.com/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar/commits/master)
 [![Commit activity](https://img.shields.io/github/commit-activity/m/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar)](https://github.com/mikaeltorni/linux_taskbar_agentic_coding_cli_status_bar/graphs/commit-activity)
