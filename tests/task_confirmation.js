@@ -75,7 +75,7 @@ const button = new Button.Button();
 button.menu = {isOpen: false};
 button._agentMenuItem = (agent, provider, count, track) => new Actor({agent, provider, count, track});
 button._completeAgent = agent => completed.push(agent);
-const agent = {note_id: 'note-a', session_id: 'session-a', title: 'Fix test run behavior', phase: 'DONE'};
+const agent = {note_id: 'note-a', windowSequence: 11, session_id: 'session-a', title: 'Fix test run behavior', phase: 'DONE'};
 const provider = {kind: 'codex'};
 let hides = 0;
 const requestCompletion = (target, current) => button._showTaskConfirmation(target, current, provider, 3);
@@ -104,7 +104,7 @@ confirm.signals.clicked();
 check(completed.length === 1 && completed[0] === agent && popup.destroyed,
     'the explicit Done button completes the exact task once');
 click(cell, 1);
-check(focused.at(-1) === 'note-a', 'ordinary left-click retains terminal selection');
+check(focused.at(-1) === 11, 'ordinary left-click retains terminal selection');
 click(cell, 1, Clutter.ModifierType.MOD5_MASK);
 check(popups.length === 1, 'AltGr does not open completion');
 for (const modifiers of [Clutter.ModifierType.CONTROL_MASK, Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK])
@@ -158,7 +158,7 @@ const menuPopupCount = popups.length;
 check(!row.signals['captured-event'], 'details row no longer captures the old Ctrl gesture');
 row.signals.activate(row, {get_button: () => 1, get_state: () => Clutter.ModifierType.CONTROL_MASK});
 check(popups.length === menuPopupCount && completed.length === 2, 'details-menu Ctrl-click cannot open confirmation or complete');
-check(focused.at(-1) === 'note-a', 'details menu continues to select the exact task');
+check(focused.at(-1) === 11, 'details menu continues to select the exact task');
 print('PASS: old details-menu completion shortcut removed.');
 
 // The reported window has no launch-env note link; the panel carries its tmux name.

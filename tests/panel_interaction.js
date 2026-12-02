@@ -5,7 +5,8 @@ const [, bytes] = Gio.File.new_for_path(`${root}/acc-model-status@local/extensio
 const source = new TextDecoder().decode(bytes).replace(/^import .*;\n/gm, '')
     .replace('export default class', 'class');
 const Clutter = {EVENT_STOP: 1, EVENT_PROPAGATE: 0,
-    EventType: {BUTTON_PRESS: 1, BUTTON_RELEASE: 2, TOUCH_BEGIN: 3, KEY_PRESS: 4, SCROLL: 5, LEAVE: 6}};
+    EventType: {BUTTON_PRESS: 1, BUTTON_RELEASE: 2, TOUCH_BEGIN: 3, KEY_PRESS: 4, SCROLL: 5, LEAVE: 6},
+    get_default_backend: () => ({get_default_seat: () => ({warp_pointer: (x, y) => activations.push([x, y])})})};
 class NativePanelButton {
     /** Initialize native parent defaults without desktop effects.
      * Parameters: this - isolated panel button; alignment - native menu alignment; name - accessible menu name.
@@ -33,13 +34,26 @@ class NativePanelButton {
         return Clutter.EVENT_PROPAGATE;
     }
 }
-const makeButton = new Function('Clutter', 'GObject', 'PanelMenu', 'Extension', 'print', 'Main', 'St', 'file',
+const makeButton = new Function('Clutter', 'GObject', 'PanelMenu', 'Extension', 'print', 'Main', 'St', 'file', 'global', 'GLib', 'Gio',
     `${source}\npayloadFile = () => file; readUnreadStates = () => new Map(); return AccModelStatusButton;`);
 const startupTrace = [];
+const activations = [];
+const shellWindows = [11, 12, 13, 14].map(sequence => ({meta_window: {
+    get_stable_sequence: () => sequence,
+    get_workspace: () => sequence === 14 ? null : {},
+    get_frame_rect: () => ({x: sequence * 100, y: 120, width: 100, height: 80}),
+}}));
+const shell = {get_window_actors: () => shellWindows};
 const Button = makeButton(Clutter, {registerClass: value => value},
     {Button: NativePanelButton}, class {}, value => { startupTrace.push(String(value)); print(value); },
-    {panel: {menuManager: {_grabParams: {actionMode: 1}}}},
-    {BoxLayout: class {}}, {get_parent: () => ({get_child: () => ({})})});
+    {panel: {menuManager: {_grabParams: {actionMode: 1}}},
+        activateWindow: win => activations.push(win.get_stable_sequence())},
+    {BoxLayout: class {}}, {get_parent: () => ({get_child: () => ({})})}, shell,
+    {get_home_dir: () => '/isolated', build_filenamev: path => path.join('/')},
+    {SubprocessFlags: {NONE: 0}, Subprocess: {new: argv => {
+        activations.push(argv);
+        return {wait_check_async: () => {}};
+    }}});
 const button = new Button();
 let menuOpen = false;
 let toggles = 0;
@@ -90,3 +104,14 @@ check(button.vfunc_event(event(Clutter.EventType.LEAVE)) === Clutter.EVENT_PROPA
     'pointer leave queues deferred summary updates without consuming the hover transition');
 check(!menuOpen && toggles === 2, 'pointer leave cannot open or close detailed menu');
 print('PASS: pointer leave refreshes deferred summaries while preserving menu and native propagation.');
+
+button.menu.close = () => { activations.push('close'); };
+button._focusAgent(11);
+button._focusAgent(13);
+check(JSON.stringify(activations) === '["close",11,[1150,160],"close",13,[1350,160]]',
+    `focus and pointer must use windows 11 and 13 from their rendered identities: ${JSON.stringify(activations)}`);
+shellWindows.splice(2, 1);
+button._focusAgent(13);
+button._focusAgent(undefined);
+button._focusAgent(14);
+check(activations.length === 6, 'unmanaged or missing windows do not focus a neighbor or move the pointer');

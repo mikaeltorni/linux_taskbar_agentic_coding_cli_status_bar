@@ -325,8 +325,12 @@ fn claude_code_monitor_is_opt_in_without_removing_install_hooks() {
     assert_eq!(config["components"]["claude_code_monitor"]["on"], 0);
 }
 
+/// Verify the extension package and live window activation contract.
+/// Parameters: none.
+/// Returns: None.
 #[test]
 fn model_status_extension_contract() {
+    println!("parameters=none");
     let js = read("acc-model-status@local/extension.js");
     let code = code_only(&js);
     assert!(code.contains("model_status_bar.json"));
@@ -335,7 +339,8 @@ fn model_status_extension_contract() {
         assert!(!code.contains(forbidden), "{forbidden}");
     }
     assert!(code.contains("Gio.Subprocess.new"));
-    assert!(code.contains("this._focusAgent(noteId)"));
+    assert!(code.contains("this._focusAgent(sequence)"));
+    assert!(code.contains("Main.activateWindow(window)"));
     for required in [
         "global.workspace_manager.get_active_workspace()",
         "global.get_window_actors()",
@@ -400,6 +405,7 @@ fn model_status_extension_contract() {
         .captures(&setup)
         .unwrap();
     assert!(!core.get(1).unwrap().as_str().contains("MODEL_STATUS"));
+    println!("None");
 }
 
 #[test]

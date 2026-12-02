@@ -1302,8 +1302,12 @@ fn code_only(text: &str) -> String {
         .into_owned()
 }
 
+/// Verify the extension package and live window activation contract.
+/// Parameters: none.
+/// Returns: None.
 #[test]
 fn model_status_extension_contract() {
+    println!("parameters=none");
     let root = repo_root();
     let ext = root.join("acc-model-status@local");
     let js = fs::read_to_string(ext.join("extension.js")).unwrap();
@@ -1314,7 +1318,8 @@ fn model_status_extension_contract() {
         assert!(!code.contains(forbidden), "{forbidden}");
     }
     assert!(code.contains("Gio.Subprocess.new"));
-    assert!(code.contains("this._focusAgent(noteId)"));
+    assert!(code.contains("this._focusAgent(sequence)"));
+    assert!(code.contains("Main.activateWindow(window)"));
     let metadata: Value =
         serde_json::from_str(&fs::read_to_string(ext.join("metadata.json")).unwrap()).unwrap();
     assert_eq!(metadata["uuid"], "acc-model-status@local");
@@ -1325,6 +1330,7 @@ fn model_status_extension_contract() {
     let components = fs::read_to_string(root.join("installer").join("components.sh")).unwrap();
     assert!(components.contains("model_status_bar|"));
     assert!(components.contains("|off|acs_install_model_status_bar"));
+    println!("None");
 }
 
 #[test]
@@ -1466,7 +1472,7 @@ emit(JSON.stringify(snapshots));
 /// Parameters: none.
 /// Returns: None.
 #[test]
-fn model_status_menu_rows_focus_the_exact_agent_through_acc() {
+fn model_status_menu_rows_focus_their_displayed_windows() {
     println!("parameters=none");
     let model =
         fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
@@ -1489,19 +1495,19 @@ function agentPhaseBadgeColor() { return '#fff'; }
 "#
     .to_string();
     let extension = format!(
-        "{}\nconst extension = Object.assign({{_runClockActors: [], _taskRows: new Map(), _icon() {{ return {{}}; }}, _providerIcon() {{ return {{}}; }}, _focusAgent(noteId) {{ focused.push(noteId); }} }}, menuBuilder);",
+        "{}\nconst extension = Object.assign({{_runClockActors: [], _taskRows: new Map(), _icon() {{ return {{}}; }}, _providerIcon() {{ return {{}}; }}, _focusAgent(sequence) {{ focused.push(sequence); }} }}, menuBuilder);",
         item
     );
     let result = run_gjs(
         &[task_progress_stubs(), stubs, extract_function(&model, "taskProgressValue"),
             extract_function(&model, "taskProgressRectangles"), extract_function(&model, "taskEstimateText"), extract_function(&model, "sessionContextPresentation"), extract_function(&model, "updateTaskProgress"), extract_function(&model, "buildTaskProgressLayer"), extension],
         r#"
-const unread = extension._agentMenuItem({note_id: 'note-unread', unread_completion: true}, {}, 0);
-const read = extension._agentMenuItem({note_id: 'note-read', unread_completion: false}, {}, 0);
-const running = extension._agentMenuItem({note_id: 'note-running', phase: 'RUNNING', unread_completion: false}, {}, 0);
-const waiting = extension._agentMenuItem({note_id: 'note-waiting', phase: 'WAITING', unread_completion: false}, {}, 0);
-const stopped = extension._agentMenuItem({note_id: 'note-stopped', phase: 'STOPPED', unread_completion: false}, {}, 0);
-const missing = extension._agentMenuItem({unread_completion: true}, {}, 0);
+const unread = extension._agentMenuItem({windowSequence: 11, note_id: 'same-note', unread_completion: true}, {}, 0);
+const read = extension._agentMenuItem({windowSequence: 12, note_id: 'same-note', unread_completion: false}, {}, 0);
+const running = extension._agentMenuItem({windowSequence: 13, phase: 'RUNNING', unread_completion: false}, {}, 0);
+const waiting = extension._agentMenuItem({windowSequence: 14, phase: 'WAITING', unread_completion: false}, {}, 0);
+const stopped = extension._agentMenuItem({windowSequence: 15, phase: 'STOPPED', unread_completion: false}, {}, 0);
+const missing = extension._agentMenuItem({note_id: 'detached-note', unread_completion: true}, {}, 0);
 const rows = [unread, read, running, waiting, stopped, missing];
 for (const row of rows) row.handlers.activate?.();
 print(JSON.stringify({
@@ -1523,47 +1529,10 @@ print(JSON.stringify({
                 {"reactive": false, "can_focus": false},
             ],
             "highlighted": [true, false, false, false, false, true],
-            "focused": ["note-unread", "note-read", "note-running", "note-waiting", "note-stopped"],
+            "focused": [11, 12, 13, 14, 15],
         })
     );
 
-    let focus = extract_method(&model, "_focusAgent");
-    let gio_stub = r#"
-const launched = [];
-const ordering = [];
-const menu = {close() { ordering.push('close'); }};
-const GLib = {
-    build_filenamev(parts) { return parts.join('/'); },
-    get_home_dir() { return '/home/test'; },
-};
-const Gio = {
-    SubprocessFlags: {NONE: 0},
-    Subprocess: {
-        new(argv, flags) {
-            ordering.push('launch');
-            launched.push({argv: [...argv], flags});
-            return {
-                wait_check_async(_cancellable, callback) { callback(this, {}); },
-                wait_check_finish() { return true; },
-            };
-        },
-    },
-};
-function logError(_error, _message) {}
-    "#
-    .to_string();
-    let extension = format!("const extension = {{ menu, {} }};", focus);
-    let result = run_gjs(
-        &[gio_stub, extension],
-        "extension._focusAgent('note-123'); extension._focusAgent('  '); print(JSON.stringify({launched, ordering}));",
-    );
-    assert_eq!(
-        result,
-        serde_json::json!({"launched": [{
-            "argv": ["/home/test/.local/bin/acc-window-select", "--note-id", "note-123"],
-            "flags": 0
-        }], "ordering": ["close", "launch"]})
-    );
     println!("None");
 }
 
