@@ -687,8 +687,8 @@ clock and count update together while the menu remains open.
 Focusing a completed task removes its unread glow without bringing the old
 progress fill back; a new running turn can show progress again.
 
-Switching workspaces, moving a terminal, opening or closing one, and changing
-its ACC-managed title updates the bar immediately. Detached tmux
+The bar tracks workspace switches, terminal moves, opens, closes, and
+ACC-managed title changes. Detached tmux
 sessions remain in ACC but are not listed in the menu until their terminal
 window is opened; active detached agents still contribute to the remaining-time
 maximum.
@@ -698,18 +698,18 @@ status line:
 Left-click an individual agent segment, including its runtime or remaining-time
 label, to jump to that agent's terminal. Hover highlights only that instance's
 portion of the bar. Provider icons, workspace labels and gaps stay neutral.
-The highlight stays steady as the pointer moves within an instance and status
-data refreshes. Task progress, timers and menu details continue updating in
-place; provider summary chips refresh after the pointer leaves the instance.
+The highlight and tile positions stay steady during status refreshes while
+the pointer is on a tile. Task progress, timers and menu details continue
+updating in place. Changes to tile membership, ordering and provider summary
+chips appear when the pointer leaves the tiles.
 Right-click anywhere on the panel indicator, or press **Alt+§**
 (`Alt+Above_Tab`), to open the detailed agent status menu. While this extension is enabled, it temporarily takes that
 accelerator from GNOME's window-group switcher and restores the existing
-shortcut list when disabled or uninstalled. Every displayed live agent with a
-window identity is clickable, including running and already-opened agents;
-selecting one focuses its matching terminal and
-moves the pointer to that window through ACC's shared selector,
-`acc-window-select --note-id NOTE_ID`. Segments without a linked note identity
-remain inactive.
+shortcut list when disabled or uninstalled. Clicking a tile or selecting a
+menu row focuses its displayed terminal and moves the pointer into that
+window. All displayed live agents can be selected, including agents without a
+linked ACC note. If a terminal closes before you select it, the selection
+leaves focus where it is.
 Green highlighting marks finished-but-unopened work.
 Super+§ still cycles only through unopened completions.
 Configured GNOME Shell shortcuts, including workspace switching, continue
@@ -718,8 +718,8 @@ snapshot so background status updates cannot move or replace a row mid-click.
 Existing run clocks, task progress, completion glows and the panel remaining-time
 label update in place. Changes to menu membership and ordering appear
 immediately after dismissal.
-Selecting a row closes the popup before launching the selector, releasing its
-keyboard grab before the terminal receives focus.
+Selecting a row closes the popup and releases its keyboard grab before the
+terminal receives focus.
 
 ```bash
 bash install.sh --select model_status_bar     # install just this component
