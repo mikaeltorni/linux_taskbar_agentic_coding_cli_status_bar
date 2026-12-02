@@ -454,6 +454,24 @@ fn model_status_search_hotkey_is_registered_and_released() {
 }
 
 #[test]
+fn model_status_search_hotkey_is_configurable_during_install() {
+    let setup = read("lib/status_setup.sh");
+    assert!(
+        setup.contains("ACC_MODEL_STATUS_SEARCH_HOTKEY"),
+        "installer must honor the ACC_MODEL_STATUS_SEARCH_HOTKEY override"
+    );
+    assert!(
+        setup.contains("isc_capture_hotkey"),
+        "installer must resolve the hotkey through the shared capture helper"
+    );
+    assert!(
+        setup.contains("search-accelerator"),
+        "installer must write the captured accelerator onto the schema key"
+    );
+    println!("None");
+}
+
+#[test]
 fn panel_running_count_is_left_of_icon() {
     let js = read("acc-model-status@local/extension.js");
     let empty = extract_method(&js, "_renderEmpty");

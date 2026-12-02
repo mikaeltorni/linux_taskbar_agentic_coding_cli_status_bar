@@ -937,6 +937,41 @@ acs_model_status_dir() {
   printf '%s\n' "$TARGET_HOME/.local/share/gnome-shell/extensions/$MODEL_STATUS_UUID"
 }
 
+# acs_configure_model_status_search_hotkey - Resolve the taskbar agent search
+# bar hotkey and persist it on the extension's search-accelerator schema key.
+# ACC_MODEL_STATUS_SEARCH_HOTKEY wins for automated/master runs; an interactive
+# press-to-capture UI runs only when ISC_HOTKEY_INTERACTIVE=1 on a real TTY;
+# otherwise the default super+shift+f applies. The --schemadir form targets the
+# just-compiled installed schema so the key resolves before the Shell reloads.
+# Parameters: $1 - installed extension directory holding schemas/.
+# Returns: 0 always; a gsettings failure is reported but never aborts the deploy.
+acs_configure_model_status_search_hotkey() {
+  printf 'parameters=%s\n' "$1"
+  local ext_dst="$1" search_accel
+  if ! declare -F isc_capture_hotkey >/dev/null 2>&1; then
+    msg "hotkey capture helper unavailable; keeping the schema default Super+Shift+F."
+    printf 'None\n'
+    return 0
+  fi
+  search_accel="$(isc_capture_hotkey "ACC_MODEL_STATUS_SEARCH_HOTKEY" "super+shift+f" \
+    "open the taskbar agent search bar")"
+  if [[ -z "$search_accel" ]]; then
+    msg "No search hotkey captured; keeping the schema default Super+Shift+F."
+    printf 'None\n'
+    return 0
+  fi
+  if run_as_target gsettings --schemadir "$ext_dst/schemas" set \
+      org.gnome.shell.extensions.acc-model-status search-accelerator \
+      "['${search_accel//\'/\\\'}']" 2>/dev/null; then
+    msg "Agent search bar hotkey set to $search_accel (org.gnome.shell.extensions.acc-model-status search-accelerator)."
+  else
+    run_as_target gsettings set org.gnome.shell.extensions.acc-model-status \
+      search-accelerator "['${search_accel//\'/\\\'}']" 2>/dev/null || true
+    msg "Agent search bar hotkey recorded as $search_accel; it applies once the extension schema is installed."
+  fi
+  printf 'None\n'
+}
+
 # acs_install_model_status_bar - Deploy and enable the model status bar
 # extension. Idempotent: re-running refreshes the installed copies. Missing
 # source files abort the component instead of installing a broken extension.
@@ -963,6 +998,8 @@ acs_install_model_status_bar() {
   else
     msg "glib-compile-schemas unavailable; model status keybinding may activate after package installation." >&2
   fi
+
+  acs_configure_model_status_search_hotkey "$ext_dst"
 
   if run_as_target env XDG_RUNTIME_DIR="$RUNTIME_DIR" \
       DBUS_SESSION_BUS_ADDRESS="$USER_BUS" DISPLAY="$DISPLAY_VAL" \
