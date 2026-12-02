@@ -74,8 +74,8 @@ const spawn = {SubprocessFlags: {STDOUT_SILENCE: 8, STDERR_PIPE: 16}, Subprocess
         }, {})};
     };
 }};
-const [Button, scopePayloadToWindows] = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'print',
-    'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', `${source}\nreturn [AccModelStatusButton, scopePayloadToWindows];`)(
+const [Button, scopePayloadToWindows, readWindowDisplayIds] = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'print',
+    'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', `${source}\nreturn [AccModelStatusButton, scopePayloadToWindows, readWindowDisplayIds];`)(
     {registerClass: value => value}, {Button: class {}}, class {},
     {BoxPointer: Pointer, PopupAnimation: {NONE: 0}}, {Side: {BOTTOM: 3}, Entry}, main, print,
     {stage, display}, {KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}, external_binding_name_for_action: String},
@@ -212,3 +212,53 @@ check(actions.size + stageSignals.size + grabs.size === 0, 'teardown releases th
 button._syncTaskHover(cell, agent, provider, 3);
 check(actions.size === 0 && launches.length === 3, 'unregistered tiles do not intercept F2');
 print('PASS: hover F2, inline title slot, save, cancellation, rejection and cleanup.');
+
+const detail = button._agentMenuItem(registered, provider, 3, false);
+const inlineCell = {hover: true, _amsRecoveryDetail: detail};
+const popupCount = popups.length;
+const recoveryHost = {reactive: true};
+button._panelRecoveryPopup = recoveryHost;
+button._syncTaskHover(inlineCell, registered, provider, 3);
+check(popups.length === popupCount && actions.size === 1,
+    'hovering hidden details retains the existing workspace popup and exposes F2');
+f2();
+check(!detail._amsTitle.visible && focused.text === registered.title,
+    'F2 edits the visible recovery row itself');
+key(clutter.KEY_Escape);
+check(detail._amsTitle.visible && recoveryHost.reactive && grabs.size === 0,
+    'cancelling an inline rename restores the title and keeps the recovery popup interactive');
+button._hideTaskHover();
+check(actions.size === 0, 'leaving the recovery row releases the rename accelerator');
+
+// The journal and live outline index showed two Vibe windows in W5 with this exact title.
+const sharedTitle = 'Fix workflow resize cap - agent_command_center_fix-workflow-resize-cap';
+const sameTitleAgents = [
+    {title: 'Fix workflow resize cap', kind: 'vibe', session_id: 'one', note_id: 'note-one'},
+    {title: 'Fix workflow resize cap', kind: 'vibe', session_id: 'two', note_id: 'note-two'},
+];
+const sameTitleWindows = [
+    {title: sharedTitle, workspace: 5, sequence: 10, x11Id: 0x920000b},
+    {title: sharedTitle, workspace: 5, sequence: 6, x11Id: 0x880000b},
+];
+const outline = readWindowDisplayIds({load_contents: () => [true, new TextEncoder().encode(JSON.stringify({
+    windows: [
+        {note_id: 'note-one', number: 10, desktop: 4, x11_id: 0x920000b},
+        {note_id: 'note-two', number: 6, desktop: 4, x11_id: 0x880000b},
+    ],
+}))]});
+for (const windows of [sameTitleWindows, [...sameTitleWindows].reverse(), [sameTitleWindows[1]]]) {
+    const scoped = scopePayloadToWindows({providers: [{kind: 'vibe', agents: sameTitleAgents}]},
+        windows, new Map(), outline).providers.flatMap(group => group.agents);
+    const actual = Object.fromEntries(scoped.map(row => [row.session_id, row.windowSequence]));
+    check(actual.two === 6 && (windows.length === 1 ? actual.one === undefined : actual.one === 10),
+        `outline identity must survive window order and closure: ${JSON.stringify(actual)}`);
+}
+print('PASS: two same-title Vibe sessions maintain distinct live window identities.');
+
+const changedTitle = {...sameTitleAgents[1], title: 'Another task'};
+const staleIndexPayload = {providers: [{kind: 'vibe', agents: [sameTitleAgents[0], changedTitle]}]};
+const staleWindows = [sameTitleWindows[1], {title: 'Another task', workspace: 5, sequence: 12, x11Id: 99}];
+const fallbackRows = scopePayloadToWindows(staleIndexPayload, staleWindows, new Map(), outline).providers[0].agents;
+check(fallbackRows.find(row => row.session_id === 'two')?.windowSequence === 12 &&
+    fallbackRows.find(row => row.session_id === 'one')?.windowSequence === 6,
+    'a stale outline entry cannot reserve an unrelated terminal or block title matching');

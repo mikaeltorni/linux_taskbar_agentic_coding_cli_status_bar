@@ -46,6 +46,8 @@ class Actor {
         print(undefined);
     }
     clutter_text = {};
+    get_stage = () => null;
+    set_style = style => { this.style = style; };
     add_child = child => { child._parent = this; this.children.push(child); };
     remove_child = child => {
         // An actor leaving the stage loses hover throughout its subtree.
@@ -125,10 +127,12 @@ class RecoveryPointer extends Actor {
     open = () => { this.visible = true; };
 }
 const BoxPointer = {BoxPointer: RecoveryPointer, PopupAnimation: {NONE: 0}};
+const PopupMenu = {PopupBaseMenuItem: class extends Actor { actor = this; }};
 const Main = {layoutManager: {addChrome: popup => { popup.chrome = true; }}};
 const St = {Side: {BOTTOM: 3}, Icon: Actor, BoxLayout: Actor, DrawingArea: Actor, Label: Actor, Widget: Actor};
-const Clutter = {ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8}, ActorAlign: {CENTER: 0, FILL: 1, END: 2, START: 3}, BinLayout: class {}};
-const snippets = ['phaseColor', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelAgentAwaitingAnswer', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
+const Clutter = {ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8}, ActorAlign: {CENTER: 0, FILL: 1, END: 2, START: 3}, BinLayout: class {}, FixedLayout: class {}};
+const snippets = ['phaseColor', 'agentPhaseBadgeText', 'sessionContextPresentation', 'buildTaskProgressLayer',
+    'updateTaskProgress', 'instanceTagColor', 'codexInstanceLabel', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelAgentAwaitingAnswer', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
     'workspaceSortValue', 'windowDisplaySortValue', 'monitorSortValue', 'compareWorkspaceEntries', 'groupWorkspaceEntries',
     'paintPanelWorkspaceSeparator', 'buildPanelWorkspaceSeparator', 'taskEstimateText',
     ...(source.includes('function buildPanelTaskCell(') ? ['panelAgentEstimateText', 'panelInstanceNumbers', 'buildPanelTaskCell'] : []),
@@ -166,11 +170,13 @@ const services = {readPayload: () => snapshot, scopePayloadToWindows: value => v
     ageSeconds: () => 0, STALE_SECONDS: 180, unreadCompletionCount: () => 0,
     saveUnreadStates: () => {}, log: () => {}, workspaceAttentionCounts: () => [{workspace: 5, count: 1, current: false, label: 'W5:1'}], panelHarnessRateRows: () => [],
 };
-const makeOwners = new Function('St', 'Clutter', 'GLib', 'services', 'print', 'Cairo', 'Harbor', 'Gio', 'Pango', 'BoxPointer', 'Main', `${source.slice(source.indexOf('const PHASE_COLORS ='), source.indexOf('};', source.indexOf('const PHASE_COLORS =')) + 2)}
+const makeOwners = new Function('St', 'Clutter', 'GLib', 'services', 'print', 'Cairo', 'Harbor', 'Gio', 'Pango', 'BoxPointer', 'Main', 'PopupMenu', `${source.slice(source.indexOf('const PHASE_COLORS ='), source.indexOf('};', source.indexOf('const PHASE_COLORS =')) + 2)}
 ${snippets.join('\n')}
     const FALLBACK_ICON = 'acc-provider-generic-symbolic';
     ${source.match(/^const HIDDEN_PANEL_FILENAME = .+;$/m)[0]}
     ${source.match(/^const PANEL_SLOT_PREFIX = .+;$/m)[0]}
+    ${source.match(/^const INSTANCE_TAG_FIRST_RGB = .+;$/m)[0]}
+    ${source.match(/^const INSTANCE_TAG_LAST_RGB = .+;$/m)[0]}
     const {harborCountText, formatHarborEstimate} = Harbor;
     const {readPayload, scopePayloadToWindows, withWindowDisplayIds, readWindowDisplayIds,
         ageSeconds, STALE_SECONDS,
@@ -178,10 +184,10 @@ ${snippets.join('\n')}
     class Destroyer extends St.BoxLayout { _hideTaskConfirmation = () => {}; ${declaration('_hideTaskHover', true)} ${declaration('destroy', true)} }
     return {agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
         Destroyer, paintPanelWorkspaceSeparator,
-        updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_togglePanelRecovery', '_showPanelRecovery', '_destroyPanelRecoveryPopup', '_refresh', '_icon', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
+        updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_togglePanelRecovery', '_showPanelRecovery', '_destroyPanelRecoveryPopup', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
             ...(source.includes('\n    _updatePanelTaskEstimate(') ? ['_updatePanelTaskEstimate'] : []),
             ...(source.includes('\n    _renderWorkspaceAttention(') ? ['_renderWorkspaceAttention'] : [])].map(name => declaration(name, true)).join(',')}}};`);
-const owners = makeOwners(St, Clutter, GLib, services, print, imports.cairo, Harbor, Gio, imports.gi.Pango, BoxPointer, Main);
+const owners = makeOwners(St, Clutter, GLib, services, print, imports.cairo, Harbor, Gio, imports.gi.Pango, BoxPointer, Main, PopupMenu);
 const check = (condition, message) => { if (!condition) throw Error(message); };
 const visibleBars = container => container.children.flatMap(child =>
     child.style_class === 'ams-panel-workspace-group' ? child.children[1].children.filter(cell => cell.style_class === 'ams-panel-task-cell').map(cell => cell._amsBar) : []);
@@ -1666,6 +1672,7 @@ print('PASS: hide one instance by Ctrl+click, preserve sibling tasks and workspa
 const workspaceTarget = (target, number) => target._panelProgress.children
     .find(group => group._amsWorkspace === number)?.children[0];
 const leftClick = {get_button: () => 1, get_state: () => 0};
+const recoveryCells = popup => popup.children[0].children.map(row => row.children.find(actor => actor._amsBar) || row);
 const recoveryTarget = workspaceTarget(hideButton, 2);
 check(recoveryTarget.reactive && recoveryTarget['button-press-event'](recoveryTarget, leftClick) === Clutter.EVENT_STOP,
     'ordinary workspace label click opens recovery and consumes the bar event');
@@ -1678,14 +1685,14 @@ const openTarget = workspaceTarget(hideButton, 2);
 const paddedWorkspaceTarget = openTarget.children[1] === recovery.anchor && !recovery.anchor.reactive &&
     openTarget.reactive && openTarget.y_expand && openTarget.y_align === Clutter.ActorAlign.FILL &&
     Number(targetPadding) >= 6;
-const recoveryLogoSize = recovery.children[0].children[0]._amsBar._amsLogo.icon_size;
+const recoveryLogoSize = recoveryCells(recovery)[0]._amsBar._amsLogo.icon_size;
 const largerRecoveryLogo = recoveryLogoSize > panelLogoSize && recoveryLogoSize <= panelLogoSize + 8 &&
-    recovery.children[0].height >= recoveryLogoSize + 10;
+    Math.max(recovery.children[0].height || 0, recoveryCells(recovery)[0].height || 0) >= recoveryLogoSize + 10;
 check(paddedWorkspaceTarget && largerRecoveryLogo,
     `recovery needs a full-height padded hit area (${paddedWorkspaceTarget}) and room for a moderately larger icon (${largerRecoveryLogo})`);
 check(recovery.children[0].style_class.split(' ').includes('popup-menu-content'),
     'recovery cells sit on a native Shell menu background');
-check(recovery.children[0].children.map(cell => cell._amsBar._amsAgent.session_id).join() === 'hide-a',
+check(recoveryCells(recovery).map(cell => cell._amsBar._amsAgent.session_id).join() === 'hide-a',
     'recovery shows only hidden W2 tasks');
 check(visibleBars(hideButton._panelProgress).length === 0, 'opening recovery leaves individual cells hidden from the bar');
 hideButton._updatePanelProgress(hidePayload, false);
@@ -1696,7 +1703,7 @@ check(recovery.destroyed && visibleBars(hideButton._panelProgress).length === 0,
 const reopened = workspaceTarget(hideButton, 2);
 reopened['button-press-event'](reopened, leftClick);
 recovery = recoveryPointers.at(-1);
-const recoveredCell = recovery.children[0].children[0];
+const recoveredCell = recoveryCells(recovery)[0];
 check(recoveredCell['button-press-event'](recoveredCell, ctrlClick) === Clutter.EVENT_STOP, 'Ctrl+click in recovery consumes the task event');
 check(recovery.destroyed && visibleBars(hideButton._panelProgress).map(bar => bar._amsAgent.session_id).join() === 'hide-a',
     'Ctrl+click restores the task to the bar and dismisses empty recovery');
@@ -1728,7 +1735,7 @@ for (const [workspace, session] of [[2, 'hide-a'], [4, 'hide-b'], [2, 'hide-a']]
     check(current.length === 1 && current[0].anchor === workspaceTarget(switchButton, workspace).children[1],
         `W${workspace} replaces any previous workspace popup`);
     check(previouslyOpen.every(popup => popup.destroyed), `W${workspace} destroys previous popup chrome`);
-    check(current[0].children[0].children[0]._amsBar._amsAgent.session_id === session,
+    check(recoveryCells(current[0])[0]._amsBar._amsAgent.session_id === session,
         `W${workspace} still has its exact hidden task after switching`);
 }
 check(visibleBars(switchButton._panelProgress).length === 0, 'popup switching never restores either task');
@@ -1941,3 +1948,49 @@ workspaceTarget(questionButton, 2)['button-press-event'](workspaceTarget(questio
 check(!questionButton._panelRecoveryPopup && !questionButton._panelQuestionPopup,
     'a question answered while a workspace is expanded stays gone when that workspace closes');
 print('PASS: W2 and W4 take precedence, and pending questions return on close.');
+
+
+// Replay visibility changes for a Vibe task and another Vibe task with the same title.
+const hiddenDetailsButton = Object.assign({_iconsDir: iconsDir, _box: new Actor(), _syncTaskHover: () => {},
+    _codexLimitFile: {load_contents: () => [false]}}, owners.updater);
+const detailBase = {workspace: 5, project_tag: 'ACC', branch: 'fix/resize-cap',
+    title: 'Fix workflow resize cap', phase: 'RUNNING', run_active: true,
+    session_context: {kind: 'goal', text: 'Keep the workflow within the console bounds'},
+    task_time_estimate: {status: 'estimated', label: '~7m left'}};
+const hiddenVibe = {...detailBase, kind: 'vibe', session_id: 'vibe-a', instance: '1', windowSequence: 10};
+const otherVibe = {...hiddenVibe, session_id: 'vibe-b', instance: '2', windowSequence: 6};
+const hiddenCodex = {...detailBase, kind: 'codex', session_id: 'codex-a', codex_instance: 2,
+    task_time_estimate: {...detailBase.task_time_estimate}, title: 'Codex control', windowSequence: 8};
+const hiddenDetailsPayload = {codexInstanceCount: 2, providers: [
+    {kind: 'vibe', label: 'Mistral Vibe', agents: [hiddenVibe, otherVibe]},
+    {kind: 'codex', label: 'Codex', agents: [hiddenCodex]},
+]};
+hiddenDetailsButton._updatePanelProgress(hiddenDetailsPayload, false);
+pressTaskCtrl(hiddenDetailsButton, hiddenVibe.session_id);
+pressTaskCtrl(hiddenDetailsButton, hiddenCodex.session_id);
+const detailsTarget = workspaceTarget(hiddenDetailsButton, 5);
+check(detailsTarget.children[0].text === '2', 'count one badge per hidden session');
+detailsTarget['button-press-event'](detailsTarget, leftClick);
+const detailsPopup = hiddenDetailsButton._panelRecoveryPopup;
+check(recoveryCells(detailsPopup).length === 2, 'show one recovery tile for each hidden session');
+check(visibleBars(hiddenDetailsButton._panelProgress).map(bar => bar._amsAgent.session_id).join() === 'vibe-b',
+    'the other Vibe terminal stays on the taskbar and hidden sessions stay in the popup');
+for (const [agent, instance] of [[hiddenVibe, 'VA1'], [hiddenCodex, 'CX2']]) {
+    const row = recoveryCells(detailsPopup).find(cell => cell._amsBar._amsAgent === agent).get_parent();
+    const detail = row.children.find(child => child instanceof PopupMenu.PopupBaseMenuItem);
+    check(detail, `hidden ${agent.kind} row renders its details without a second hover popup`);
+    const content = detail.children[0].children[1];
+    const fields = content.children[0].children.map(actor => actor.text).filter(Boolean);
+    check([instance, agent.project_tag, agent.title, `(${agent.branch})`, agent.task_time_estimate.label]
+        .every(value => fields.includes(value)) && content.children[1].text === agent.session_context.text,
+        `hidden ${agent.kind} row shows its identity, project, title, branch, estimate and goal`);
+    agent.task_time_estimate.label = '~3m left';
+    hiddenDetailsButton._updatePanelProgress(hiddenDetailsPayload, false);
+    check(content.children[0].children.at(-1).text === '~3m left',
+        'changing details are refreshed inside the same open popup');
+}
+pressTaskCtrl(hiddenDetailsButton, hiddenVibe.session_id);
+check(visibleBars(hiddenDetailsButton._panelProgress).map(bar => bar._amsAgent.session_id).sort().join() === 'vibe-a,vibe-b' &&
+    workspaceTarget(hiddenDetailsButton, 5).children[0].text === '1',
+    'restoring one Vibe session leaves the other hidden entry in place');
+print('PASS: one full detailed recovery entry per hidden task, with live Codex and Vibe details.');

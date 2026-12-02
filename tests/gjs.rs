@@ -2161,6 +2161,7 @@ fn taskbar_window_position_ids_order_rows() {
         fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
     let names = [
         "readWindowDisplayIds",
+        "windowDisplayIndexEntry",
         "windowDisplaySortValue",
         "withWindowDisplayIds",
         "monitorSortValue",
