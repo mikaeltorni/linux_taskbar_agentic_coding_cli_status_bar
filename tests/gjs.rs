@@ -1573,7 +1573,7 @@ emit(JSON.stringify(snapshots));
     println!("None");
 }
 
-/// Preserve focus actions for each rendered session.
+/// Preserve session focus actions and show live model details in hover and menu rows.
 /// Parameters: none.
 /// Returns: None.
 #[test]
@@ -1622,12 +1622,28 @@ const running = extension._agentMenuItem({windowSequence: 13, phase: 'RUNNING', 
 const waiting = extension._agentMenuItem({windowSequence: 14, phase: 'WAITING', unread_completion: false}, {}, 0);
 const stopped = extension._agentMenuItem({windowSequence: 15, phase: 'STOPPED', unread_completion: false}, {}, 0);
 const missing = extension._agentMenuItem({note_id: 'detached-note', unread_completion: true}, {}, 0);
+const model = {windowSequence: 16, session_id: 'model-test', title: 'Review', branch: 'master',
+    model: 'gpt-6.2-sol', reasoning_effort: 'high'};
+const hover = extension._agentMenuItem(model, {}, 0, false);
+extension._agentMenuItem(model, {}, 0);
+const retained = extension._taskRows.get('model-test');
+const metadata = [
+    hover._amsTaskProgress?.modelLabel?.text ?? null,
+    retained.modelLabel?.text ?? null,
+    missing._amsTaskProgress?.modelLabel?.visible ?? false,
+];
+updateTaskProgress(retained, {...model, model: 'gpt-6.2-astra', reasoning_effort: ''});
+metadata.push(retained.modelLabel?.text ?? null);
+updateTaskProgress(retained, {...model, model: ' ', reasoning_effort: 'low'});
+metadata.push(retained.modelLabel?.text ?? null);
+updateTaskProgress(retained, {title: 'Review'});
+metadata.push(retained.modelLabel?.visible ?? null);
 const rows = [unread, read, running, waiting, stopped, missing];
 for (const row of rows) row.handlers.activate?.();
 print(JSON.stringify({
     options: rows.map(row => row.options),
     highlighted: rows.map(row => row.styles.includes('ams-agent-unread')),
-    focused,
+    focused, metadata,
 }));
 "#,
     );
@@ -1644,6 +1660,7 @@ print(JSON.stringify({
             ],
             "highlighted": [true, false, false, false, false, true],
             "focused": [11, 12, 13, 14, 15],
+            "metadata": ["gpt-6.2-sol · high", "gpt-6.2-sol · high", false, "gpt-6.2-astra", "low", false],
         })
     );
 

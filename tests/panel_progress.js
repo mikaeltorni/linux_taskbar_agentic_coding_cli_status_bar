@@ -1960,7 +1960,8 @@ const detailBase = {workspace: 5, project_tag: 'ACC', branch: 'fix/resize-cap',
 const hiddenVibe = {...detailBase, kind: 'vibe', session_id: 'vibe-a', instance: '1', windowSequence: 10};
 const otherVibe = {...hiddenVibe, session_id: 'vibe-b', instance: '2', windowSequence: 6};
 const hiddenCodex = {...detailBase, kind: 'codex', session_id: 'codex-a', codex_instance: 2,
-    task_time_estimate: {...detailBase.task_time_estimate}, title: 'Codex control', windowSequence: 8};
+    task_time_estimate: {...detailBase.task_time_estimate}, title: 'Codex control', windowSequence: 8,
+    model: 'gpt-6.2-sol', reasoning_effort: 'high'};
 const hiddenDetailsPayload = {codexInstanceCount: 2, providers: [
     {kind: 'vibe', label: 'Mistral Vibe', agents: [hiddenVibe, otherVibe]},
     {kind: 'codex', label: 'Codex', agents: [hiddenCodex]},
@@ -1984,10 +1985,17 @@ for (const [agent, instance] of [[hiddenVibe, 'VA1'], [hiddenCodex, 'CX2']]) {
     check([instance, agent.project_tag, agent.title, `(${agent.branch})`, agent.task_time_estimate.label]
         .every(value => fields.includes(value)) && content.children[1].text === agent.session_context.text,
         `hidden ${agent.kind} row shows its identity, project, title, branch, estimate and goal`);
+    const modelLabel = content.children[2];
+    check(agent === hiddenCodex ? modelLabel.visible && modelLabel.text === 'gpt-6.2-sol · high'
+        : !modelLabel.visible, `hidden ${agent.kind} row shows available model details`);
+    if (agent === hiddenCodex)
+        agent.reasoning_effort = 'low';
     agent.task_time_estimate.label = '~3m left';
     hiddenDetailsButton._updatePanelProgress(hiddenDetailsPayload, false);
     check(content.children[0].children.at(-1).text === '~3m left',
         'changing details are refreshed inside the same open popup');
+    if (agent === hiddenCodex)
+        check(modelLabel.text === 'gpt-6.2-sol · low', 'the open recovery row refreshes reasoning effort');
 }
 pressTaskCtrl(hiddenDetailsButton, hiddenVibe.session_id);
 check(visibleBars(hiddenDetailsButton._panelProgress).map(bar => bar._amsAgent.session_id).sort().join() === 'vibe-a,vibe-b' &&
