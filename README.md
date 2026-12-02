@@ -476,9 +476,12 @@ matching its menu badge, for both its track and measured fill. At 0% it shows on
 lime track. These state colors preserve fill widths, track/fill alpha,
 and the existing opacity animation. Confirmed
 finished agents show a full bar; unavailable workflow progress shows an empty
-neutral track. The progress fills contain no percentage text. For running
-sessions, the hover preview and workspace menu show the active goal or latest
-human prompt below the session details when available. Goal text is purple,
+neutral track. The progress fills contain no percentage text.
+
+Hover an agent’s progress tile to see its model and reasoning effort when ACC
+has those values. The workspace menu and hidden-task recovery rows show the same
+details. For running sessions, the hover preview and workspace menu also show
+the active goal or latest human prompt when available. Goal text is purple,
 prompt text is gray, and hover previews use the available row width before
 ellipsizing longer text.
 
