@@ -592,8 +592,10 @@ acs_install_openrouter() {
 acs_uninstall_openrouter() { _acs_disable_cli openrouter; }
 acs_detect_openrouter()     { _acs_detect_cli openrouter; }
 
-# acs_configure_openrouter - Staleness, management key, and model slug.
+# Configure the OpenRouter monitor and refresh its poller.
+# Parameters: none. Returns: zero after applying the configuration.
 acs_configure_openrouter() {
+  printf 'parameters=none\n' >&2
   local current_stale stale
   if [ ! -t 0 ]; then
     if acs_import_openrouter_env_from_repo; then
@@ -623,8 +625,8 @@ acs_configure_openrouter() {
   fi
   acs_restart_poller_service || true
   msg "OpenRouter monitoring reconfigured: source=headless management key at $(acs_openrouter_env_path)."
-  msg "Reload GNOME Shell so the taskbar picks up changes: Alt+F2, type r, press Enter."
-  acs_reload_gnome_shell_x11 || true
+  printf '0\n' >&2
+  return 0
 }
 
 # acs_openrouter_status - Per-CLI summary plus key, model slug, and daily limit.
@@ -846,24 +848,6 @@ acs_restart_poller_service() {
   fi
   msg "Could not restart $ACS_SERVICE_NAME; run: systemctl --user restart $ACS_SERVICE_NAME"
   return 1
-}
-
-# acs_reload_gnome_shell_x11 - In-place Shell reload on X11 (Alt+F2 r).
-acs_reload_gnome_shell_x11() {
-  if [ "${XDG_SESSION_TYPE:-}" != "x11" ]; then
-    msg "Wayland session: log out and back in to load new extension code."
-    return 1
-  fi
-  if ! command -v xdotool >/dev/null 2>&1; then
-    msg "xdotool missing; reload GNOME Shell manually with Alt+F2, type r, Enter."
-    return 1
-  fi
-  DISPLAY="${DISPLAY:-:0}" xdotool key --clearmodifiers alt+F2
-  sleep 0.5
-  DISPLAY="${DISPLAY:-:0}" xdotool type 'r'
-  DISPLAY="${DISPLAY:-:0}" xdotool key Return
-  msg "GNOME Shell reload triggered (Alt+F2 r). Extension picks up status.json on reload."
-  return 0
 }
 
 # ---------------------------------------------------------------------------
