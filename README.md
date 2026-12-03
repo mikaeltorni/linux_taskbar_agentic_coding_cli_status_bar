@@ -741,13 +741,19 @@ menu row focuses its displayed terminal and moves the pointer into that
 window. All displayed live agents can be selected, including agents without a
 linked ACC note. If a terminal closes before you select it, the selection
 leaves focus where it is.
-Press **Super+Shift+F** (`<Super><Shift>f`) to open a search bar above the
-taskbar agent instances (on the screen side of the panel, so with a bottom
-panel it floats directly above the tiles). Typing filters the displayed agent
-instances by title, provider, session id, project tag or workspace; **Up** and
-**Down** move the highlight, **Enter** or a click focuses the selected agent's
-terminal, and **Esc** closes the bar and clears the field. The hotkey is
-configurable during installation: set `ACC_MODEL_STATUS_SEARCH_HOTKEY` (for
+Press **Super+Shift+F** (`<Super><Shift>f`) to open a search bar centered on
+the taskbar's monitor, above the tiles on a bottom panel. As you type, the
+taskbar shows only matching live sessions, including hidden sessions. Search
+terms are case-insensitive and must all match, so `codex parser` finds a
+Codex session with “parser” in its title. You can also search by model, phase,
+session ID, tmux name, project tag, or workspace such as `w4`. When nothing
+matches, the bar shows **No results** in red.
+Click a matching tile or use **Up** and **Down** to select a tile and
+**Enter** to focus its terminal. Clearing the field restores the usual tiles
+and sends hidden sessions back to workspace recovery. **Esc** does the same
+and closes the bar.
+
+To configure the hotkey during installation, set `ACC_MODEL_STATUS_SEARCH_HOTKEY` (for
 example `ACC_MODEL_STATUS_SEARCH_HOTKEY="super+shift+s" bash install.sh
 --select model_status_bar`) or run the installer with
 `ISC_HOTKEY_INTERACTIVE=1` on a real terminal to press a custom key; the
