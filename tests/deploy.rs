@@ -426,8 +426,12 @@ fn model_status_menu_hotkey_is_registered_and_released() {
     }
 }
 
+/// Verify that the configured shortcut opens and releases the taskbar search.
+/// Parameters: none.
+/// Returns: None after the registration, lifecycle and default binding checks.
 #[test]
 fn model_status_search_hotkey_is_registered_and_released() {
+    println!("parameters=none");
     let js = code_only(&read("acc-model-status@local/extension.js"));
     for required in [
         "Main.wm.addKeybinding(",
@@ -436,7 +440,8 @@ fn model_status_search_hotkey_is_registered_and_released() {
         "Shell.ActionMode.ALL",
         "_toggleSearch()",
         "Clutter.KEY_Escape",
-        "set_text('')",
+        "Main.popModal(this._searchGrab)",
+        "parseAgentSearchQuery",
         "filterAgentEntriesForQuery",
         "agentSearchHaystack",
     ] {

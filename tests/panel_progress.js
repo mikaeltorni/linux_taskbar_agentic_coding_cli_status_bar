@@ -75,6 +75,11 @@ class Actor {
     };
     get_parent = () => this._parent || null;
     get_children = () => this.children;
+    contains = target => target === this || this.children.some(child => child.contains(target));
+    set_position = (x, y) => { this.x = x; this.y = y; };
+    get_preferred_height = () => [30, 30];
+    add_style_pseudo_class = name => { this.pseudoClass = name; };
+    remove_style_pseudo_class = name => { if (this.pseudoClass === name) this.pseudoClass = null; };
     add_style_class_name = name => { this.styles = [...(this.styles || []), name]; };
     remove_style_class_name = name => { this.styles = (this.styles || []).filter(style => style !== name); };
     destroy_all_children = () => { this.children.forEach(child => child.destroy()); this.children = []; };
@@ -128,9 +133,33 @@ class RecoveryPointer extends Actor {
 }
 const BoxPointer = {BoxPointer: RecoveryPointer, PopupAnimation: {NONE: 0}};
 const PopupMenu = {PopupBaseMenuItem: class extends Actor { actor = this; }};
-const Main = {layoutManager: {addChrome: popup => { popup.chrome = true; }}};
-const St = {Side: {BOTTOM: 3}, Icon: Actor, BoxLayout: Actor, DrawingArea: Actor, Label: Actor, Widget: Actor};
-const Clutter = {ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8}, ActorAlign: {CENTER: 0, FILL: 1, END: 2, START: 3}, BinLayout: class {}, FixedLayout: class {}};
+const searchMonitor = {x: 1200, y: 100, width: 1100, height: 800};
+const searchChrome = [];
+const captured = new Actor();
+captured.disconnect = () => { delete captured['captured-event']; };
+captured.get_event_actor = event => event.target;
+const shell = {stage: captured};
+const Main = {
+    layoutManager: {
+        findMonitorForActor: () => searchMonitor,
+        addChrome: popup => { popup.chrome = true; },
+        addTopChrome: actor => { searchChrome.push(actor); },
+    },
+    pushModal: () => ({get_seat_state: () => 1}),
+    popModal: () => {},
+};
+class SearchEntry extends Actor {
+    text = '';
+    clutter_text = Object.assign(new Actor(), {grab_key_focus: () => { this.focused = true; }});
+    get_text = () => this.text;
+    set_text = text => { this.text = text; this.clutter_text['text-changed']?.(this.clutter_text); };
+}
+const St = {Side: {BOTTOM: 3}, Icon: Actor, BoxLayout: Actor, DrawingArea: Actor, Label: Actor,
+    Widget: Actor, Entry: SearchEntry};
+const Clutter = {ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8},
+    ActorAlign: {CENTER: 0, FILL: 1, END: 2, START: 3}, BinLayout: class {}, FixedLayout: class {},
+    GrabState: {KEYBOARD: 1}, EventType: {KEY_PRESS: 1, BUTTON_PRESS: 2},
+    KEY_Escape: 27, KEY_Return: 13, KEY_Up: 38, KEY_Down: 40, EVENT_STOP: 1, EVENT_PROPAGATE: 0};
 const snippets = ['phaseColor', 'agentPhaseBadgeText', 'sessionContextPresentation', 'buildTaskProgressLayer',
     'updateTaskProgress', 'instanceTagColor', 'codexInstanceLabel', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelAgentAwaitingAnswer', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
     'workspaceSortValue', 'windowDisplaySortValue', 'monitorSortValue', 'compareWorkspaceEntries', 'groupWorkspaceEntries',
@@ -144,6 +173,7 @@ const snippets = ['phaseColor', 'agentPhaseBadgeText', 'sessionContextPresentati
     ...((source.includes('function panelAgentRuntimeText(') || source.includes('const panelAgentRuntimeText = (')) ? ['formatPanelRunDuration', 'panelAgentRuntimeText'] : []),
     ...((source.includes('function panelAgentRuntimeColor(') || source.includes('const panelAgentRuntimeColor = (')) ? ['panelAgentRuntimeColor'] : []),
     'panelCompletionAgeText', 'isPersistentPanelTaskKey', 'readHiddenPanelTasks', 'saveHiddenPanelTasks',
+    'agentSearchHaystack', 'parseAgentSearchQuery', 'filterAgentEntriesForQuery',
     ...(source.includes('function panelWorkspaceColor(') ? ['panelWorkspaceColor'] : []),
     ...(source.includes('function buildPanelMonitorSeparator(') ? ['paintPanelMonitorSeparator', 'buildPanelMonitorSeparator'] : [])]
     .map(name => declaration(name));
@@ -170,7 +200,7 @@ const services = {readPayload: () => snapshot, scopePayloadToWindows: value => v
     ageSeconds: () => 0, STALE_SECONDS: 180, unreadCompletionCount: () => 0,
     saveUnreadStates: () => {}, log: () => {}, workspaceAttentionCounts: () => [{workspace: 5, count: 1, current: false, label: 'W5:1'}], panelHarnessRateRows: () => [],
 };
-const makeOwners = new Function('St', 'Clutter', 'GLib', 'services', 'print', 'Cairo', 'Harbor', 'Gio', 'Pango', 'BoxPointer', 'Main', 'PopupMenu', `${source.slice(source.indexOf('const PHASE_COLORS ='), source.indexOf('};', source.indexOf('const PHASE_COLORS =')) + 2)}
+const makeOwners = new Function('St', 'Clutter', 'GLib', 'services', 'print', 'Cairo', 'Harbor', 'Gio', 'Pango', 'BoxPointer', 'Main', 'PopupMenu', 'global', 'Shell', `${source.slice(source.indexOf('const PHASE_COLORS ='), source.indexOf('};', source.indexOf('const PHASE_COLORS =')) + 2)}
 ${snippets.join('\n')}
     const FALLBACK_ICON = 'acc-provider-generic-symbolic';
     ${source.match(/^const HIDDEN_PANEL_FILENAME = .+;$/m)[0]}
@@ -181,13 +211,15 @@ ${snippets.join('\n')}
     const {readPayload, scopePayloadToWindows, withWindowDisplayIds, readWindowDisplayIds,
         ageSeconds, STALE_SECONDS,
         unreadCompletionCount, saveUnreadStates, log, workspaceAttentionCounts, panelHarnessRateRows} = services;
-    class Destroyer extends St.BoxLayout { _hideTaskConfirmation = () => {}; ${declaration('_hideTaskHover', true)} ${declaration('destroy', true)} }
+    class Destroyer extends St.BoxLayout { _closeSearch = () => {}; _hideTaskConfirmation = () => {}; ${declaration('_hideTaskHover', true)} ${declaration('destroy', true)} }
     return {agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
         Destroyer, paintPanelWorkspaceSeparator,
         updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_togglePanelRecovery', '_showPanelRecovery', '_destroyPanelRecoveryPopup', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
+            '_toggleSearch', '_openSearch', '_closeSearch', '_moveSearchSelection', '_activateSearchSelection',
             ...(source.includes('\n    _updatePanelTaskEstimate(') ? ['_updatePanelTaskEstimate'] : []),
             ...(source.includes('\n    _renderWorkspaceAttention(') ? ['_renderWorkspaceAttention'] : [])].map(name => declaration(name, true)).join(',')}}};`);
-const owners = makeOwners(St, Clutter, GLib, services, print, imports.cairo, Harbor, Gio, imports.gi.Pango, BoxPointer, Main, PopupMenu);
+const owners = makeOwners(St, Clutter, GLib, services, print, imports.cairo, Harbor, Gio, imports.gi.Pango,
+    BoxPointer, Main, PopupMenu, shell, {ActionMode: {POPUP: 1}});
 const check = (condition, message) => { if (!condition) throw Error(message); };
 const visibleBars = container => container.children.flatMap(child =>
     child.style_class === 'ams-panel-workspace-group' ? child.children[1].children.filter(cell => cell.style_class === 'ams-panel-task-cell').map(cell => cell._amsBar) : []);
@@ -2002,3 +2034,72 @@ check(visibleBars(hiddenDetailsButton._panelProgress).map(bar => bar._amsAgent.s
     workspaceTarget(hiddenDetailsButton, 5).children[0].text === '1',
     'restoring one Vibe session leaves the other hidden entry in place');
 print('PASS: one full detailed recovery entry per hidden task, with live Codex and Vibe details.');
+
+// Drive the same toggle invoked by the registered search accelerator.
+const searchPayload = {providers: [{kind: 'codex', label: 'Codex', agents: [
+    {session_id: 'alpha', title: 'Fix alpha', workspace: 4, monitor: 1, windowSequence: 11},
+    {session_id: 'beta', title: 'Fix beta', workspace: 4, monitor: 2, windowSequence: 12},
+    {session_id: 'gamma', title: 'Build gamma', workspace: 5, monitor: 2, windowSequence: 13},
+]}]};
+const searchActivations = [];
+const searchButton = Object.assign({_box: new Actor(), _iconsDir: iconsDir, _syncTaskHover: () => {},
+    menu: {close: () => {}}, _focusAgent: sequence => searchActivations.push(sequence),
+    get_transformed_position: () => [1900, 850], get_height: () => 45,
+    _file: {get_parent: () => ({get_child: () => null})}, _openWindowDescriptors: () => [],
+}, owners.updater);
+searchButton._updatePanelProgress(searchPayload, false);
+searchButton._toggleSearch();
+const searchBar = searchChrome.at(-1);
+const searchField = searchBar.children.find(child => child instanceof SearchEntry);
+const searchStatus = searchBar.children.find(child => child.style_class === 'ams-search-empty');
+const searchKeys = () => visibleBars(searchButton._panelProgress).map(bar => bar._amsAgent.session_id).join();
+const searchKey = key => captured['captured-event'](captured,
+    {type: () => Clutter.EventType.KEY_PRESS, get_key_symbol: () => key});
+check(searchField && searchField.focused && searchField.get_text() === '' && searchBar.children.length === 2,
+    'search hotkey should open just the focused field and its inline status');
+check(searchBar.x + searchBar.width / 2 === searchMonitor.x + searchMonitor.width / 2 &&
+    searchBar.y + searchBar.get_preferred_height()[1] < 850, 'bar is centered on the taskbar monitor above its bottom panel');
+check(searchKeys() === 'alpha,beta,gamma' && !searchStatus.visible, 'opening is initially unfiltered');
+searchField.set_text('  CODEX   beta  ');
+check(searchKeys() === 'beta' && !searchStatus.visible, 'typed terms filter the real taskbar icons');
+searchField.set_text('fix');
+check(searchKeys() === 'alpha,beta', 'all matching tiles stay in their normal order');
+searchField.set_text('nonexistent');
+check(searchKeys() === '' && searchStatus.visible && searchStatus.text === 'No results', 'empty state appears in the bar');
+searchKey(Clutter.KEY_Return);
+check(!searchBar.destroyed && searchActivations.length === 0, 'Enter with zero matches keeps the bar open');
+const [, searchCssBytes] = Gio.File.new_for_path(`${root}/acc-model-status@local/stylesheet.css`).load_contents(null);
+check(/\.ams-search-empty\s*\{[^}]*color:\s*#ff7b72\b/.test(new TextDecoder().decode(searchCssBytes)),
+    'the inline No results text is red');
+searchField.set_text('   ');
+check(searchKeys() === 'alpha,beta,gamma' && !searchStatus.visible, 'clearing to whitespace restores the taskbar');
+searchField.set_text('beta');
+check(searchKey(Clutter.KEY_Escape) === Clutter.EVENT_STOP && searchBar.destroyed && searchKeys() === 'alpha,beta,gamma',
+    'Escape destroys the bar and restores normal tiles');
+searchButton._toggleSearch();
+const reopenedSearch = searchChrome.at(-1);
+check(reopenedSearch !== searchBar && reopenedSearch.children[0].get_text() === '', 'reopening starts with a clear field');
+reopenedSearch.children[0].set_text('fix');
+searchKey(Clutter.KEY_Down);
+searchKey(Clutter.KEY_Down);
+check(searchButton._panelProgressBars.get('beta').get_parent().pseudoClass === 'search-selected',
+    'the keyboard highlight is on the matching taskbar icon');
+searchKey(Clutter.KEY_Return);
+check(searchActivations.join() === '12' && reopenedSearch.destroyed && searchKeys() === 'alpha,beta,gamma',
+    'keyboard selection focuses the matching tile and restores the normal taskbar');
+searchButton._toggleSearch();
+searchChrome.at(-1).children[0].set_text('gamma');
+const gammaTile = searchButton._panelProgressBars.get('gamma').get_parent();
+check(captured['captured-event'](captured, {type: () => Clutter.EventType.BUTTON_PRESS, target: gammaTile}) ===
+    Clutter.EVENT_PROPAGATE, 'the search grab passes matching tile clicks to the taskbar');
+gammaTile['button-press-event'](gammaTile, leftClick);
+check(searchActivations.join() === '12,13' && searchChrome.at(-1).destroyed && searchKeys() === 'alpha,beta,gamma',
+    'clicking the matching tile focuses that session and clears the filter');
+searchButton.get_transformed_position = () => [1900, searchMonitor.y];
+searchButton._toggleSearch();
+const topSearch = searchChrome.at(-1);
+check(topSearch.x + topSearch.width / 2 === searchMonitor.x + searchMonitor.width / 2 &&
+    topSearch.y > searchMonitor.y + searchButton.get_height(), 'top panels open the centered bar on the screen side');
+searchButton._toggleSearch();
+check(topSearch.destroyed && !captured['captured-event'], 'toggling the hotkey releases the search handler');
+print('PASS: the taskbar search hotkey opens one centered bar and filters the existing tiles.');

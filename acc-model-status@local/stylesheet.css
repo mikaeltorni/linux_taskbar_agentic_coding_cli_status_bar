@@ -300,7 +300,8 @@
 
 /* A pointer highlights just its instance, including the clocks above and below. */
 .ams-panel-task-cell:hover,
-.ams-panel-task-cell:focus {
+.ams-panel-task-cell:focus,
+.ams-panel-task-cell:search-selected {
   border-radius: 4px;
   background-color: rgba(255, 255, 255, 0.16);
 }
@@ -318,62 +319,19 @@
   margin-top: 6px;
 }
 
-/* Search bar opened by the search-accelerator hotkey (default Super+Shift+F).
- * Anchored to the panel button on the panel's screen side, above the taskbar
- * agent instances when the panel sits at the bottom. */
+/* Standalone search field centered on the taskbar monitor. */
 .ams-search-bar {
-  spacing: 6px;
-  padding: 8px;
-  min-width: 340px;
-}
-
-.ams-search-entry {
-  min-width: 320px;
-  color: #eceff4;
+  spacing: 8px;
   background-color: #17191e;
   border: 1px solid #777e8e;
   border-radius: 6px;
   padding: 4px 8px;
 }
 
-.ams-search-results {
-  spacing: 2px;
-}
-
-.ams-search-row {
-  border-radius: 6px;
-  padding: 4px 8px;
-}
-
-.ams-search-row:hover,
-.ams-search-row:focus {
-  background-color: rgba(255, 255, 255, 0.12);
-}
-
-.ams-search-row-selected {
-  background-color: rgba(92, 168, 255, 0.30);
-}
-
-.ams-search-row-box {
-  spacing: 8px;
-}
-
-.ams-search-title {
+.ams-search-entry {
   color: #eceff4;
 }
 
-.ams-search-meta {
-  color: #9aa3b2;
-  font-size: 0.88em;
-}
-
 .ams-search-empty {
-  color: #9a9996;
-  padding: 4px 8px;
-}
-
-.ams-search-more {
-  color: #9a9996;
-  font-size: 0.85em;
-  padding: 2px 8px;
+  color: #ff7b72;
 }

@@ -756,7 +756,7 @@ function groupWorkspaceEntries(entries) {
  * Returns: the single-space-joined lowercase haystack string.
  */
 function agentSearchHaystack(entry) {
-    print(`entry=${JSON.stringify(entry)}`);
+    print(`entry=${entry}`);
     const agent = entry?.agent || {};
     const provider = entry?.provider || {};
     const parts = [
@@ -780,22 +780,29 @@ function agentSearchHaystack(entry) {
 }
 
 /**
- * Filter agent entries by a case-insensitive multi-token query.
- *
- * An empty or blank query returns every entry; otherwise each
- * whitespace-separated token must appear in the entry's haystack (AND).
- *
- * Parameters: entries - all {provider, agent} entries to search; query - raw search text.
+ * Parse the text field into case-insensitive search terms.
+ * Parameters: query - text entered into the search bar.
+ * Returns: lowercase words with whitespace discarded.
+ */
+function parseAgentSearchQuery(query) {
+    print(`query=${query}`);
+    const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+    print(tokens);
+    return tokens;
+}
+
+/**
+ * Keep agent entries whose search text contains every query token.
+ * Parameters: entries - {provider, agent} entries to search; tokens - normalized query terms.
  * Returns: the matching entries, preserving the original order.
  */
-function filterAgentEntriesForQuery(entries, query) {
-    print(`entries=${JSON.stringify(entries)} query=${query}`);
-    const tokens = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
-    const result = tokens.length === 0 ? (entries || []).slice() : (entries || []).filter(entry => {
+function filterAgentEntriesForQuery(entries, tokens) {
+    print(`entries=${entries} tokens=${tokens}`);
+    const result = tokens.length === 0 ? entries.slice() : entries.filter(entry => {
         const haystack = agentSearchHaystack(entry);
         return tokens.every(token => haystack.includes(token));
     });
-    print(JSON.stringify(result));
+    print(result);
     return result;
 }
 
@@ -3061,92 +3068,63 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Pick the popup side so the search bar sits on the screen side of the panel.
-     * Parameters: this - status button whose monitor decides the side.
-     * Returns: St.Side.TOP when the panel is in the lower monitor half (bar above
-     *   the taskbar instances), otherwise St.Side.BOTTOM.
-     */
-    _searchPopupSide() {
-        print(`this=${this}`);
-        const [x, y] = this.get_transformed_position();
-        const height = this.get_height();
-        const monitors = Main.layoutManager.monitors || [];
-        const monitor = monitors.find(m =>
-            x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + m.height) ||
-            Main.layoutManager.primaryMonitor;
-        const result = monitor && (y + height / 2) > (monitor.y + monitor.height / 2)
-            ? St.Side.TOP
-            : St.Side.BOTTOM;
-        print(result);
-        return result;
-    }
-
-    /** Collect the current window-scoped agent entries the search bar filters.
-     * Parameters: this - status button owning the published payload.
-     * Returns: array of {provider, agent} entries for agents with open windows.
-     */
-    _searchEntriesNow() {
-        print(`this=${this}`);
-        const published = readPayload(this._file);
-        const windows = this._openWindowDescriptors();
-        const payload = published
-            ? scopePayloadToWindows(published, windows, this._taskRenameWindows)
-            : null;
-        const result = (payload?.providers || []).flatMap(provider =>
-            (provider.agents || []).map(agent => ({provider, agent})));
-        print(result.length);
-        return result;
-    }
-
-    /** Open the search bar above/below the taskbar agent instances, field cleared.
-     * Parameters: this - status button owning the search overlay.
-     * Returns: undefined after the popup is open and focused, or unchanged when
-     *   no keyboard grab is available.
+    /** Open and focus a compact search bar centered on the taskbar monitor.
+     * Parameters: this - status button owning the search bar.
+     * Returns: undefined after opening, or unchanged if no monitor or grab is available.
      */
     _openSearch() {
         print(`this=${this}`);
-        if (this._searchPopup) {
+        const monitor = Main.layoutManager.findMonitorForActor(this);
+        if (!monitor) {
             print(undefined);
             return;
         }
-        this._searchEntries = this._searchEntriesNow();
-        this._searchMatches = this._searchEntries.slice();
-        this._searchIndex = 0;
-        const popup = new BoxPointer.BoxPointer(this._searchPopupSide(), {reactive: true});
-        popup.add_style_class_name('popup-menu-boxpointer');
-        popup.add_style_class_name('ams-search-popup');
-        const bar = new St.BoxLayout({vertical: true, style_class: 'ams-search-bar'});
+
+        this.menu.close();
+        const width = Math.min(380, monitor.width - 16);
+        const popup = new St.BoxLayout({style_class: 'ams-search-bar', reactive: true, width});
         const entry = new St.Entry({
             hint_text: 'Search agents…',
+            accessible_name: 'Search agents',
             can_focus: true,
             x_expand: true,
             style_class: 'ams-search-entry',
         });
-        entry.set_text('');
-        const results = new St.BoxLayout({vertical: true, style_class: 'ams-search-results'});
-        bar.add_child(entry);
-        bar.add_child(results);
-        popup.bin.set_child(bar);
-        Main.layoutManager.addChrome(popup);
-        popup.setPosition(this, 0.5);
-        this._searchPopup = popup;
-        this._searchEntry = entry;
-        this._searchResults = results;
+        const status = new St.Label({
+            text: 'No results',
+            style_class: 'ams-search-empty',
+            visible: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        popup.add_child(entry);
+        popup.add_child(status);
+        Main.layoutManager.addTopChrome(popup);
+        const [, panelY] = this.get_transformed_position();
+        const panelHeight = this.get_height();
+        const [, barHeight] = popup.get_preferred_height(width);
+        const bottomPanel = panelY + panelHeight / 2 > monitor.y + monitor.height / 2;
+        popup.set_position(
+            Math.round(monitor.x + (monitor.width - width) / 2),
+            Math.round(bottomPanel ? panelY - barHeight - 6 : panelY + panelHeight + 6),
+        );
         const grab = Main.pushModal(global.stage, {actionMode: Shell.ActionMode.POPUP});
         if (!(grab.get_seat_state() & Clutter.GrabState.KEYBOARD)) {
             Main.popModal(grab);
             popup.destroy();
-            this._searchPopup = null;
-            this._searchEntry = null;
-            this._searchResults = null;
             log('acc-model-status: search bar needs a keyboard grab; not opened');
             print(undefined);
             return;
         }
+
+        this._searchPopup = popup;
+        this._searchStatus = status;
         this._searchGrab = grab;
-        this._searchTextSignal = entry.clutter_text.connect('text-changed', () => {
-            this._searchIndex = 0;
-            this._renderSearchResults();
+        this._searchTokens = [];
+        this._searchIndex = -1;
+        entry.clutter_text.connect('text-changed', () => {
+            this._searchTokens = parseAgentSearchQuery(entry.get_text());
+            this._searchIndex = -1;
+            this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
         });
         this._searchStageSignal = global.stage.connect('captured-event', (_stage, event) => {
             if (event.type() === Clutter.EventType.KEY_PRESS) {
@@ -3159,160 +3137,46 @@ class AccModelStatusButton extends PanelMenu.Button {
                     this._activateSearchSelection();
                     return Clutter.EVENT_STOP;
                 }
-                if (key === Clutter.KEY_Up) {
-                    this._moveSearchSelection(-1);
-                    return Clutter.EVENT_STOP;
-                }
-                if (key === Clutter.KEY_Down) {
-                    this._moveSearchSelection(1);
+                if (key === Clutter.KEY_Up || key === Clutter.KEY_Down) {
+                    this._moveSearchSelection(key === Clutter.KEY_Up ? -1 : 1);
                     return Clutter.EVENT_STOP;
                 }
             } else if (event.type() === Clutter.EventType.BUTTON_PRESS) {
                 const target = global.stage.get_event_actor(event);
-                if (target !== popup && (!target || !popup.contains(target))) {
+                if (!target || (!popup.contains(target) && !this._panelProgress?.contains(target))) {
                     this._closeSearch();
                     return Clutter.EVENT_STOP;
                 }
             }
             return Clutter.EVENT_PROPAGATE;
         });
-        popup.open(BoxPointer.PopupAnimation.NONE);
         entry.clutter_text.grab_key_focus();
-        this._renderSearchResults();
+        this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
         log('acc-model-status: agent search bar opened');
         print(undefined);
     }
 
-    /** Close the search bar and always clear its field.
-     * Parameters: this - status button owning the search overlay.
-     * Returns: undefined after the popup, grab and signals are released.
+    /** Release the search bar and restore normal taskbar visibility.
+     * Parameters: this - status button owning the search bar; restorePanel - repaint the panel after closing.
+     * Returns: undefined after closing, or unchanged if already closed.
      */
-    _closeSearch() {
-        print(`this=${this}`);
-        const entry = this._searchEntry;
-        if (entry)
-            entry.set_text('');
-        if (this._searchStageSignal) {
+    _closeSearch(restorePanel = true) {
+        print(`this=${this} restorePanel=${restorePanel}`);
+        if (this._searchPopup) {
             global.stage.disconnect(this._searchStageSignal);
-            this._searchStageSignal = 0;
-        }
-        if (this._searchTextSignal && entry) {
-            entry.clutter_text.disconnect(this._searchTextSignal);
-            this._searchTextSignal = 0;
-        }
-        if (this._searchGrab) {
             Main.popModal(this._searchGrab);
+            this._searchPopup.destroy();
+            this._searchStageSignal = 0;
             this._searchGrab = null;
-        }
-        this._searchPopup?.destroy();
-        this._searchPopup = null;
-        this._searchEntry = null;
-        this._searchResults = null;
-        this._searchEntries = [];
-        this._searchMatches = [];
-        this._searchIndex = 0;
-        print(undefined);
-    }
-
-    /** Rebuild the result rows for the current query text.
-     * Parameters: this - status button with an open search bar.
-     * Returns: undefined.
-     */
-    _renderSearchResults() {
-        print(`this=${this}`);
-        const results = this._searchResults;
-        if (!results) {
-            print(undefined);
-            return;
-        }
-        const query = this._searchEntry?.get_text() || '';
-        this._searchMatches = filterAgentEntriesForQuery(this._searchEntries || [], query);
-        if (this._searchIndex >= this._searchMatches.length)
-            this._searchIndex = Math.max(0, this._searchMatches.length - 1);
-        results.destroy_all_children();
-        const maxRows = 10;
-        const shown = this._searchMatches.slice(0, maxRows);
-        if (shown.length === 0) {
-            results.add_child(new St.Label({
-                text: 'No matching agents',
-                style_class: 'ams-search-empty',
-                x_align: Clutter.ActorAlign.START,
-            }));
-        }
-        shown.forEach((entry, index) =>
-            results.add_child(this._searchRow(entry, index === this._searchIndex)));
-        if (this._searchMatches.length > maxRows) {
-            results.add_child(new St.Label({
-                text: `+${this._searchMatches.length - maxRows} more`,
-                style_class: 'ams-search-more',
-                x_align: Clutter.ActorAlign.START,
-            }));
+            this._searchPopup = null;
+            this._searchStatus = null;
+            this._searchTokens = [];
+            this._searchMatches = [];
+            this._searchIndex = -1;
+            if (restorePanel)
+                this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
         }
         print(undefined);
-    }
-
-    /** Build one clickable search result row for an agent entry.
-     * Parameters: this - status button; entry - {provider, agent} match; selected -
-     *   whether the row carries the keyboard highlight.
-     * Returns: the St.Button row actor.
-     */
-    _searchRow(entry, selected) {
-        print(`this=${this} entry=${JSON.stringify(entry)} selected=${selected}`);
-        const {agent, provider} = entry;
-        const row = new St.Button({
-            can_focus: true,
-            x_expand: true,
-            style_class: selected
-                ? 'ams-search-row ams-search-row-selected'
-                : 'ams-search-row',
-        });
-        const box = new St.BoxLayout({style_class: 'ams-search-row-box'});
-        const icon = this._providerIcon(agent.kind || provider.kind, provider.icon);
-        box.add_child(new St.Icon({
-            gicon: icon,
-            style_class: 'ams-menu-provider-icon system-status-icon',
-            accessible_name: `${provider.label || provider.kind || 'Agent'}`,
-            y_align: Clutter.ActorAlign.CENTER,
-        }));
-        const count = this._panelProgressPayload?.codexInstanceCount;
-        const instanceLabel = codexInstanceLabel(agent, count);
-        if (instanceLabel) {
-            const tag = new St.Label({
-                text: instanceLabel[0],
-                style_class: 'ams-instance-tag',
-                y_align: Clutter.ActorAlign.CENTER,
-            });
-            tag.set_style(`color: ${instanceLabel[1]};`);
-            box.add_child(tag);
-        }
-        const badge = new St.Label({
-            text: agentPhaseBadgeText(agent),
-            style_class: 'ams-phase',
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        badge.set_style(`color: ${agentPhaseBadgeColor(agent)};`);
-        box.add_child(badge);
-        box.add_child(new St.Label({
-            text: String(agent.title || agent.session_id || agent.tmux_name || 'Agent'),
-            style_class: 'ams-search-title',
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
-        }));
-        const metaParts = [];
-        if (agent.workspace)
-            metaParts.push(`W${agent.workspace}`);
-        if (String(agent.project_tag || '').trim())
-            metaParts.push(String(agent.project_tag).trim());
-        if (metaParts.length)
-            box.add_child(new St.Label({
-                text: metaParts.join(' · '),
-                style_class: 'ams-search-meta',
-                y_align: Clutter.ActorAlign.CENTER,
-            }));
-        row.set_child(box);
-        row.connect('clicked', () => this._activateSearchEntry(entry));
-        print(row);
-        return row;
     }
 
     /** Move the keyboard highlight through the current matches.
@@ -3327,32 +3191,21 @@ class AccModelStatusButton extends PanelMenu.Button {
             return;
         }
         this._searchIndex = Math.min(count - 1, Math.max(0, this._searchIndex + delta));
-        this._renderSearchResults();
+        this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale);
         print(undefined);
     }
 
-    /** Activate the highlighted match: close the bar and focus its window.
+    /** Activate the highlighted match or the first match and close the bar.
      * Parameters: this - status button with an open search bar.
      * Returns: undefined.
      */
     _activateSearchSelection() {
         print(`this=${this}`);
-        const entry = this._searchMatches?.[this._searchIndex];
-        if (entry)
-            this._activateSearchEntry(entry);
-        print(undefined);
-    }
-
-    /** Close the search bar and focus the window of one chosen entry.
-     * Parameters: this - status button; entry - chosen {provider, agent} match.
-     * Returns: undefined.
-     */
-    _activateSearchEntry(entry) {
-        print(`this=${this} entry=${JSON.stringify(entry)}`);
-        const sequence = entry?.agent?.windowSequence;
-        this._closeSearch();
-        if (Number.isInteger(sequence))
+        const sequence = this._searchMatches[Math.max(0, this._searchIndex)]?.agent.windowSequence;
+        if (Number.isInteger(sequence)) {
+            this._closeSearch();
             this._focusAgent(sequence);
+        }
         print(undefined);
     }
 
@@ -3361,7 +3214,8 @@ class AccModelStatusButton extends PanelMenu.Button {
      * Returns: undefined.
      */
     destroy() {
-        this._closeSearch();
+        print(`this=${this}`);
+        this._closeSearch(false);
         this._hideTaskHover();
         this._hideTaskConfirmation();
         if (this._panelPulseId) {
@@ -3395,6 +3249,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         }
         this._windowSignals.clear();
         super.destroy();
+        print(undefined);
     }
 });
 
@@ -3430,30 +3285,42 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
     const entries = (payload?.providers || []).flatMap(provider =>
         (provider.agents || []).map((agent, index) => ({provider, agent,
             key: String(agent.session_id || agent.tmux_name || agent.key || `${PANEL_SLOT_PREFIX}${provider.kind}:${index}`)}))).concat(this._harborEntries || []);
-    const groups = groupWorkspaceEntries(entries);
     const hidden = this._hiddenPanelTasks;
+    const searching = Boolean(this._searchTokens?.length);
+    const displayedEntries = searching
+        ? filterAgentEntriesForQuery(entries.filter(entry => !hidden.has(entry.key)), this._searchTokens)
+        : entries;
+    const groups = groupWorkspaceEntries(displayedEntries);
     const hiddenCounts = new Map();
     for (const group of groups) {
         const count = group.entries.filter(entry => hidden.has(entry.key)).length;
         if (count > 0)
             hiddenCounts.set(group.workspace, count);
     }
-    if (!hiddenCounts.has(this._recoveryWorkspace))
+    if (!searching && !hiddenCounts.has(this._recoveryWorkspace))
         this._recoveryWorkspace = null;
+    const recoveryWorkspace = searching ? null : this._recoveryWorkspace;
+    if (this._searchStatus) {
+        this._searchMatches = groups.flatMap(group => group.entries)
+            .filter(entry => !hidden.has(entry.key) && Number.isInteger(entry.agent.windowSequence));
+        this._searchIndex = Math.min(this._searchIndex, this._searchMatches.length - 1);
+        this._searchStatus.visible = searching && displayedEntries.length === 0;
+    }
+    const selectedSearchKey = this._searchMatches?.[this._searchIndex]?.key;
     const questions = new Set();
-    if (!stale && this._recoveryWorkspace === null) {
+    if (!searching && !stale && recoveryWorkspace === null) {
         for (const {agent, key} of entries) {
             if (panelAgentAwaitingAnswer(agent))
                 questions.add(key);
         }
     }
-    const key = JSON.stringify([this._recoveryWorkspace, groups.map(group => [group.workspace,
+    const key = JSON.stringify([recoveryWorkspace, searching, groups.map(group => [group.workspace,
         group.entries.map(entry => [entry.key, entry.agent.windowSequence, monitorSortValue(entry.agent.monitor), hidden.has(entry.key),
             questions.has(entry.key)])])]);
     const layoutChanged = key !== this._panelProgressKey;
     // Keep the tiles in place until the pointer leaves. A new task, workspace
     // move, or renumbering can otherwise put another actor under the same click.
-    this._panelLayoutDeferred = layoutChanged && entries.length > 0 && !forceLayout &&
+    this._panelLayoutDeferred = layoutChanged && displayedEntries.length > 0 && !forceLayout && !searching &&
         [...this._panelProgressBars.values()].some(bar => bar.get_parent().hover);
     if (layoutChanged && !this._panelLayoutDeferred) {
         this._hideTaskHover();
@@ -3484,7 +3351,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
             groupActor._amsWorkspace = group.workspace;
             const box = new St.BoxLayout({style_class: 'ams-panel-workspace',
                 y_expand: true, y_align: Clutter.ActorAlign.FILL});
-            const recoveryBox = this._recoveryWorkspace === group.workspace
+            const recoveryBox = recoveryWorkspace === group.workspace
                 ? new St.BoxLayout({
                     style_class: 'popup-menu-content ams-panel-recovery',
                     vertical: true,
@@ -3502,8 +3369,11 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
                         box.add_child(buildPanelMonitorSeparator());
                     previousMonitor = monitor;
                 }
-                const cell = buildPanelTaskCell(entry.agent, sequence => this._focusAgent(sequence),
-                    asking ? null : () => this._setPanelTaskHidden(entry.key, !hiddenTask), asking || hiddenTask,
+                const cell = buildPanelTaskCell(entry.agent, sequence => {
+                    if (this._searchPopup)
+                        this._closeSearch();
+                    this._focusAgent(sequence);
+                }, (asking || searching) ? null : () => this._setPanelTaskHidden(entry.key, !hiddenTask), asking || hiddenTask,
                     (targetCell, agent, provider, count) => this._showTaskConfirmation(targetCell, agent, provider, count));
                 const bar = cell._amsBar;
                 cell.connect('notify::hover', () => {
@@ -3597,6 +3467,10 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
         bar._amsProvider = entry.provider;
         bar._amsInstanceCount = payload?.codexInstanceCount;
         const cell = bar.get_parent();
+        if (entry.key === selectedSearchKey)
+            cell.add_style_pseudo_class('search-selected');
+        else
+            cell.remove_style_pseudo_class('search-selected');
         cell._amsSelection.visible = entry.agent.focused === true;
         const detail = cell._amsRecoveryDetail;
         if (detail) {
@@ -3650,7 +3524,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
         if (cell.hover)
             this._syncTaskHover(cell, entry.agent, entry.provider, payload?.codexInstanceCount);
     }
-    this._panelProgress.visible = entries.length > 0;
+    this._panelProgress.visible = displayedEntries.length > 0;
     this._syncPanelPulseTimer();
     print(undefined);
 };
