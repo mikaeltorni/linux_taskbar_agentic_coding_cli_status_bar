@@ -953,11 +953,15 @@ print(JSON.stringify({reserved, cleared, restored, backupSaved, backupRead, back
     assert_eq!(js["backupDeleted"], true);
 }
 
+/// Verify search parsing and matches through the taskbar query helpers.
+/// Parameters: none.
+/// Returns: None after title, provider, identity and term matching assertions.
 #[test]
 fn model_status_agent_search_filter_matches_title_provider_and_identity() {
     println!("parameters=none");
     if !gjs_available() {
         eprintln!("gjs not installed; skipping");
+        println!("None");
         return;
     }
     let source = fs::read_to_string(
@@ -968,6 +972,7 @@ fn model_status_agent_search_filter_matches_title_provider_and_identity() {
     .unwrap();
     let snippets = vec![
         extract_function(&source, "agentSearchHaystack"),
+        extract_function(&source, "parseAgentSearchQuery"),
         extract_function(&source, "filterAgentEntriesForQuery"),
     ];
     let js = run_gjs(
@@ -979,15 +984,16 @@ const entries = [
   {provider: {kind: 'claude_code', label: 'Claude Code'}, agent: {title: 'Refactor parser', project_tag: 'webapp', session_id: 'def-2', workspace: 1, kind: 'claude_code'}},
   {provider: {kind: 'grok', label: 'Grok CLI'}, agent: {title: 'Investigate crash', session_id: 'ghi-3', workspace: 3, kind: 'grok'}},
 ];
-const all = filterAgentEntriesForQuery(entries, '');
-const blank = filterAgentEntriesForQuery(entries, '   ');
-const byTitle = filterAgentEntriesForQuery(entries, 'fix');
-const byProvider = filterAgentEntriesForQuery(entries, 'CODEX');
-const bySession = filterAgentEntriesForQuery(entries, 'def-2');
-const multi = filterAgentEntriesForQuery(entries, 'codex fix');
-const multiNone = filterAgentEntriesForQuery(entries, 'codex crash');
-const byWorkspace = filterAgentEntriesForQuery(entries, 'w3');
-const none = filterAgentEntriesForQuery(entries, 'nonexistent');
+const search = query => filterAgentEntriesForQuery(entries, parseAgentSearchQuery(query));
+const all = search('');
+const blank = search('   ');
+const byTitle = search('fix');
+const byProvider = search('CODEX');
+const bySession = search('def-2');
+const multi = search('codex fix');
+const multiNone = search('codex crash');
+const byWorkspace = search('w3');
+const none = search('nonexistent');
 const haystack = agentSearchHaystack(entries[1]);
 emit(JSON.stringify({
   all: all.length, blank: blank.length,
