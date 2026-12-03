@@ -254,6 +254,10 @@ default config) always runs; keep `~/.local/bin` on `PATH`. The components are:
 | `startup_service` | on | Poller starts at login (`systemd --user`) and keeps running |
 | `model_status_bar` | **off (opt-in)** | Agent taskbar plus independent Harbor run counts, progress, ETA and completion speech |
 
+Use `bash install.sh --reconfigure openrouter_monitor` to update the OpenRouter
+monitor. The installer restarts the poller, and the taskbar updates when the
+poller writes its next status snapshot.
+
 The panel and its menu show a monitored provider only after it has a fresh,
 valid usage percentage without an error. Codex accounts are checked separately:
 a registered login needs authentication and a fresh account-specific reading.
