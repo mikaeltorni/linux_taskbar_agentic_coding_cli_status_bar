@@ -756,6 +756,7 @@ function groupWorkspaceEntries(entries) {
  * Returns: the single-space-joined lowercase haystack string.
  */
 function agentSearchHaystack(entry) {
+    print(`entry=${JSON.stringify(entry)}`);
     const agent = entry?.agent || {};
     const provider = entry?.provider || {};
     const parts = [
@@ -774,6 +775,7 @@ function agentSearchHaystack(entry) {
         .filter(part => part !== null && part !== undefined && part !== '')
         .map(part => String(part).toLowerCase())
         .join(' ');
+    print(result);
     return result;
 }
 
@@ -787,13 +789,13 @@ function agentSearchHaystack(entry) {
  * Returns: the matching entries, preserving the original order.
  */
 function filterAgentEntriesForQuery(entries, query) {
+    print(`entries=${JSON.stringify(entries)} query=${query}`);
     const tokens = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
-    if (tokens.length === 0)
-        return (entries || []).slice();
-    const result = (entries || []).filter(entry => {
+    const result = tokens.length === 0 ? (entries || []).slice() : (entries || []).filter(entry => {
         const haystack = agentSearchHaystack(entry);
         return tokens.every(token => haystack.includes(token));
     });
+    print(JSON.stringify(result));
     return result;
 }
 
