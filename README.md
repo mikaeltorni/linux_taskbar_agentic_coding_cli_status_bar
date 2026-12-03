@@ -735,6 +735,19 @@ menu row focuses its displayed terminal and moves the pointer into that
 window. All displayed live agents can be selected, including agents without a
 linked ACC note. If a terminal closes before you select it, the selection
 leaves focus where it is.
+Press **Super+Shift+F** (`<Super><Shift>f`) to open a search bar above the
+taskbar agent instances (on the screen side of the panel, so with a bottom
+panel it floats directly above the tiles). Typing filters the displayed agent
+instances by title, provider, session id, project tag or workspace; **Up** and
+**Down** move the highlight, **Enter** or a click focuses the selected agent's
+terminal, and **Esc** closes the bar and clears the field. The hotkey is
+configurable during installation: set `ACC_MODEL_STATUS_SEARCH_HOTKEY` (for
+example `ACC_MODEL_STATUS_SEARCH_HOTKEY="super+shift+s" bash install.sh
+--select model_status_bar`) or run the installer with
+`ISC_HOTKEY_INTERACTIVE=1` on a real terminal to press a custom key; the
+resolved accelerator is stored in
+`gsettings org.gnome.shell.extensions.acc-model-status search-accelerator`
+and defaults to `['<Super><Shift>f']`.
 Green highlighting marks finished-but-unopened work.
 Super+§ still cycles only through unopened completions.
 Configured GNOME Shell shortcuts, including workspace switching, continue

@@ -106,7 +106,7 @@ done
 exec "${args[@]}"
 EOF
 
-for mock in systemctl gnome-extensions tmux; do
+for mock in systemctl gnome-extensions tmux gsettings; do
   cat >"$BIN_DIR/$mock" <<EOF
 #!/usr/bin/env bash
 printf '%s %s\n' "$mock" "\$*" >>"$CALL_LOG"
@@ -419,6 +419,16 @@ assert_file_exists "$TARGET_HOME/.local/share/gnome-shell/extensions/acc-model-s
 assert_file_contains "$TARGET_HOME/.config/systemd/user/harbor-taskbar.service" 'ExecStart=%h/.local/bin/harbor-taskbar' "Harbor observer must be a standalone native service"
 assert_file_contains "$CALL_LOG" "enable --now harbor-taskbar.service" "Harbor service must start independently"
 assert_file_contains "$TARGET_HOME/.config/systemd/user/harbor-taskbar.service" 'StandardOutput=null' "Harbor polling must not flood the journal"
+
+# --- Search hotkey is configurable during installation -----------------------
+# Default run: super+shift+f resolves to <Super><Shift>f on the schema key.
+assert_file_contains "$CALL_LOG" "search-accelerator" "model status install must set the search-accelerator key"
+assert_file_contains "$CALL_LOG" "['<Super><Shift>f']" "default search hotkey must be Super+Shift+F"
+ACC_MODEL_STATUS_SEARCH_HOTKEY="super+shift+s" run_installer --select model_status_bar \
+  >"$TMP_DIR/model-status-override.out" 2>&1 || {
+  FAIL=$((FAIL + 1)); echo "FAIL: --select model_status_bar with hotkey override exited non-zero"; }
+assert_file_contains "$CALL_LOG" "['<Super><Shift>s']" \
+  "ACC_MODEL_STATUS_SEARCH_HOTKEY override must win over the default"
 
 # --- --list-components must be side-effect free ----------------------------
 LIST_HOME="$TMP_DIR/list-home"

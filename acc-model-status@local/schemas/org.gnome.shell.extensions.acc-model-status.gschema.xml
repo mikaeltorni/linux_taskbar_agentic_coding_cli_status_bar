@@ -5,5 +5,10 @@
       <default>[ '&lt;Alt&gt;Above_Tab' ]</default>
       <summary>Accelerator that opens the Agent Command Center status menu</summary>
     </key>
+    <key name="search-accelerator" type="as">
+      <default>[ '&lt;Super&gt;&lt;Shift&gt;f' ]</default>
+      <summary>Accelerator that opens the taskbar agent search bar</summary>
+      <description>Opens a search field above the taskbar agent instances; Esc closes it and clears the field. Configured at install time (ACC_MODEL_STATUS_SEARCH_HOTKEY).</description>
+    </key>
   </schema>
 </schemalist>
