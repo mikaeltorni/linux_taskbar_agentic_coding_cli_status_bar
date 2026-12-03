@@ -816,15 +816,17 @@ function codexInstanceIdAtX(tiles, x) {
 
 /**
  * Build the failover-helper argv for one taskbar click.
- *
- * @param {string} helper - Absolute helper path.
- * @param {number|string} instanceId - Clicked instance id.
- * @param {boolean} all - True for Shift+Alt+click (every instance), false for
- *   Alt+click (only the clicked instance).
- * @returns {Array<string>} Subprocess argv.
+ * Parameters: poller - absolute helper path; instanceId - clicked instance;
+ *   all - whether to apply the change across instances.
+ * Returns: subprocess argv.
  */
 function codexFailoverClickArgv(poller, instanceId, all) {
-  return [poller, CODEX_FAILOVER_SUBCOMMAND, all ? 'all' : 'single', String(instanceId)];
+  printerr(`poller=${poller}, instanceId=${instanceId}, all=${all}`);
+  const result = all
+    ? [poller, CODEX_FAILOVER_SUBCOMMAND, 'all']
+    : [poller, CODEX_FAILOVER_SUBCOMMAND, 'single', String(instanceId)];
+  printerr(JSON.stringify(result));
+  return result;
 }
 
 /**
@@ -1253,11 +1255,11 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     const argv = codexFailoverClickArgv(codexFailoverPollerPath(), instanceId, all);
     try {
       const proc = Gio.Subprocess.new(argv,
-        Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
-      proc.wait_async(null, (source, res) => {
+        Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+      proc.wait_check_async(null, (source, res) => {
         try {
-          source.wait_finish(res);
-          log('info', `codex failover click '${argv.slice(1).join(' ')}' exited ${source.get_exit_status()}`);
+          source.wait_check_finish(res);
+          log('info', `codex failover click '${argv.slice(1).join(' ')}' completed`);
         } catch (error) {
           log('warn', `codex failover click failed: ${error}`);
         }
