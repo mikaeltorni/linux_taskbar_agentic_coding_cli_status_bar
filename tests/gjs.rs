@@ -716,8 +716,7 @@ fn codex_failover_click_tiles() {
         serde_json::json!([
             "/home/x/.local/bin/agentic-cli-status",
             "codex-failover-click",
-            "all",
-            "2"
+            "all"
         ])
     );
     assert!(js["forecast_prefix_on"].as_str().unwrap().contains(">26%<"));
@@ -746,6 +745,8 @@ fn codex_failover_click_tiles() {
     assert!(source.contains("state & SHIFT_MASK"));
     assert!(source.contains("codexInstanceIdAtX(tiles, x)"));
     assert!(source.contains("Gio.Subprocess.new(argv"));
+    assert!(source.contains("Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE"));
+    assert!(source.contains("proc.wait_check_async("));
     println!("None");
 }
 

@@ -34,7 +34,7 @@ pub const FAILOVER_FIELD: &str = "codex_failover_target";
 /// Returns: Ok((all, Some(id))) for `single`, Ok((true, None)) for `all`.
 /// Err: usage message for anything else.
 fn parse_mode(mode: &str, instance_id: Option<&str>) -> Result<(bool, Option<i64>), String> {
-    println!("mode={mode}, instance_id={instance_id:?}");
+    eprintln!("mode={mode}, instance_id={instance_id:?}");
     let result = match mode {
         "all" => {
             if instance_id.is_some() {
@@ -57,7 +57,7 @@ fn parse_mode(mode: &str, instance_id: Option<&str>) -> Result<(bool, Option<i64
             "unknown mode '{other}'; usage: codex-failover-click single <id> | all"
         )),
     };
-    println!("{result:?}");
+    eprintln!("{result:?}");
     result
 }
 
@@ -65,28 +65,22 @@ fn parse_mode(mode: &str, instance_id: Option<&str>) -> Result<(bool, Option<i64
 /// Parameters: row - one ACC session registry entry.
 /// Returns: `CXn` for a stored destination, or "" when failover is off.
 fn target_tag(row: &Value) -> String {
-    println!("row={row}");
     if let Some(tag) = row.get(CLI_FAILOVER_FIELD).and_then(Value::as_str) {
         if !tag.is_empty() {
-            println!("{tag}");
             return tag.to_string();
         }
     }
-    let result = match row.get(FAILOVER_FIELD).and_then(Value::as_i64) {
+    match row.get(FAILOVER_FIELD).and_then(Value::as_i64) {
         Some(id) if id > 0 => format!("CX{id}"),
         _ => String::new(),
-    };
-    println!("{result:?}");
-    result
+    }
 }
 
 /// Advance through ordered destinations without wrapping past the last one.
 /// Parameters: target - current selection tag; choices - ordered alternatives.
 /// Returns: the next choice, or None for off (matches ACC's `_next_choice`).
 fn next_choice(target: &str, choices: &[String]) -> Option<String> {
-    println!("target={target}, choices={choices:?}");
     if choices.is_empty() {
-        println!("None");
         return None;
     }
     let position = choices
@@ -94,20 +88,13 @@ fn next_choice(target: &str, choices: &[String]) -> Option<String> {
         .position(|choice| choice == target)
         .map(|index| index + 1)
         .unwrap_or(0);
-    let result = if position < choices.len() {
-        Some(choices[position].clone())
-    } else {
-        None
-    };
-    println!("{result:?}");
-    result
+    choices.get(position).cloned()
 }
 
 /// The Codex instance a live console row runs on.
 /// Parameters: row - one ACC session registry entry; selected - persisted selection id.
 /// Returns: the `launch_env.ACC_CODEX_INSTANCE` pin, else the selection, else 0.
 fn current_instance(row: &Value, selected: i64) -> i64 {
-    println!("row={row}, selected={selected}");
     let pinned = row
         .get("launch_env")
         .and_then(Value::as_object)
@@ -115,16 +102,13 @@ fn current_instance(row: &Value, selected: i64) -> i64 {
         .and_then(Value::as_str)
         .and_then(|raw| raw.parse::<i64>().ok())
         .filter(|id| *id > 0);
-    let result = pinned.unwrap_or(selected);
-    println!("{result}");
-    result
+    pinned.unwrap_or(selected)
 }
 
 /// Persist one destination on a row, mirroring ACC's `_store_failover_target`.
 /// Parameters: row - mutable registry row; target - next instance id, None for off.
 /// Returns: None.
 fn store_target(row: &mut Value, target: Option<i64>) {
-    println!("row={row}, target={target:?}");
     if let Some(map) = row.as_object_mut() {
         map.remove(CLI_FAILOVER_FIELD);
         map.remove(FAILOVER_FIELD);
@@ -132,7 +116,6 @@ fn store_target(row: &mut Value, target: Option<i64>) {
             map.insert(FAILOVER_FIELD.to_string(), json!(id));
         }
     }
-    println!("None");
 }
 
 /// Cycle the failover target of the selected live Codex consoles under the lock.
@@ -144,7 +127,7 @@ pub fn cycle_failover_targets(
     instance_id: Option<&str>,
     home: &Path,
 ) -> Result<Vec<Value>, String> {
-    println!("mode={mode}, instance_id={instance_id:?}, home={home:?}");
+    eprintln!("mode={mode}, instance_id={instance_id:?}, home={home:?}");
     let (all, wanted) = parse_mode(mode, instance_id)?;
     let state_dir = tracker_state_dir(home);
     let (accounts, selected) = load_codex_account_registry(home);
@@ -165,6 +148,8 @@ pub fn cycle_failover_targets(
     if !locked {
         return Err(format!("cannot lock {}", lock_path.display()));
     }
+    // Never write to stdout or stderr while holding ACC's registry lock.
+    // Even a small write can block when the caller has stopped reading.
     let result = (|| -> Result<Vec<Value>, String> {
         let mut document: Value = match fs::read_to_string(&registry_path) {
             Ok(text) => serde_json::from_str(&text)
@@ -229,8 +214,8 @@ pub fn cycle_failover_targets(
             .map_err(|exc| format!("cannot replace {}: {exc}", registry_path.display()))?;
         Ok(records)
     })();
-    unsafe { libc::flock(fd, libc::LOCK_UN) };
-    println!("{result:?}");
+    drop(lock_file);
+    eprintln!("{result:?}");
     result
 }
 
@@ -239,19 +224,19 @@ pub fn cycle_failover_targets(
 ///   home - user home used to resolve the ACC tracker state dir.
 /// Returns: process exit status: 0 after applying, 2 for a usage error.
 pub fn run(mode: &str, instance_id: Option<&str>, home: &Path) -> i32 {
-    println!("mode={mode}, instance_id={instance_id:?}, home={home:?}");
+    eprintln!("mode={mode}, instance_id={instance_id:?}, home={home:?}");
     match cycle_failover_targets(mode, instance_id, home) {
         Ok(records) => {
             println!(
                 "{}",
                 serde_json::to_string(&records).unwrap_or_else(|_| "[]".to_string())
             );
-            println!("0");
+            eprintln!("0");
             0
         }
         Err(exc) => {
             eprintln!("codex-failover-click: {exc}");
-            println!("2");
+            eprintln!("2");
             2
         }
     }
@@ -261,9 +246,9 @@ pub fn run(mode: &str, instance_id: Option<&str>, home: &Path) -> i32 {
 /// Parameters: none.
 /// Returns: `$HOME`, or `/` when unset.
 pub fn default_home() -> PathBuf {
-    println!("parameters=none");
+    eprintln!("parameters=none");
     let result = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()));
-    println!("{}", result.display());
+    eprintln!("{}", result.display());
     result
 }
 
