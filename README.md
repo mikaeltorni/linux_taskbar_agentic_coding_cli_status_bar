@@ -84,9 +84,11 @@ shown on the tile as `CX2 12→CX1` and in the menu as `Codex [2] main * → CX1
 (mirroring the Alt+click group sync on the CLI-side console banners). The
 target is persisted through Agent Command Center's own session registry by
 the poller's `agentic-cli-status codex-failover-click single <id> | all`
-subcommand (same `registry.lock` protocol as ACC's `codex_failover`), and ACC
-applies it automatically when the ratelimit is hit. A plain left-click still
-only opens the details menu.
+subcommand. It releases the shared `registry.lock` before printing its JSON
+result. Taskbar clicks discard the helper's output and check its exit status
+asynchronously, so an unread output stream cannot hold up an ACC session
+launch. ACC applies the persisted destination when the rate limit is hit.
+A plain left-click opens the details menu.
 Codex's manual-reset allowance is refreshed independently for each account
 through the installed CLI's read-only `account/rateLimits/read` metadata request
 normally once a minute. At a known five-hour or weekly reset, the poller reads
