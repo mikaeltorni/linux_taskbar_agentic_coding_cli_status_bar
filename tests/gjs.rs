@@ -739,11 +739,66 @@ fn codex_failover_click_tiles() {
             .join("extension.js"),
     )
     .unwrap();
-    assert!(source.contains("vfunc_event(event)"));
+    assert!(source.contains("handleAltClick(event)"));
+    assert!(source.contains("global.stage.connect('captured-event'"));
+    assert!(source.contains("global.stage.get_event_actor(event)"));
     assert!(source.contains("state & MOD1_MASK"));
     assert!(source.contains("state & SHIFT_MASK"));
     assert!(source.contains("codexInstanceIdAtX(tiles, x)"));
     assert!(source.contains("Gio.Subprocess.new(argv"));
+    println!("None");
+}
+
+/// Exercise the stage-level Alt+click handler with mocked stage, event and tiles.
+/// Parameters: none.
+/// Returns: None after every routing assertion passes.
+#[test]
+fn codex_failover_alt_click_routing() {
+    println!("parameters=none");
+    let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let method = extract_method(&source, "handleAltClick");
+    let helpers = ["codexInstanceIdAtX"].iter().map(|name| extract_function(&source, name)).collect::<Vec<_>>().join("\n");
+    let constants = ["SHIFT_MASK", "MOD1_MASK"].iter().map(|name| extract_constant(&source, name)).collect::<Vec<_>>().join("\n");
+    let probe = format!(r#"
+        {constants}
+        {helpers}
+        const Clutter = {{EventType: {{BUTTON_PRESS: 1}}, EVENT_STOP: 1, EVENT_PROPAGATE: 0}};
+        class Button {{ {method} }}
+        const child = {{get_parent: () => null}};
+        const button = new Button();
+        button._segments = new Map([['codex', {{visible: true}}]]);
+        button._codexStatus = {{clis: {{codex: {{selected: 2}}}}}};
+        const tile1 = {{get_transformed_position: () => [1200, 4290], get_width: () => 120}};
+        const tile2 = {{get_transformed_position: () => [1330, 4290], get_width: () => 110}};
+        button._codexTiles = new Map([['1', tile1], ['2', tile2]]);
+        const calls = [];
+        button._runCodexFailoverClick = (id, all) => calls.push([id, all]);
+        const mkEvent = (button_, state, x) => ({{
+          type: () => 1, get_button: () => button_, get_state: () => state, get_coords: () => [x, 4298],
+        }});
+        globalThis.global = {{stage: {{get_event_actor: () => child}}}};
+        child.get_parent = () => button;
+        // Alt+click on the second tile -> single 2.
+        assertEq(button.handleAltClick(mkEvent(1, 8, 1350)), true, 'alt click consumed');
+        // Shift+Alt+click on the first tile -> all mode for instance 1.
+        assertEq(button.handleAltClick(mkEvent(1, 9, 1210)), true, 'shift+alt click consumed');
+        // Alt+click outside every tile falls back to the selected instance.
+        assertEq(button.handleAltClick(mkEvent(1, 8, 2000)), true, 'fallback consumed');
+        // Plain click and other buttons are not consumed.
+        assertEq(button.handleAltClick(mkEvent(1, 0, 1350)), false, 'plain click propagates');
+        assertEq(button.handleAltClick(mkEvent(3, 8, 1350)), false, 'right click propagates');
+        // Click on another actor is not consumed.
+        child.get_parent = () => null;
+        assertEq(button.handleAltClick(mkEvent(1, 8, 1350)), false, 'foreign actor propagates');
+        child.get_parent = () => button;
+        // Codex hidden -> not consumed.
+        button._segments.get('codex').visible = false;
+        assertEq(button.handleAltClick(mkEvent(1, 8, 1350)), false, 'hidden codex propagates');
+        function assertEq(a, b, msg) {{ if (a !== b) throw Error(msg + ': ' + a + ' != ' + b); }}
+        print(JSON.stringify(calls));
+    "#);
+    let result = run_gjs(&[], &probe);
+    assert_eq!(result, serde_json::json!([["2", false], ["1", true], [2, false]]));
     println!("None");
 }
 

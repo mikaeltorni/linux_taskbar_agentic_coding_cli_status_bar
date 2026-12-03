@@ -1204,40 +1204,44 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     print(null);
   }
 
-  /** Route Alt+click failover clicks; every other event keeps native handling.
-   *
-   * Alt+left-click on a Codex instance tile cycles that instance's failover
-   * target (simple 2→1) through ACC's registry; Shift+Alt+left-click applies
-   * the change to every instance. The click is consumed so the details menu
-   * does not open; plain clicks still open it.
-   *
-   * Parameters: self - button instance; event - incoming Clutter event.
-   * Returns: Clutter.EVENT_STOP when the click was consumed, otherwise the
-   *   native propagation result.
-   */
-  vfunc_event(event) {
-    print(`self=${this}, event=${event}`);
-    if (event.type() === Clutter.EventType.BUTTON_PRESS && event.get_button() === 1) {
+  /** Handle one stage-level Alt+left-click that landed on this button.
+     *
+     * Alt+left-click on a Codex instance tile cycles that instance's failover
+     * target (simple 2→1) through ACC's registry; Shift+Alt+left-click applies
+     * the change to every instance. Called from the stage's captured-event
+     * handler (a vfunc_event override on this PanelMenu.Button subclass is not
+     * reliably invoked by this Shell build), so the click is consumed before
+     * the details menu can open; plain clicks still open it.
+     *
+     * Parameters: self - button instance; event - incoming Clutter event.
+     * Returns: true when the click was consumed as a failover click.
+     */
+    handleAltClick(event) {
+      print(`self=${this}, event=${event}`);
+      if (event.type() !== Clutter.EventType.BUTTON_PRESS || event.get_button() !== 1)
+        return false;
       const state = event.get_state() ?? 0;
-      if ((state & MOD1_MASK) && this._segments.get('codex')?.visible) {
-        const [ok, x] = event.get_coords();
-        const tiles = [...this._codexTiles.entries()].map(([id, label]) => {
-          const [tx] = label.get_transformed_position();
-          return {id, x: tx, width: label.get_width()};
-        });
-        let instanceId = ok ? codexInstanceIdAtX(tiles, x) : null;
-        if (instanceId == null)
-          instanceId = this._codexStatus?.clis?.codex?.selected ?? 1;
-        const all = (state & SHIFT_MASK) !== 0;
-        this._runCodexFailoverClick(instanceId, all);
-        print(Clutter.EVENT_STOP);
-        return Clutter.EVENT_STOP;
-      }
+      if (!(state & MOD1_MASK) || !this._segments.get('codex')?.visible)
+        return false;
+      // Only clicks that land on this button (or one of its tiles) count.
+      let actor = global.stage.get_event_actor(event);
+      while (actor && actor !== this)
+        actor = actor.get_parent();
+      if (actor !== this)
+        return false;
+      const [x] = event.get_coords();
+      const tiles = [...this._codexTiles.entries()].map(([id, label]) => {
+        const [tx] = label.get_transformed_position();
+        return {id, x: tx, width: label.get_width()};
+      });
+      let instanceId = codexInstanceIdAtX(tiles, x);
+      if (instanceId == null)
+        instanceId = this._codexStatus?.clis?.codex?.selected ?? 1;
+      const all = (state & SHIFT_MASK) !== 0;
+      this._runCodexFailoverClick(instanceId, all);
+      print(true);
+      return true;
     }
-    const result = super.vfunc_event(event);
-    print(result);
-    return result;
-  }
 
   /** Spawn the failover helper for one taskbar click (fire and forget).
    * Parameters: self - button instance; instanceId - clicked instance id;
@@ -1529,6 +1533,14 @@ export default class AgenticCliStatusExtension extends Extension {
     log('info', 'enabling');
     this._button = new AgenticCliStatusButton();
     Main.panel.addToStatusArea('agentic-cli-status', this._button);
+    // Alt+click failover routing listens at stage capture level: it fires
+    // before the button's own event handler, so the details menu never opens
+    // for a failover click.
+    this._stageClickSignal = global.stage.connect('captured-event', (_stage, event) => {
+      if (this._button?.handleAltClick(event))
+        return Clutter.EVENT_STOP;
+      return Clutter.EVENT_PROPAGATE;
+    });
     this._statusFile = Gio.File.new_for_path(statusFilePath());
     try {
       this._monitor = this._statusFile.monitor_file(Gio.FileMonitorFlags.NONE, null);
@@ -1550,6 +1562,10 @@ export default class AgenticCliStatusExtension extends Extension {
     print(`self=${this}`);
     log('info', 'disabling');
     this._button?.stopCodexFlash();
+    if (this._stageClickSignal) {
+      global.stage.disconnect(this._stageClickSignal);
+      this._stageClickSignal = 0;
+    }
     if (this._timerId) {
       GLib.source_remove(this._timerId);
       this._timerId = null;
