@@ -3285,10 +3285,11 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
     const entries = (payload?.providers || []).flatMap(provider =>
         (provider.agents || []).map((agent, index) => ({provider, agent,
             key: String(agent.session_id || agent.tmux_name || agent.key || `${PANEL_SLOT_PREFIX}${provider.kind}:${index}`)}))).concat(this._harborEntries || []);
-    const hidden = this._hiddenPanelTasks;
     const searching = Boolean(this._searchTokens?.length);
+    // Hidden sessions can appear as ordinary search results without changing recovery state.
+    const hidden = searching ? new Set() : this._hiddenPanelTasks;
     const displayedEntries = searching
-        ? filterAgentEntriesForQuery(entries.filter(entry => !hidden.has(entry.key)), this._searchTokens)
+        ? filterAgentEntriesForQuery(entries, this._searchTokens)
         : entries;
     const groups = groupWorkspaceEntries(displayedEntries);
     const hiddenCounts = new Map();

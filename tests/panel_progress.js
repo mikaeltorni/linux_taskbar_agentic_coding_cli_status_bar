@@ -2103,3 +2103,29 @@ check(topSearch.x + topSearch.width / 2 === searchMonitor.x + searchMonitor.widt
 searchButton._toggleSearch();
 check(topSearch.destroyed && !captured['captured-event'], 'toggling the hotkey releases the search handler');
 print('PASS: the taskbar search hotkey opens one centered bar and filters the existing tiles.');
+
+// Hide a session using the real tile gesture, then search for it by itself and alongside a visible session.
+pressTaskCtrl(searchButton, 'beta');
+check(searchKeys() === 'alpha,gamma', 'Ctrl+click keeps beta hidden outside search');
+searchButton._toggleSearch();
+const hiddenSearch = searchChrome.at(-1);
+const hiddenField = hiddenSearch.children[0];
+const hiddenStatus = hiddenSearch.children[1];
+check(searchKeys() === 'alpha,gamma', 'opening the empty field leaves hidden sessions in recovery');
+hiddenField.set_text('beta');
+check(searchKeys() === 'beta' && !hiddenStatus.visible,
+    'a hidden-only result appears as a regular taskbar tile and suppresses No results');
+hiddenField.set_text('fix');
+check(searchKeys() === 'alpha,beta', 'mix visible and hidden matches in normal taskbar order');
+hiddenField.set_text('');
+check(searchKeys() === 'alpha,gamma', 'clearing the search restores the saved hidden state');
+hiddenField.set_text('beta');
+searchKey(Clutter.KEY_Return);
+check(searchActivations.join() === '12,13,12' && hiddenSearch.destroyed && searchKeys() === 'alpha,gamma',
+    'activating a hidden match closes search and leaves the session hidden in the normal taskbar');
+const betaRecovery = workspaceTarget(searchButton, 4);
+check(betaRecovery.children[0].text === '1', 'the original hidden session is still counted in recovery');
+betaRecovery['button-press-event'](betaRecovery, leftClick);
+check(recoveryCells(searchButton._panelRecoveryPopup)[0]._amsBar._amsAgent.session_id === 'beta',
+    'search leaves the original hidden session available in workspace recovery');
+print('PASS: hidden matches appear temporarily and retain their original recovery state.');
