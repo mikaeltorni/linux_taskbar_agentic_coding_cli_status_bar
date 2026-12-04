@@ -73,22 +73,27 @@ out of the normal weekly value; when it has budget left, only its remaining
 percentage appears next to the account that reported it, while the click menu
 always lists the reserve under that account as `Luna Reserve`.
 Claude's third value is its active model-scoped weekly limit (currently
-Fable) when `/usage` exposes one. Clicking the indicator opens a details menu
-with each window's remaining budget, plan, and reset time.
+Fable) when `/usage` exposes one. **Right-click** the indicator opens a
+details menu with each window's remaining budget, plan, and reset time.
 
-Each Codex account is its own clickable tile. **Alt+left-click** a `CXN` tile
-cycles the failover target of the ACC consoles running on that instance to the
-next registered Codex account — the simple 2→1 mapping, e.g. `CX2` → `CX1` —
-shown on the tile as `CX2 12→CX1` and in the menu as `Codex [2] main * → CX1`.
-**Shift+Alt+left-click** applies the same change to every instance at once
-(mirroring the Alt+click group sync on the CLI-side console banners). The
-target is persisted through Agent Command Center's own session registry by
-the poller's `agentic-cli-status codex-failover-click single <id> | all`
-subcommand. It releases the shared `registry.lock` before printing its JSON
-result. Taskbar clicks discard the helper's output and check its exit status
-asynchronously, so an unread output stream cannot hold up an ACC session
-launch. ACC applies the persisted destination when the rate limit is hit.
-A plain left-click opens the details menu.
+Each Codex account is its own clickable tile. **Left-click** a `CXN` tile
+cycles the failover target of the ACC consoles running on that instance
+through every verified account and CLI — `CX1` → `CX2` → `VB1` → off —
+exactly like the left-click on the CLI window's top-left banner, e.g.
+`CX2` → `CX1` shown on the tile as `CX2 12→CX1` (or `CX2 12→VB1` for a
+cross-provider target) and in the menu as `Codex [2] main * → CX1`.
+**Alt+left-click** applies the same change to every instance at once
+(mirroring the Alt+left-click group sync on the CLI-side console banners).
+The target is persisted through Agent Command Center's own session registry
+by the poller's `agentic-cli-status codex-failover-click single <id> | all`
+subcommand, which builds the destination list from the poller's status.json
+(the same verified accounts ACC's `available_cli_instances` reports) and
+stores cross-provider targets as the `cli_failover_target` badge tag. It
+releases the shared `registry.lock` before printing its JSON result. Taskbar
+clicks discard the helper's output and check its exit status asynchronously,
+so an unread output stream cannot hold up an ACC session launch. ACC applies
+the persisted destination when the rate limit is hit. A plain left-click
+never opens the details menu; that is the right-click's job.
 Codex's manual-reset allowance is refreshed independently for each account
 through the installed CLI's read-only `account/rateLimits/read` metadata request
 normally once a minute. At a known five-hour or weekly reset, the poller reads
