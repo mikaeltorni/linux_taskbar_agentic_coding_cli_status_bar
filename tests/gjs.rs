@@ -234,6 +234,7 @@ fn agentic_results() -> Option<Value> {
         "codexBarMarkup",
         "codexBarWithForecastMarkup",
         "codexInstanceTileMarkup",
+        "failoverTagText",
         "failoverTargetMarkup",
         "codexInstanceIdAtX",
         "codexFailoverClickArgv",
@@ -722,6 +723,15 @@ fn codex_failover_click_tiles() {
     assert_eq!(js["forecast_prefix_off"], "");
     assert_eq!(js["forecast_prefix_empty"], "");
     assert_eq!(js["instance_title_failover"], "Codex [2] main * → CX1");
+    assert_eq!(js["failover_tag_text_int"], "CX2");
+    assert_eq!(js["failover_tag_text_cx_string"], "CX3");
+    assert_eq!(js["failover_tag_text_vibe"], "VB1");
+    assert_eq!(js["failover_tag_text_off"], "");
+    assert_eq!(
+        js["failover_arrow_tag"],
+        "<span foreground=\"#9a9996\">→VB1</span>"
+    );
+    assert_eq!(js["instance_title_failover_tag"], "Codex [2] main * → VB1");
     let flash = js["flash_chunk_brightens_idle_full"].as_str().unwrap();
     assert!(
         flash.contains("<span foreground=\"#ffffff\">100</span>"),
@@ -743,7 +753,9 @@ fn codex_failover_click_tiles() {
     assert!(source.contains("this.menu.toggle()"));
     assert!(source.contains("codexInstanceIdAtX(tiles, x)"));
     assert!(source.contains("Gio.Subprocess.new(argv"));
-    assert!(source.contains("Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE"));
+    assert!(
+        source.contains("Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE")
+    );
     assert!(source.contains("proc.wait_check_async("));
     println!("None");
 }
@@ -754,11 +766,21 @@ fn codex_failover_click_tiles() {
 #[test]
 fn codex_failover_panel_click_routing() {
     println!("parameters=none");
-    let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
     let method = extract_method(&source, "handlePanelClick");
-    let helpers = ["codexInstanceIdAtX"].iter().map(|name| extract_function(&source, name)).collect::<Vec<_>>().join("\n");
-    let constants = ["MOD1_MASK"].iter().map(|name| extract_constant(&source, name)).collect::<Vec<_>>().join("\n");
-    let probe = format!(r#"
+    let helpers = ["codexInstanceIdAtX"]
+        .iter()
+        .map(|name| extract_function(&source, name))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let constants = ["MOD1_MASK"]
+        .iter()
+        .map(|name| extract_constant(&source, name))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let probe = format!(
+        r#"
         {constants}
         {helpers}
         const Clutter = {{EventType: {{BUTTON_PRESS: 1}}, EVENT_STOP: 1, EVENT_PROPAGATE: 0}};
@@ -806,7 +828,8 @@ fn codex_failover_panel_click_routing() {
         assertEq(button.menu.toggles, 2, 'right click still opens the menu');
         function assertEq(a, b, msg) {{ if (a !== b) throw Error(msg + ': ' + a + ' != ' + b); }}
         print(JSON.stringify({{calls, toggles: button.menu.toggles}}));
-    "#);
+    "#
+    );
     let result = run_gjs(&[], &probe);
     assert_eq!(
         result["calls"],
@@ -2621,6 +2644,7 @@ fn codex_full_window_flashes_only_for_advancing_reset() {
             "updateCodexWindowTracking",
             "codexBarMarkup",
             "codexInstanceTileMarkup",
+            "failoverTagText",
             "failoverTargetMarkup",
             "codexForecastPrefixMarkup",
             "flashCodexInstanceChunk",
@@ -3085,6 +3109,7 @@ fn codex_idle_flash_survives_boot_snapshot_reordering() {
             "updateCodexWindowTracking",
             "codexBarMarkup",
             "codexInstanceTileMarkup",
+            "failoverTagText",
             "failoverTargetMarkup",
             "codexForecastPrefixMarkup",
             "flashCodexInstanceChunk",

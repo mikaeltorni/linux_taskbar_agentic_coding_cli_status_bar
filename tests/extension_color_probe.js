@@ -365,6 +365,12 @@ const results = {
   failover_arrow_off: failoverTargetMarkup(0),
   failover_arrow_null: failoverTargetMarkup(null),
   failover_arrow_string: failoverTargetMarkup('2'),
+  failover_arrow_tag: failoverTargetMarkup('VB1'),
+  failover_tag_text_int: failoverTagText(2),
+  failover_tag_text_cx_string: failoverTagText('CX3'),
+  failover_tag_text_vibe: failoverTagText('VB1'),
+  failover_tag_text_off: failoverTagText(0),
+  instance_title_failover_tag: codexInstanceTitle({id: 2, label: 'main', selected: true, failover_target: 'VB1'}),
   tile_with_failover: codexInstanceTileMarkup(
     {id: 2, label: 'main', failover_target: 1,
       windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},

@@ -245,23 +245,48 @@ pub fn load_codex_account_instances(home: &Path) -> Vec<CodexAccountInstance> {
 /// ACC registry tag marking a session row that was transferred away.
 pub const TRANSFERRED_SOURCE_SESSION_TAG: &str = "trasfered";
 
-/// Parse a stored failover destination into a Codex instance id.
+/// Parse a stored failover destination into its published form.
 ///
-/// Accepts the badge tag form (`CX2`) and the legacy numeric form. Targets
-/// pointing at another provider have no Codex id and read as `None`.
+/// Accepts the badge tag form (`CX2`, `VB1`) and the legacy numeric form.
+/// CX destinations keep the numeric `failover_target` shape; targets pointing
+/// at another provider publish the badge tag string so the taskbar can paint
+/// e.g. `→VB1`.
 /// Parameters: raw - raw `cli_failover_target` / `codex_failover_target` value.
-/// Returns: the destination Codex instance id, or None.
-fn parse_failover_target(raw: &Value) -> Option<i64> {
+/// Returns: the destination as an int (CX id) or a tag string, or None.
+fn parse_failover_target(raw: &Value) -> Option<Value> {
     println!("raw={raw}");
     let result = match raw {
-        Value::Number(number) => number.as_i64().filter(|id| *id > 0),
+        Value::Number(number) => number.as_i64().filter(|id| *id > 0).map(Value::from),
         Value::String(tag) => {
-            let digits = tag.strip_prefix("CX").unwrap_or(tag);
-            digits.parse::<i64>().ok().filter(|id| *id > 0)
+            if let Some(digits) = tag.strip_prefix("CX") {
+                digits
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|id| *id > 0)
+                    .map(Value::from)
+            } else if is_badge_tag(tag) {
+                Some(Value::from(tag.as_str()))
+            } else {
+                None
+            }
         }
         _ => None,
     };
     println!("{result:?}");
+    result
+}
+
+/// Check whether a string is a two-letter-prefixed badge tag like `VB1`.
+/// Parameters: tag - candidate string.
+/// Returns: true for `XXn` shapes with a positive number.
+fn is_badge_tag(tag: &str) -> bool {
+    println!("tag={tag}");
+    let bytes = tag.as_bytes();
+    let result = bytes.len() >= 3
+        && bytes[..2].iter().all(u8::is_ascii_uppercase)
+        && bytes[2..].iter().all(u8::is_ascii_digit)
+        && bytes[2] != b'0';
+    println!("{result}");
     result
 }
 
@@ -271,11 +296,11 @@ fn parse_failover_target(raw: &Value) -> Option<i64> {
 /// with a tmux name that was not transferred away) contributes its stored
 /// `cli_failover_target`/`codex_failover_target` for the instance it runs on
 /// (`launch_env.ACC_CODEX_INSTANCE`, else the persisted selection). This is
-/// the simple 2->1 mapping ACC applies automatically on quota exhaustion and
-/// that the taskbar cycles with Alt+click / Shift+Alt+click.
+/// the mapping ACC applies automatically on quota exhaustion and that the
+/// taskbar cycles with left-click / Alt+left-click.
 /// Parameters: home - user home used to resolve the ACC tracker state dir.
-/// Returns: source instance id -> destination instance id for live consoles.
-pub fn codex_failover_targets(home: &Path) -> HashMap<i64, i64> {
+/// Returns: source instance id -> destination (CX id int or badge tag string).
+pub fn codex_failover_targets(home: &Path) -> HashMap<i64, Value> {
     println!("home={home:?}");
     let path = tracker_state_dir(home)
         .join("sessions")
@@ -334,13 +359,13 @@ pub fn codex_failover_targets(home: &Path) -> HashMap<i64, i64> {
 }
 
 /// Build an account-specific snapshot, preserving its reset and timer metadata.
-/// Parameters: row - registered Codex account; collected - collected snapshot; selected_id - selected account identifier; failover_target - destination instance id when this account's consoles have one scheduled.
+/// Parameters: row - registered Codex account; collected - collected snapshot; selected_id - selected account identifier; failover_target - destination when this account's consoles have one scheduled (CX id int or badge tag string).
 /// Returns: the account snapshot.
 fn instance_snapshot(
     row: &CodexAccountInstance,
     collected: Value,
     selected_id: i64,
-    failover_target: Option<i64>,
+    failover_target: Option<Value>,
 ) -> Value {
     println!("row_id={}, row_home={:?}, row_label={}, collected={collected}, selected_id={selected_id}, failover_target={failover_target:?}", row.id, row.home, row.label);
     let mut snap = json!({
@@ -348,7 +373,7 @@ fn instance_snapshot(
         "label": row.label,
         "home": row.home.to_string_lossy(),
         "selected": row.id == selected_id,
-        "failover_target": failover_target.map(Value::from).unwrap_or(Value::Null),
+        "failover_target": failover_target.unwrap_or(Value::Null),
         "source": collected.get("source").cloned().unwrap_or(Value::Null),
         "observed_at": collected.get("observed_at").cloned().unwrap_or(Value::Null),
         "plan": collected.get("plan").cloned().unwrap_or(Value::Null),
@@ -482,7 +507,7 @@ pub fn collect_codex_accounts(home: &Path, now: Option<f64>, last: Option<&Value
             row,
             snap,
             selected_id,
-            failover_targets.get(&row.id).copied(),
+            failover_targets.get(&row.id).cloned(),
         ));
     }
     let mut combined = collected_rows
@@ -506,12 +531,20 @@ pub fn collect_codex_accounts(home: &Path, now: Option<f64>, last: Option<&Value
 /// Returns: true when a rollover read is due.
 fn codex_rollover_read_due(row: &Value, codex_home: &Path, now: f64) -> bool {
     eprintln!("row={row} codex_home={codex_home:?} now={now}");
-    let result = row["timer_home"].as_str().is_some_and(|home| Path::new(home) == codex_home)
+    let result = row["timer_home"]
+        .as_str()
+        .is_some_and(|home| Path::new(home) == codex_home)
         && row["timer_observed_at"].as_f64().is_some_and(|observed| {
-            row["timer_confirm_after"].as_f64().is_some_and(|due| due <= now)
-                || row["timer_windows"].as_array().is_some_and(|windows| windows.iter().any(|window| {
-                    window["resets_at"].as_f64().is_some_and(|reset| observed < reset && reset <= now)
-                }))
+            row["timer_confirm_after"]
+                .as_f64()
+                .is_some_and(|due| due <= now)
+                || row["timer_windows"].as_array().is_some_and(|windows| {
+                    windows.iter().any(|window| {
+                        window["resets_at"]
+                            .as_f64()
+                            .is_some_and(|reset| observed < reset && reset <= now)
+                    })
+                })
         });
     eprintln!("{result}");
     result
@@ -535,9 +568,14 @@ pub fn refresh_codex_reset_counts(
     /// Returns: account ID, or None if unavailable.
     fn account_id(codex_home: &Path) -> Option<String> {
         eprintln!("codex_home={codex_home:?}");
-        let result = std::fs::read_to_string(codex_home.join("auth.json")).ok()
+        let result = std::fs::read_to_string(codex_home.join("auth.json"))
+            .ok()
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .and_then(|auth| auth.pointer("/tokens/account_id")?.as_str().map(str::to_owned));
+            .and_then(|auth| {
+                auth.pointer("/tokens/account_id")?
+                    .as_str()
+                    .map(str::to_owned)
+            });
         eprintln!("{result:?}");
         result
     }
@@ -1938,9 +1976,37 @@ mod tests {
         // CX2 consoles (pinned and via the selected fallback) fail over 2->1;
         // the CX1 legacy int target 1->2 is kept; self-targets and moved-away
         // rows contribute nothing.
-        assert_eq!(targets.get(&2), Some(&1));
-        assert_eq!(targets.get(&1), Some(&2));
+        assert_eq!(targets.get(&2), Some(&json!(1)));
+        assert_eq!(targets.get(&1), Some(&json!(2)));
         assert_eq!(targets.len(), 2);
+    }
+
+    #[test]
+    fn failover_targets_keep_non_codex_badge_tags() {
+        println!("parameters=none");
+        let sandbox = Sandbox::new();
+        write_registry(
+            &sandbox.home,
+            &json!([
+                {"id": 1, "home": sandbox.home.join(".codex").to_string_lossy()},
+                {"id": 2, "home": sandbox.home.join(".codex-account-2").to_string_lossy()},
+            ]),
+            2,
+        );
+        write_session_registry(
+            &sandbox.home,
+            &json!({
+                "to-vibe": {"id": "to-vibe", "kind": "codex", "tmux_name": "acc-v",
+                    "launch_env": {"ACC_CODEX_INSTANCE": "2"}, "cli_failover_target": "VB1"},
+            }),
+        );
+        let targets = codex_failover_targets(&sandbox.home);
+        assert_eq!(
+            targets.get(&2),
+            Some(&json!("VB1")),
+            "a provider tag publishes as a string so the bar can paint ->VB1"
+        );
+        println!("None");
     }
 
     #[test]

@@ -751,21 +751,38 @@ function codexBarMarkup(tag, snapshot, nowEpoch = GLib.get_real_time() / 1000000
 }
 
 /**
+ * Resolve a stored failover destination to its badge tag text.
+ *
+ * Accepts the legacy numeric form (`2` → `CX2`) and the badge tag form
+ * (`CX2`, `VB1`) the poller publishes for cross-provider destinations, so a
+ * tile can read `CX2 43·57→VB1` exactly like the CLI-side banner.
+ *
+ * @param {?number|string} target - Destination from status.json.
+ * @returns {string} The badge tag, or '' when no target is scheduled.
+ */
+function failoverTagText(target) {
+  const numeric = Number(target);
+  if (Number.isInteger(numeric) && numeric > 0)
+    return `CX${numeric}`;
+  if (typeof target === 'string' && /^[A-Z]{2}[1-9]\d*$/.test(target))
+    return target;
+  return '';
+}
+
+/**
  * Render the failover arrow shown on a Codex instance tile.
  *
- * The poller publishes `failover_target` (a Codex instance id) for accounts
- * whose live ACC consoles have a scheduled destination — the simple 2→1
- * mapping applied automatically when the ratelimit is hit and cycled by
- * Alt+click / Shift+Alt+click on the tile.
+ * The poller publishes `failover_target` (a Codex instance id or a badge tag
+ * such as `VB1`) for accounts whose live ACC consoles have a scheduled
+ * destination — the mapping applied automatically when the ratelimit is hit
+ * and cycled by left-click / Alt+left-click on the tile.
  *
- * @param {?number|string} target - Destination instance id from status.json.
- * @returns {string} Pango markup `→CXn`, or '' when no target is scheduled.
+ * @param {?number|string} target - Destination from status.json.
+ * @returns {string} Pango markup `→CXn` or `→VB1`, or '' when none is scheduled.
  */
 function failoverTargetMarkup(target) {
-  const id = Number(target);
-  if (!Number.isInteger(id) || id <= 0)
-    return '';
-  return `<span foreground="${NEUTRAL_COLOR}">→CX${id}</span>`;
+  const tag = failoverTagText(target);
+  return tag ? `<span foreground="${NEUTRAL_COLOR}">→${tag}</span>` : '';
 }
 
 /**
@@ -1109,8 +1126,8 @@ function codexInstanceTitle(instance) {
   const id = instance?.id ?? '?';
   const label = String(instance?.label ?? '').trim();
   const mark = instance?.selected ? ' *' : '';
-  const target = Number(instance?.failover_target);
-  const failover = Number.isInteger(target) && target > 0 ? ` → CX${target}` : '';
+  const tag = failoverTagText(instance?.failover_target);
+  const failover = tag ? ` → ${tag}` : '';
   return label ? `Codex [${id}] ${label}${mark}${failover}` : `Codex [${id}]${mark}${failover}`;
 }
 
@@ -1181,7 +1198,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     this._codexTracking = new Map();
     this._codexFlashId = 0;
     this._codexStatus = null;
-    // Each Codex instance gets its own label so Alt+click can hit-test the
+    // Each Codex instance gets its own label so left-click can hit-test the
     // exact CXn tile; the other CLIs keep a single segment label.
     this._codexTiles = new Map();
     this._box = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER });
@@ -1262,7 +1279,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
 
   /** Spawn the failover helper for one taskbar click (fire and forget).
    * Parameters: self - button instance; instanceId - clicked instance id;
-   *   all - true for Shift+Alt+click (every instance), false for Alt+click.
+   *   all - true for Alt+left-click (every instance), false for plain left-click.
    * Returns: None.
    */
   _runCodexFailoverClick(instanceId, all) {
