@@ -209,7 +209,6 @@ fn agentic_results() -> Option<Value> {
         "CLUTTER_MARKUP_PREFIX",
         "INSTANCE_TAG_FIRST_RGB",
         "INSTANCE_TAG_LAST_RGB",
-        "SHIFT_MASK",
         "MOD1_MASK",
         "POLLER_BIN",
         "CODEX_FAILOVER_SUBCOMMAND",
@@ -729,7 +728,6 @@ fn codex_failover_click_tiles() {
         "idle full window must flash white: {flash}"
     );
     assert_eq!(js["mod1_mask_const"], serde_json::json!(8));
-    assert_eq!(js["shift_mask_const"], serde_json::json!(1));
     assert_eq!(js["failover_subcommand_const"], "codex-failover-click");
     assert_eq!(js["poller_bin_const"], "agentic-cli-status");
     let source = fs::read_to_string(
@@ -738,11 +736,11 @@ fn codex_failover_click_tiles() {
             .join("extension.js"),
     )
     .unwrap();
-    assert!(source.contains("handleAltClick(event)"));
+    assert!(source.contains("handlePanelClick(event)"));
     assert!(source.contains("global.stage.connect('captured-event'"));
     assert!(source.contains("global.stage.get_event_actor(event)"));
     assert!(source.contains("state & MOD1_MASK"));
-    assert!(source.contains("state & SHIFT_MASK"));
+    assert!(source.contains("this.menu.toggle()"));
     assert!(source.contains("codexInstanceIdAtX(tiles, x)"));
     assert!(source.contains("Gio.Subprocess.new(argv"));
     assert!(source.contains("Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE"));
@@ -750,16 +748,16 @@ fn codex_failover_click_tiles() {
     println!("None");
 }
 
-/// Exercise the stage-level Alt+click handler with mocked stage, event and tiles.
+/// Exercise the stage-level click handler with mocked stage, event and tiles.
 /// Parameters: none.
 /// Returns: None after every routing assertion passes.
 #[test]
-fn codex_failover_alt_click_routing() {
+fn codex_failover_panel_click_routing() {
     println!("parameters=none");
     let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
-    let method = extract_method(&source, "handleAltClick");
+    let method = extract_method(&source, "handlePanelClick");
     let helpers = ["codexInstanceIdAtX"].iter().map(|name| extract_function(&source, name)).collect::<Vec<_>>().join("\n");
-    let constants = ["SHIFT_MASK", "MOD1_MASK"].iter().map(|name| extract_constant(&source, name)).collect::<Vec<_>>().join("\n");
+    let constants = ["MOD1_MASK"].iter().map(|name| extract_constant(&source, name)).collect::<Vec<_>>().join("\n");
     let probe = format!(r#"
         {constants}
         {helpers}
@@ -772,6 +770,7 @@ fn codex_failover_alt_click_routing() {
         const tile1 = {{get_transformed_position: () => [1200, 4290], get_width: () => 120}};
         const tile2 = {{get_transformed_position: () => [1330, 4290], get_width: () => 110}};
         button._codexTiles = new Map([['1', tile1], ['2', tile2]]);
+        button.menu = {{toggles: 0, toggle() {{ this.toggles++; }}}};
         const calls = [];
         button._runCodexFailoverClick = (id, all) => calls.push([id, all]);
         const mkEvent = (button_, state, x) => ({{
@@ -779,27 +778,41 @@ fn codex_failover_alt_click_routing() {
         }});
         globalThis.global = {{stage: {{get_event_actor: () => child}}}};
         child.get_parent = () => button;
-        // Alt+click on the second tile -> single 2.
-        assertEq(button.handleAltClick(mkEvent(1, 8, 1350)), true, 'alt click consumed');
-        // Shift+Alt+click on the first tile -> all mode for instance 1.
-        assertEq(button.handleAltClick(mkEvent(1, 9, 1210)), true, 'shift+alt click consumed');
-        // Alt+click outside every tile falls back to the selected instance.
-        assertEq(button.handleAltClick(mkEvent(1, 8, 2000)), true, 'fallback consumed');
-        // Plain click and other buttons are not consumed.
-        assertEq(button.handleAltClick(mkEvent(1, 0, 1350)), false, 'plain click propagates');
-        assertEq(button.handleAltClick(mkEvent(3, 8, 1350)), false, 'right click propagates');
+        // Plain left-click on the second tile -> single cycle of instance 2.
+        assertEq(button.handlePanelClick(mkEvent(1, 0, 1350)), true, 'plain click consumed');
+        // Alt+left-click on the first tile -> all-instances mode.
+        assertEq(button.handlePanelClick(mkEvent(1, 8, 1210)), true, 'alt click consumed');
+        // Shift+Alt+left-click on the second tile -> still all-instances mode.
+        assertEq(button.handlePanelClick(mkEvent(1, 9, 1350)), true, 'shift+alt click consumed');
+        // Left-click outside every tile falls back to the selected instance.
+        assertEq(button.handlePanelClick(mkEvent(1, 0, 2000)), true, 'fallback consumed');
+        // Right-click toggles the details menu instead of any left-click.
+        assertEq(button.handlePanelClick(mkEvent(3, 0, 1350)), true, 'right click consumed');
+        assertEq(button.menu.toggles, 1, 'right click opened the menu');
+        // Middle click is not consumed.
+        assertEq(button.handlePanelClick(mkEvent(2, 0, 1350)), false, 'middle click propagates');
         // Click on another actor is not consumed.
         child.get_parent = () => null;
-        assertEq(button.handleAltClick(mkEvent(1, 8, 1350)), false, 'foreign actor propagates');
+        assertEq(button.handlePanelClick(mkEvent(1, 0, 1350)), false, 'foreign actor propagates');
+        assertEq(button.handlePanelClick(mkEvent(3, 0, 1350)), false, 'foreign right click propagates');
         child.get_parent = () => button;
-        // Codex hidden -> not consumed.
+        // Codex hidden -> left-click is still consumed (no native menu) but
+        // cycles nothing; right-click still opens the menu.
         button._segments.get('codex').visible = false;
-        assertEq(button.handleAltClick(mkEvent(1, 8, 1350)), false, 'hidden codex propagates');
+        const before = calls.length;
+        assertEq(button.handlePanelClick(mkEvent(1, 0, 1350)), true, 'hidden codex left click consumed');
+        assertEq(calls.length, before, 'hidden codex left click cycles nothing');
+        assertEq(button.handlePanelClick(mkEvent(3, 0, 1350)), true, 'hidden codex right click consumed');
+        assertEq(button.menu.toggles, 2, 'right click still opens the menu');
         function assertEq(a, b, msg) {{ if (a !== b) throw Error(msg + ': ' + a + ' != ' + b); }}
-        print(JSON.stringify(calls));
+        print(JSON.stringify({{calls, toggles: button.menu.toggles}}));
     "#);
     let result = run_gjs(&[], &probe);
-    assert_eq!(result, serde_json::json!([["2", false], ["1", true], [2, false]]));
+    assert_eq!(
+        result["calls"],
+        serde_json::json!([["2", false], ["1", true], ["2", true], [2, false]])
+    );
+    assert_eq!(result["toggles"], serde_json::json!(2));
     println!("None");
 }
 

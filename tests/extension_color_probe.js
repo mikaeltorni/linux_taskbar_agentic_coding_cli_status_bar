@@ -401,7 +401,6 @@ const results = {
     {id: 1, home: '/h/.codex', windows: [{label: '5h', used_percent: 0, resets_at: NOW + 3600}]},
     {selected: 1}, NOW,
     new Map([['1:/h/.codex:5h', {idle: true, latest: NOW}]])),
-  shift_mask_const: SHIFT_MASK,
   mod1_mask_const: MOD1_MASK,
   failover_subcommand_const: CODEX_FAILOVER_SUBCOMMAND,
   poller_bin_const: POLLER_BIN,
