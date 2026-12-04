@@ -25,9 +25,10 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 // Components:
 //   - log()                  Centralized, level-aware journal logging helper.
 //   - AgenticCliStatusButton Panel button: per-CLI colored segments + details
-//     menu; each Codex instance is its own tile — Alt+click cycles that
-//     instance's failover target (simple 2→1), Shift+Alt+click applies it to
-//     every instance, via the poller's codex-failover-click subcommand.
+//     menu opened by right-click; each Codex instance is its own tile —
+//     left-click cycles that instance's failover target, Alt+left-click
+//     applies it to every instance, via the poller's codex-failover-click
+//     subcommand.
 //   - AgenticCliStatusExtension  Lifecycle: enable/disable, file monitor, timer.
 
 // Fallback-timer bounds mirror the poller's poll_interval_seconds validation
@@ -85,12 +86,11 @@ const CLUTTER_MARKUP_PREFIX = '\u200A';
 const LOG_LEVELS = { verbose: 0, debug: 1, info: 2, warn: 3, error: 4 };
 const ACTIVE_LOG_LEVEL = LOG_LEVELS.info;
 
-// Modifier masks for the Codex failover click (Clutter.ModifierType values,
-// spelled out so the routing stays testable without a live Clutter): Alt
-// (Mod1) + left-click cycles the clicked instance's failover target, Shift+Alt
-// + left-click applies it to every instance. Plain left-click still opens the
-// details menu.
-const SHIFT_MASK = 1;
+// Modifier mask for the Codex failover click (Clutter.ModifierType value,
+// spelled out so the routing stays testable without a live Clutter): plain
+// left-click on a Codex instance tile cycles that instance's failover target,
+// Alt (Mod1) + left-click applies it to every instance. Right-click opens the
+// details menu; plain left-click never does.
 const MOD1_MASK = 8;
 // The installed poller binary carries the failover-click subcommand; it
 // persists the target through Agent Command Center's own registry.
@@ -751,21 +751,38 @@ function codexBarMarkup(tag, snapshot, nowEpoch = GLib.get_real_time() / 1000000
 }
 
 /**
+ * Resolve a stored failover destination to its badge tag text.
+ *
+ * Accepts the legacy numeric form (`2` → `CX2`) and the badge tag form
+ * (`CX2`, `VB1`) the poller publishes for cross-provider destinations, so a
+ * tile can read `CX2 43·57→VB1` exactly like the CLI-side banner.
+ *
+ * @param {?number|string} target - Destination from status.json.
+ * @returns {string} The badge tag, or '' when no target is scheduled.
+ */
+function failoverTagText(target) {
+  const numeric = Number(target);
+  if (Number.isInteger(numeric) && numeric > 0)
+    return `CX${numeric}`;
+  if (typeof target === 'string' && /^[A-Z]{2}[1-9]\d*$/.test(target))
+    return target;
+  return '';
+}
+
+/**
  * Render the failover arrow shown on a Codex instance tile.
  *
- * The poller publishes `failover_target` (a Codex instance id) for accounts
- * whose live ACC consoles have a scheduled destination — the simple 2→1
- * mapping applied automatically when the ratelimit is hit and cycled by
- * Alt+click / Shift+Alt+click on the tile.
+ * The poller publishes `failover_target` (a Codex instance id or a badge tag
+ * such as `VB1`) for accounts whose live ACC consoles have a scheduled
+ * destination — the mapping applied automatically when the ratelimit is hit
+ * and cycled by left-click / Alt+left-click on the tile.
  *
- * @param {?number|string} target - Destination instance id from status.json.
- * @returns {string} Pango markup `→CXn`, or '' when no target is scheduled.
+ * @param {?number|string} target - Destination from status.json.
+ * @returns {string} Pango markup `→CXn` or `→VB1`, or '' when none is scheduled.
  */
 function failoverTargetMarkup(target) {
-  const id = Number(target);
-  if (!Number.isInteger(id) || id <= 0)
-    return '';
-  return `<span foreground="${NEUTRAL_COLOR}">→CX${id}</span>`;
+  const tag = failoverTagText(target);
+  return tag ? `<span foreground="${NEUTRAL_COLOR}">→${tag}</span>` : '';
 }
 
 /**
@@ -1109,8 +1126,8 @@ function codexInstanceTitle(instance) {
   const id = instance?.id ?? '?';
   const label = String(instance?.label ?? '').trim();
   const mark = instance?.selected ? ' *' : '';
-  const target = Number(instance?.failover_target);
-  const failover = Number.isInteger(target) && target > 0 ? ` → CX${target}` : '';
+  const tag = failoverTagText(instance?.failover_target);
+  const failover = tag ? ` → ${tag}` : '';
   return label ? `Codex [${id}] ${label}${mark}${failover}` : `Codex [${id}]${mark}${failover}`;
 }
 
@@ -1181,7 +1198,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     this._codexTracking = new Map();
     this._codexFlashId = 0;
     this._codexStatus = null;
-    // Each Codex instance gets its own label so Alt+click can hit-test the
+    // Each Codex instance gets its own label so left-click can hit-test the
     // exact CXn tile; the other CLIs keep a single segment label.
     this._codexTiles = new Map();
     this._box = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER });
@@ -1206,24 +1223,26 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     print(null);
   }
 
-  /** Handle one stage-level Alt+left-click that landed on this button.
+  /** Handle one stage-level click that landed on this button.
      *
-     * Alt+left-click on a Codex instance tile cycles that instance's failover
-     * target (simple 2→1) through ACC's registry; Shift+Alt+left-click applies
-     * the change to every instance. Called from the stage's captured-event
-     * handler (a vfunc_event override on this PanelMenu.Button subclass is not
-     * reliably invoked by this Shell build), so the click is consumed before
-     * the details menu can open; plain clicks still open it.
+     * Right-click toggles the details menu; plain left-click on a Codex
+     * instance tile cycles that instance's failover target through the
+     * available accounts (mirroring the CLI-side banner's left-click) and
+     * Alt+left-click applies the change to every instance. Called from the
+     * stage's captured-event handler (a vfunc_event override on this
+     * PanelMenu.Button subclass is not reliably invoked by this Shell build),
+     * so every left/right press on the button is consumed before the native
+     * left-click menu can open.
      *
      * Parameters: self - button instance; event - incoming Clutter event.
-     * Returns: true when the click was consumed as a failover click.
+     * Returns: true when the click was consumed.
      */
-    handleAltClick(event) {
+    handlePanelClick(event) {
       print(`self=${this}, event=${event}`);
-      if (event.type() !== Clutter.EventType.BUTTON_PRESS || event.get_button() !== 1)
+      if (event.type() !== Clutter.EventType.BUTTON_PRESS)
         return false;
-      const state = event.get_state() ?? 0;
-      if (!(state & MOD1_MASK) || !this._segments.get('codex')?.visible)
+      const button = event.get_button();
+      if (button !== 1 && button !== 3)
         return false;
       // Only clicks that land on this button (or one of its tiles) count.
       let actor = global.stage.get_event_actor(event);
@@ -1231,6 +1250,20 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         actor = actor.get_parent();
       if (actor !== this)
         return false;
+      if (button === 3) {
+        // Right-click opens the details menu; left-click never does.
+        this.menu.toggle();
+        print(true);
+        return true;
+      }
+      if (!this._segments.get('codex')?.visible) {
+        // No Codex tiles to cycle: still consume the press so the native
+        // left-click menu cannot open.
+        print(true);
+        return true;
+      }
+      const state = event.get_state() ?? 0;
+      const all = (state & MOD1_MASK) !== 0;
       const [x] = event.get_coords();
       const tiles = [...this._codexTiles.entries()].map(([id, label]) => {
         const [tx] = label.get_transformed_position();
@@ -1239,7 +1272,6 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       let instanceId = codexInstanceIdAtX(tiles, x);
       if (instanceId == null)
         instanceId = this._codexStatus?.clis?.codex?.selected ?? 1;
-      const all = (state & SHIFT_MASK) !== 0;
       this._runCodexFailoverClick(instanceId, all);
       print(true);
       return true;
@@ -1247,7 +1279,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
 
   /** Spawn the failover helper for one taskbar click (fire and forget).
    * Parameters: self - button instance; instanceId - clicked instance id;
-   *   all - true for Shift+Alt+click (every instance), false for Alt+click.
+   *   all - true for Alt+left-click (every instance), false for plain left-click.
    * Returns: None.
    */
   _runCodexFailoverClick(instanceId, all) {
@@ -1535,11 +1567,11 @@ export default class AgenticCliStatusExtension extends Extension {
     log('info', 'enabling');
     this._button = new AgenticCliStatusButton();
     Main.panel.addToStatusArea('agentic-cli-status', this._button);
-    // Alt+click failover routing listens at stage capture level: it fires
-    // before the button's own event handler, so the details menu never opens
-    // for a failover click.
+    // Click routing listens at stage capture level: it fires before the
+    // button's own event handler, so right-click opens the details menu and
+    // left-click failover cycles never trigger the native left-click menu.
     this._stageClickSignal = global.stage.connect('captured-event', (_stage, event) => {
-      if (this._button?.handleAltClick(event))
+      if (this._button?.handlePanelClick(event))
         return Clutter.EVENT_STOP;
       return Clutter.EVENT_PROPAGATE;
     });

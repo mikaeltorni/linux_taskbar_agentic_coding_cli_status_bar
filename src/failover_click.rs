@@ -1,14 +1,19 @@
-//! Taskbar Alt+click failover: cycle ACC's persisted Codex failover targets.
+//! Taskbar click failover: cycle ACC's persisted failover targets.
 //!
 //! The GNOME Shell extension calls `agentic-cli-status codex-failover-click
-//! single <id>` on an Alt+click of one `CXN` tile and `... all` on
-//! Shift+Alt+click, mirroring the CLI-side banner group sync. The new target
+//! single <id>` on a left-click of one `CXN` tile and `... all` on
+//! Alt+left-click, mirroring the CLI-side banner (left-click cycles the
+//! clicked console, Alt+left-click applies it to every same-state console).
+//! Destinations cycle through every verified CLI account — `CX1`, `CX2`,
+//! then e.g. `VB1` — the same choice list ACC's `available_cli_instances`
+//! builds from this poller's status.json, so a taskbar click can fail over
+//! past Codex to another provider exactly like the CLI banner. The new target
 //! is written into Agent Command Center's session registry
 //! (`sessions/registry.json`, guarded by the same `sessions/registry.lock`
 //! flock ACC's `locked_registry` takes), so ACC's own `auto_failover_once`
-//! applies the simple 2->1 switch (CX2 -> CX1) when the ratelimit is hit.
-//! Only the target field is touched; the row and every other field stay
-//! byte-identical in meaning.
+//! applies the switch (CX-to-CX retarget, or a regular ACC transfer for
+//! another provider) when the ratelimit is hit. Only the target field is
+//! touched; the row and every other field stay byte-identical in meaning.
 
 use std::fs::{self, OpenOptions};
 use std::os::unix::io::AsRawFd;
@@ -105,17 +110,94 @@ fn current_instance(row: &Value, selected: i64) -> i64 {
     pinned.unwrap_or(selected)
 }
 
-/// Persist one destination on a row, mirroring ACC's `_store_failover_target`.
-/// Parameters: row - mutable registry row; target - next instance id, None for off.
-/// Returns: None.
-fn store_target(row: &mut Value, target: Option<i64>) {
+/// Persist one destination on a row, mirroring ACC's `_store_cli_target`:
+/// a CX-to-CX destination keeps the legacy integer `codex_failover_target`
+/// form, any other badge tag uses the string `cli_failover_target` form, and
+/// off removes both fields.
+/// Parameters: row - mutable registry row; current - source badge tag (`CXn`);
+///   next - next destination tag, None for off.
+/// Returns: the persisted value (int, string tag, or 0) for the change record.
+fn store_target(row: &mut Value, current: &str, next: Option<&str>) -> Value {
+    eprintln!("row={row}, current={current}, next={next:?}");
+    let result = match next {
+        Some(tag)
+            if current.starts_with("CX")
+                && tag.starts_with("CX")
+                && tag[2..].parse::<i64>().is_ok_and(|id| id > 0) =>
+        {
+            json!(tag[2..].parse::<i64>().unwrap())
+        }
+        Some(tag) if !tag.is_empty() => json!(tag),
+        _ => json!(0),
+    };
     if let Some(map) = row.as_object_mut() {
         map.remove(CLI_FAILOVER_FIELD);
         map.remove(FAILOVER_FIELD);
-        if let Some(id) = target.filter(|id| *id > 0) {
-            map.insert(FAILOVER_FIELD.to_string(), json!(id));
+        match &result {
+            Value::Number(id) if id.as_i64().is_some_and(|id| id > 0) => {
+                map.insert(FAILOVER_FIELD.to_string(), result.clone());
+            }
+            Value::String(tag) if !tag.is_empty() => {
+                map.insert(CLI_FAILOVER_FIELD.to_string(), result.clone());
+            }
+            _ => {}
         }
     }
+    eprintln!("{result}");
+    result
+}
+
+/// Check one poller CLI snapshot for usable live readings, mirroring ACC's
+/// `usable_cli_account` in rate_limit_timer.py.
+/// Parameters: snapshot - one entry under status.json's `clis`.
+/// Returns: true when the account published usable, verified readings.
+fn usable_cli_account(snapshot: &Value) -> bool {
+    eprintln!("snapshot={snapshot}");
+    let result = snapshot.get("available").and_then(Value::as_bool) == Some(true)
+        && snapshot.get("enabled").and_then(Value::as_bool) != Some(false)
+        && snapshot.get("authenticated").and_then(Value::as_bool) != Some(false)
+        && snapshot.get("stale").and_then(Value::as_bool) != Some(true)
+        && snapshot.get("error").is_none();
+    eprintln!("{result}");
+    result
+}
+
+/// Build the ordered failover destination tags, mirroring ACC's
+/// `available_cli_instances`: every registered Codex account id first
+/// (`CX1`, `CX2`, …), then one tag per other enabled, verified CLI from this
+/// poller's own status.json (`VB1`, `CC1`, `GK1`, `OC1`, `OA1`).
+/// Parameters: home - user home used to resolve state dirs; codex_ids -
+///   sorted registered Codex account ids.
+/// Returns: the ordered destination tags.
+fn available_cli_tags(home: &Path, codex_ids: &[i64]) -> Vec<String> {
+    eprintln!("home={home:?}, codex_ids={codex_ids:?}");
+    let mut tags: Vec<String> = codex_ids.iter().map(|id| format!("CX{id}")).collect();
+    if let Ok(text) = fs::read_to_string(crate::poller::status_path(Some(home))) {
+        if let Ok(status) = serde_json::from_str::<Value>(&text) {
+            if let Some(clis) = status.get("clis").and_then(Value::as_object) {
+                // Order mirrors ACC's KIND_TO_CLI (codex first, handled above).
+                for (cli, prefix) in [
+                    ("vibe", "VB"),
+                    ("claude_code", "CC"),
+                    ("grok", "GK"),
+                    ("opencode_go", "OC"),
+                    ("openrouter", "OA"),
+                ] {
+                    let Some(snapshot) = clis.get(cli) else {
+                        continue;
+                    };
+                    if snapshot.get("enabled").and_then(Value::as_bool) != Some(true) {
+                        continue;
+                    }
+                    if usable_cli_account(snapshot) {
+                        tags.push(format!("{prefix}1"));
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("{tags:?}");
+    tags
 }
 
 /// Cycle the failover target of the selected live Codex consoles under the lock.
@@ -164,6 +246,7 @@ pub fn cycle_failover_targets(
             .get_mut("sessions")
             .and_then(Value::as_object_mut)
             .ok_or_else(|| format!("{} has no sessions object", registry_path.display()))?;
+        let tags = available_cli_tags(home, &ids);
         let mut records = Vec::new();
         for (key, row) in sessions.iter_mut() {
             if row.get("kind").and_then(Value::as_str) != Some("codex") {
@@ -177,8 +260,8 @@ pub fn cycle_failover_targets(
             {
                 continue;
             }
-            let tags = row.get("session_tags").and_then(Value::as_array);
-            if tags.is_some_and(|tags| {
+            let row_tags = row.get("session_tags").and_then(Value::as_array);
+            if row_tags.is_some_and(|tags| {
                 tags.iter()
                     .any(|tag| tag.as_str() == Some(TRANSFERRED_SOURCE_SESSION_TAG))
             }) {
@@ -188,20 +271,18 @@ pub fn cycle_failover_targets(
             if current <= 0 || (!all && Some(current) != wanted) {
                 continue;
             }
-            let choices: Vec<String> = ids
+            let current_tag = format!("CX{current}");
+            let choices: Vec<String> = tags
                 .iter()
-                .filter(|id| **id != current)
-                .map(|id| format!("CX{id}"))
+                .filter(|tag| **tag != current_tag)
+                .cloned()
                 .collect();
-            let next = next_choice(&target_tag(row), &choices).and_then(|tag| {
-                tag.strip_prefix("CX")
-                    .and_then(|digits| digits.parse::<i64>().ok())
-            });
-            store_target(row, next);
+            let next = next_choice(&target_tag(row), &choices);
+            let target = store_target(row, &current_tag, next.as_deref());
             records.push(json!({
                 "session_id": row.get("id").cloned().unwrap_or(Value::String(key.clone())),
-                "from": format!("CX{current}"),
-                "target": next.unwrap_or(0),
+                "from": current_tag,
+                "target": target,
             }));
         }
         // Same temp name ACC's locked_registry uses: registry.json -> registry.tmp.
@@ -299,6 +380,17 @@ mod tests {
         result
     }
 
+    /// Write a poller status.json fixture with extra CLI entries.
+    /// Parameters: home - isolated home; clis - the `clis` object to publish.
+    /// Returns: None.
+    fn write_status(home: &Path, clis: &Value) {
+        println!("home={home:?}, clis={clis}");
+        let path = crate::poller::status_path(Some(home));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, json!({"clis": clis}).to_string()).unwrap();
+        println!("None");
+    }
+
     fn fixture_sessions() -> Value {
         json!({
             "sess-cx2-a": {"id": "sess-cx2-a", "kind": "codex", "tmux_name": "acc-a",
@@ -385,6 +477,63 @@ mod tests {
         assert!(registry["sessions"]["sess-moved"]
             .get(FAILOVER_FIELD)
             .is_none());
+        println!("None");
+    }
+
+    #[test]
+    fn single_cycles_past_codex_to_other_verified_cli_tags() {
+        println!("parameters=none");
+        let sandbox = Sandbox::new();
+        write_state(&sandbox.home, &fixture_sessions());
+        write_status(
+            &sandbox.home,
+            &json!({"codex": {"enabled": true},
+                "vibe": {"enabled": true, "available": true, "authenticated": true}}),
+        );
+        // CX2 consoles: first click -> CX1, second -> VB1 (string tag), third -> off.
+        let first = cycle_failover_targets("single", Some("2"), &sandbox.home).unwrap();
+        assert_eq!(first[0]["target"], json!(1));
+        let second = cycle_failover_targets("single", Some("2"), &sandbox.home).unwrap();
+        assert_eq!(second[0]["target"], json!("VB1"));
+        let registry = read_registry(&sandbox.home);
+        assert_eq!(
+            registry["sessions"]["sess-cx2-a"][CLI_FAILOVER_FIELD],
+            json!("VB1"),
+            "non-Codex destinations persist as a badge tag"
+        );
+        assert!(registry["sessions"]["sess-cx2-a"]
+            .get(FAILOVER_FIELD)
+            .is_none());
+        let third = cycle_failover_targets("single", Some("2"), &sandbox.home).unwrap();
+        assert_eq!(third[0]["target"], json!(0), "off after the last choice");
+        let registry = read_registry(&sandbox.home);
+        assert!(registry["sessions"]["sess-cx2-a"]
+            .get(CLI_FAILOVER_FIELD)
+            .is_none());
+        assert_eq!(
+            registry["sessions"]["sess-cx1"][FAILOVER_FIELD],
+            json!(2),
+            "untouched"
+        );
+        println!("None");
+    }
+
+    #[test]
+    fn disabled_or_unverified_clis_are_not_choices() {
+        println!("parameters=none");
+        let sandbox = Sandbox::new();
+        write_status(
+            &sandbox.home,
+            &json!({"vibe": {"enabled": false, "available": true, "authenticated": true},
+                "grok": {"enabled": true, "available": true, "authenticated": true, "stale": true},
+                "claude_code": {"enabled": true, "available": true, "authenticated": true}}),
+        );
+        let tags = available_cli_tags(&sandbox.home, &[1, 2]);
+        assert_eq!(
+            tags,
+            vec!["CX1".to_string(), "CX2".to_string(), "CC1".to_string()],
+            "only enabled, usable CLIs join the choices, in KIND_TO_CLI order"
+        );
         println!("None");
     }
 
