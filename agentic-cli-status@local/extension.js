@@ -26,9 +26,9 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 //   - log()                  Centralized, level-aware journal logging helper.
 //   - AgenticCliStatusButton Panel button: per-CLI colored segments + details
 //     menu opened by right-click; each Codex instance is its own tile —
-//     left-click cycles that instance's failover target, Alt+left-click
-//     applies it to every instance, via the poller's codex-failover-click
-//     subcommand.
+//     hovering a tile selects only that instance, left-click cycles the
+//     selected tile's failover target, Alt+left-click applies it to every
+//     instance, via the poller's codex-failover-click subcommand.
 //   - AgenticCliStatusExtension  Lifecycle: enable/disable, file monitor, timer.
 
 // Fallback-timer bounds mirror the poller's poll_interval_seconds validation
@@ -814,6 +814,29 @@ function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_
 }
 
 /**
+ * Track the hover-selected Codex tile for the next click.
+ *
+ * Hovering a tile selects only that instance (the first step of the
+ * click-to-cycle flow); leaving a tile clears the selection only when no
+ * other tile took over in the meantime.
+ *
+ * @param {?string} current - currently hovered instance id, or null.
+ * @param {string} id - tile instance id whose hover state changed.
+ * @param {boolean} hovered - the tile's new hover state.
+ * @returns {?string} The new hovered instance id, or null.
+ */
+function hoveredTileSelect(current, id, hovered) {
+  print(`current=${current}, id=${id}, hovered=${hovered}`);
+  let result = current;
+  if (hovered)
+    result = id;
+  else if (current === id)
+    result = null;
+  print(result);
+  return result;
+}
+
+/**
  * Map a click x-coordinate onto a Codex instance tile.
  *
  * @param {Array<{id: string, x: number, width: number}>} tiles - Tile boxes
@@ -1195,6 +1218,10 @@ class AgenticCliStatusButton extends PanelMenu.Button {
   _init() {
     print(`self=${this}`);
     super._init(0.5, 'Agentic CLI Status');
+    // Hover selects a single CXn tile, never the whole button: the button
+    // itself stops tracking hover and each tile tracks its own hover state.
+    this.track_hover = false;
+    this._hoveredInstanceId = null;
     this._codexTracking = new Map();
     this._codexFlashId = 0;
     this._codexStatus = null;
@@ -1225,14 +1252,15 @@ class AgenticCliStatusButton extends PanelMenu.Button {
 
   /** Handle one stage-level click that landed on this button.
      *
-     * Right-click toggles the details menu; plain left-click on a Codex
-     * instance tile cycles that instance's failover target through the
-     * available accounts (mirroring the CLI-side banner's left-click) and
-     * Alt+left-click applies the change to every instance. Called from the
-     * stage's captured-event handler (a vfunc_event override on this
-     * PanelMenu.Button subclass is not reliably invoked by this Shell build),
-     * so every left/right press on the button is consumed before the native
-     * left-click menu can open.
+     * Right-click toggles the details menu; plain left-click cycles the
+     * failover target of the clicked (or hover-selected) Codex instance
+     * through the available accounts (mirroring the CLI-side banner's
+     * left-click) and Alt+left-click applies the change to every instance.
+     * Called from the stage's captured-event handler (a vfunc_event override
+     * on this PanelMenu.Button subclass is not reliably invoked by this Shell
+     * build), so every left/right press on the button is consumed before the
+     * native left-click menu can open. When no event actor is reported, the
+     * click falls back to the button's own on-screen box.
      *
      * Parameters: self - button instance; event - incoming Clutter event.
      * Returns: true when the click was consumed.
@@ -1248,8 +1276,15 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       let actor = global.stage.get_event_actor(event);
       while (actor && actor !== this)
         actor = actor.get_parent();
-      if (actor !== this)
-        return false;
+      if (actor !== this) {
+        // Some Shell builds report no event actor during capture; fall back
+        // to the button's own on-screen box so the click still lands.
+        const [bx, by] = this.get_transformed_position();
+        const [ex, ey] = event.get_coords();
+        if (ex < bx || ex >= bx + this.get_width() ||
+            ey < by || ey >= by + this.get_height())
+          return false;
+      }
       if (button === 3) {
         // Right-click opens the details menu; left-click never does.
         this.menu.toggle();
@@ -1270,6 +1305,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         return {id, x: tx, width: label.get_width()};
       });
       let instanceId = codexInstanceIdAtX(tiles, x);
+      if (instanceId == null)
+        instanceId = this._hoveredInstanceId;
       if (instanceId == null)
         instanceId = this._codexStatus?.clis?.codex?.selected ?? 1;
       this._runCodexFailoverClick(instanceId, all);
@@ -1339,7 +1376,12 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       const id = String(instance?.id ?? snapshot?.selected ?? 1);
       const label = new St.Label({
         y_align: Clutter.ActorAlign.CENTER,
-        style_class: instance?.stale ? 'acs-segment acs-stale' : 'acs-segment',
+        reactive: true,
+        track_hover: true,
+        style_class: instance?.stale ? 'acs-segment acs-tile acs-stale' : 'acs-segment acs-tile',
+      });
+      label.connect('notify::hover', () => {
+        this._hoveredInstanceId = hoveredTileSelect(this._hoveredInstanceId, id, label.hover);
       });
       let markup = codexInstanceTileMarkup(instance, snapshot, count, nowEpoch);
       if (bright && !instance?.error)

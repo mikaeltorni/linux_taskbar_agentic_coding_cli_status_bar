@@ -23,6 +23,13 @@
   color: #9a9996;
 }
 
+/* A hovered Codex instance tile is the selected click target: only that
+   tile highlights (the button itself does not track hover). */
+.acs-tile:hover {
+  background-color: rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+}
+
 .acs-forecast-site-label {
   max-width: 34em;
 }

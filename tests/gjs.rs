@@ -236,6 +236,7 @@ fn agentic_results() -> Option<Value> {
         "codexInstanceTileMarkup",
         "failoverTagText",
         "failoverTargetMarkup",
+        "hoveredTileSelect",
         "codexInstanceIdAtX",
         "codexFailoverClickArgv",
         "codexForecastPrefixMarkup",
@@ -699,6 +700,10 @@ fn codex_failover_click_tiles() {
         combined.contains(">CX2 ") && combined.contains("→CX1"),
         "{combined}"
     );
+    assert_eq!(js["hover_select_enter"], "2");
+    assert!(js["hover_select_leave"].is_null());
+    assert_eq!(js["hover_select_takeover"], "2");
+    assert_eq!(js["hover_select_other_leave"], "2");
     assert_eq!(js["click_hit_second_tile"], "2");
     assert_eq!(js["click_hit_first_tile_edge"], "1");
     assert!(js["click_miss_outside_tiles"].is_null());
@@ -749,9 +754,14 @@ fn codex_failover_click_tiles() {
     assert!(source.contains("handlePanelClick(event)"));
     assert!(source.contains("global.stage.connect('captured-event'"));
     assert!(source.contains("global.stage.get_event_actor(event)"));
+    assert!(source.contains("this.get_transformed_position()"));
     assert!(source.contains("state & MOD1_MASK"));
     assert!(source.contains("this.menu.toggle()"));
     assert!(source.contains("codexInstanceIdAtX(tiles, x)"));
+    assert!(source.contains("this._hoveredInstanceId"));
+    assert!(source.contains("hoveredTileSelect("));
+    assert!(source.contains("track_hover = false"));
+    assert!(source.contains("acs-tile"));
     assert!(source.contains("Gio.Subprocess.new(argv"));
     assert!(
         source.contains("Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE")
@@ -789,6 +799,10 @@ fn codex_failover_panel_click_routing() {
         const button = new Button();
         button._segments = new Map([['codex', {{visible: true}}]]);
         button._codexStatus = {{clis: {{codex: {{selected: 2}}}}}};
+        button._hoveredInstanceId = null;
+        button.get_transformed_position = () => [1200, 4290];
+        button.get_width = () => 400;
+        button.get_height = () => 48;
         const tile1 = {{get_transformed_position: () => [1200, 4290], get_width: () => 120}};
         const tile2 = {{get_transformed_position: () => [1330, 4290], get_width: () => 110}};
         button._codexTiles = new Map([['1', tile1], ['2', tile2]]);
@@ -808,15 +822,24 @@ fn codex_failover_panel_click_routing() {
         assertEq(button.handlePanelClick(mkEvent(1, 9, 1350)), true, 'shift+alt click consumed');
         // Left-click outside every tile falls back to the selected instance.
         assertEq(button.handlePanelClick(mkEvent(1, 0, 2000)), true, 'fallback consumed');
+        // A hover-selected tile wins over the selected-instance fallback when
+        // the click lands outside every tile.
+        button._codexStatus = {{clis: {{codex: {{selected: 1}}}}}};
+        button._hoveredInstanceId = '2';
+        assertEq(button.handlePanelClick(mkEvent(1, 0, 2000)), true, 'hover fallback consumed');
+        button._hoveredInstanceId = null;
+        button._codexStatus = {{clis: {{codex: {{selected: 2}}}}}};
         // Right-click toggles the details menu instead of any left-click.
         assertEq(button.handlePanelClick(mkEvent(3, 0, 1350)), true, 'right click consumed');
         assertEq(button.menu.toggles, 1, 'right click opened the menu');
         // Middle click is not consumed.
         assertEq(button.handlePanelClick(mkEvent(2, 0, 1350)), false, 'middle click propagates');
-        // Click on another actor is not consumed.
+        // Click on another actor outside the button box is not consumed...
         child.get_parent = () => null;
-        assertEq(button.handlePanelClick(mkEvent(1, 0, 1350)), false, 'foreign actor propagates');
-        assertEq(button.handlePanelClick(mkEvent(3, 0, 1350)), false, 'foreign right click propagates');
+        assertEq(button.handlePanelClick(mkEvent(1, 0, 5000)), false, 'foreign actor outside the box propagates');
+        assertEq(button.handlePanelClick(mkEvent(3, 0, 5000)), false, 'foreign right click propagates');
+        // ...but without a reported actor the button's own box still counts.
+        assertEq(button.handlePanelClick(mkEvent(1, 0, 1350)), true, 'box fallback consumes');
         child.get_parent = () => button;
         // Codex hidden -> left-click is still consumed (no native menu) but
         // cycles nothing; right-click still opens the menu.
@@ -833,7 +856,7 @@ fn codex_failover_panel_click_routing() {
     let result = run_gjs(&[], &probe);
     assert_eq!(
         result["calls"],
-        serde_json::json!([["2", false], ["1", true], ["2", true], [2, false]])
+        serde_json::json!([["2", false], ["1", true], ["2", true], [2, false], ["2", false], ["2", false]])
     );
     assert_eq!(result["toggles"], serde_json::json!(2));
     println!("None");
