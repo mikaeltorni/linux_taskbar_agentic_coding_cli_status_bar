@@ -76,8 +76,10 @@ Claude's third value is its active model-scoped weekly limit (currently
 Fable) when `/usage` exposes one. **Right-click** the indicator opens a
 details menu with each window's remaining budget, plan, and reset time.
 
-Each Codex account is its own clickable tile. **Left-click** a `CXN` tile
-cycles the failover target of the ACC consoles running on that instance
+Each Codex account is its own clickable tile. **Hover** a `CXN` tile first
+selects only that instance (just the tile highlights, never the whole
+indicator); the following **left-click** cycles the failover target of the
+ACC consoles running on that instance
 through every verified account and CLI — `CX1` → `CX2` → `VB1` → off —
 exactly like the left-click on the CLI window's top-left banner, e.g.
 `CX2` → `CX1` shown on the tile as `CX2 12→CX1` (or `CX2 12→VB1` for a
@@ -93,7 +95,9 @@ releases the shared `registry.lock` before printing its JSON result. Taskbar
 clicks discard the helper's output and check its exit status asynchronously,
 so an unread output stream cannot hold up an ACC session launch. ACC applies
 the persisted destination when the rate limit is hit. A plain left-click
-never opens the details menu; that is the right-click's job.
+never opens the details menu; that is the right-click's job. If the Shell
+reports no event actor for a click, the handler falls back to the button's
+own on-screen box, so clicks on the indicator always land.
 Codex's manual-reset allowance is refreshed independently for each account
 through the installed CLI's read-only `account/rateLimits/read` metadata request
 normally once a minute. At a known five-hour or weekly reset, the poller reads
