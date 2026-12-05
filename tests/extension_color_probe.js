@@ -389,6 +389,10 @@ const results = {
       {id: 2, failover_target: 1, windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},
     ],
   }, NOW),
+  hover_select_enter: hoveredTileSelect(null, '2', true),
+  hover_select_leave: hoveredTileSelect('2', '2', false),
+  hover_select_takeover: hoveredTileSelect('1', '2', true),
+  hover_select_other_leave: hoveredTileSelect('2', '1', false),
   click_hit_second_tile: codexInstanceIdAtX(
     [{id: '1', x: 0, width: 50}, {id: '2', x: 54, width: 50}], 70),
   click_hit_first_tile_edge: codexInstanceIdAtX(
