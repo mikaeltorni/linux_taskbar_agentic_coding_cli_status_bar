@@ -3448,7 +3448,7 @@ class AccModelStatusButton extends PanelMenu.Button {
      * Returns: EVENT_PROPAGATE so the press still reaches the rest of the system.
      */
     _onRecoveryStageEvent(stage, event) {
-        print(`this=${this} event=${event}`);
+        print(`this=${this} stage=${stage} event=${event}`);
         let result = Clutter.EVENT_PROPAGATE;
         if (event.type() === Clutter.EventType.BUTTON_PRESS) {
             const popup = this._panelRecoveryPopup || this._panelQuestionPopup;
