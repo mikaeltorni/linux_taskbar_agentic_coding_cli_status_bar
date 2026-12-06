@@ -44,6 +44,8 @@ const UNREAD_FILENAME = 'model-status-unread.json';
 /** Saved taskbar visibility choices for tracked instances. */
 const HIDDEN_PANEL_FILENAME = 'model-status-hidden-instances.json';
 const PANEL_SLOT_PREFIX = 'panel-slot:';
+/** Refresh Phrase Automation's live hover while the tile stays under the pointer. */
+const TASK_HOVER_TARGET_REFRESH_US = 500_000;
 /** Tracker state directory relative to the user's state home. */
 const STATE_DIR_NAME = 'codex-agent-tracker';
 /** Environment override honored by the tracker (and therefore by us). */
@@ -2217,10 +2219,11 @@ class AccModelStatusButton extends PanelMenu.Button {
             this._taskHoverCell = cell;
             this._taskHoverSessionId = sessionId;
         }
+        this._taskHoverAgent = agent;
         const inlineDetail = cell._amsRecoveryDetail;
         if (inlineDetail) {
             if (!keepBinding && sessionId && inlineDetail._amsTitle)
-                this._watchTaskRename(inlineDetail._amsTitle, sessionId, agent.windowSequence);
+                this._watchTaskKeys(inlineDetail._amsTitle, agent, sessionId);
         } else {
             const item = this._agentMenuItem(agent, provider, codexInstanceCount, false);
             item.add_style_class_name('ams-task-hover-content');
@@ -2236,7 +2239,7 @@ class AccModelStatusButton extends PanelMenu.Button {
                 content.add_child(item);
                 this._taskHoverPopup = this._openTaskHoverPopup(cell, content);
                 if (sessionId && item._amsTitle)
-                    this._watchTaskRename(item._amsTitle, sessionId, agent.windowSequence);
+                    this._watchTaskKeys(item._amsTitle, agent, sessionId);
             }
             this._taskHoverItem = item;
         }
@@ -2271,6 +2274,11 @@ class AccModelStatusButton extends PanelMenu.Button {
         const preview = {cell, sessionId, held: false};
         this._taskPromptPreview = preview;
         const tick = () => {
+            const now = GLib.get_monotonic_time();
+            if (now >= (preview.nextTargetRefresh ?? 0)) {
+                preview.nextTargetRefresh = now + TASK_HOVER_TARGET_REFRESH_US;
+                this._publishTaskHotkeyTarget();
+            }
             const [, , modifiers] = global.get_pointer();
             const superMask = Clutter.ModifierType.MOD4_MASK | Clutter.ModifierType.SUPER_MASK;
             const held = cell.hover && !this.menu.isOpen && Boolean(modifiers & superMask);
@@ -2353,7 +2361,9 @@ class AccModelStatusButton extends PanelMenu.Button {
             width: Math.min(780, Math.floor(area.width * 0.8)),
             style: `max-height: ${Math.floor(area.height * 0.6)}px;`,
         });
-        scroll.set_child(label);
+        const promptBody = new St.BoxLayout({vertical: true});
+        promptBody.add_child(label);
+        scroll.set_child(promptBody);
         preview.scroll = scroll;
         if (this._taskHoverPopup)
             this._taskHoverPopup.bin.get_child().insert_child_at_index(scroll, 0);
@@ -2399,6 +2409,53 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
+    /** Publish the exact live hover identity to Phrase Automation's input loop.
+     * Parameters: this - status button owning the hover and current task.
+     * Returns: undefined.
+     */
+    _publishTaskHotkeyTarget() {
+        print(`this=${this}`);
+        const agent = this._taskHoverAgent;
+        const active = this._taskHoverCell?.hover && !this._taskRename &&
+            !this._taskConfirmation && !this.menu.isOpen && this._taskHoverSessionId;
+        const target = active && agent?.tmux_name ? {
+            session_id: this._taskHoverSessionId,
+            tmux_name: agent.tmux_name,
+            title: agent.title || '',
+            kind: agent.kind || '',
+            worktree: agent.worktree || '',
+        } : null;
+        if (target || this._taskHoverTargetSent) {
+            this._taskHoverTargetSent = Boolean(target);
+            this._sendTaskbarInput(`hover\n${JSON.stringify(target)}`);
+        }
+        print(undefined);
+    }
+
+    /** Send a local input message to Phrase Automation's existing review socket.
+     * Parameters: this - status button; message - hover update or committed-review identity.
+     * Returns: undefined.
+     */
+    _sendTaskbarInput(message) {
+        print(`this=${this} message=${message}`);
+        let socket;
+        try {
+            const runtime = GLib.get_user_runtime_dir();
+            const suffix = GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, runtime, -1);
+            const bytes = new TextEncoder();
+            const address = Gio.UnixSocketAddress.new_with_type(bytes.encode(`acc-terminal-review-${suffix}`),
+                Gio.UnixSocketAddressType.ABSTRACT);
+            socket = Gio.Socket.new(Gio.SocketFamily.UNIX, Gio.SocketType.DATAGRAM, Gio.SocketProtocol.DEFAULT);
+            socket.set_blocking(false);
+            socket.send_to(address, bytes.encode(message), null);
+        } catch {
+            // Phrase Automation can be disabled or recovering its input devices.
+        } finally {
+            socket?.close();
+        }
+        print(undefined);
+    }
+
     /** Remove the anchored preview and release its keyboard and pointer handlers.
      * Parameters: this - status button owning the optional preview.
      * Returns: undefined.
@@ -2418,6 +2475,9 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._taskHoverItem = null;
         this._taskHoverCell = null;
         this._taskHoverSessionId = null;
+        this._taskHoverAgent = null;
+        if (this._taskHoverTargetSent)
+            this._publishTaskHotkeyTarget();
     }
 
     /** Release an active rename shortcut and any modal focus it acquired.
@@ -2431,8 +2491,10 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._taskRenameBinding = null;
         if (binding) {
             global.display.disconnect(binding.signal);
-            global.display.ungrab_accelerator(binding.action);
-            Main.wm.allowKeybinding(Meta.external_binding_name_for_action(binding.action), Shell.ActionMode.NONE);
+            for (const action of binding.actions.keys()) {
+                global.display.ungrab_accelerator(action);
+                Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NONE);
+            }
         }
         print(undefined);
     }
@@ -2455,31 +2517,50 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Watch F2 only while a registered instance's preview is visible.
-     * Parameters: this - status button; label - preview title actor; sessionId - stable ACC session id;
-     * sequence - stable identifier of the Shell window matched to that session.
+    /** Bind Shell-owned console shortcuts for the currently hovered tile.
+     * Parameters: this - status button; label - preview title actor; agent - hovered task;
+     * sessionId - stable ACC session id.
      * Returns: undefined.
      */
-    _watchTaskRename(label, sessionId, sequence) {
-        print(`this=${this} label=${label} sessionId=${sessionId} sequence=${sequence}`);
-        const action = global.display.grab_accelerator('F2', Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
-        if (action) {
-            Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NORMAL);
+    _watchTaskKeys(label, agent, sessionId) {
+        print(`this=${this} label=${label} agent=${agent} sessionId=${sessionId}`);
+        const actions = new Map();
+        const keys = new Map([
+            ['F2', 'rename'], ['<Shift>F2', 'clear'], ['F3', 'review'],
+            ['<Super>F2', 'rename'], ['<Super><Shift>F2', 'clear'], ['<Super>F3', 'review'],
+        ]);
+        for (const [key, operation] of keys) {
+            const action = global.display.grab_accelerator(key, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
+            if (action) {
+                actions.set(action, operation);
+                Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NORMAL);
+            }
+        }
+        if (actions.size) {
             const signal = global.display.connect('accelerator-activated', (_display, selected) => {
-                if (selected === action && this._taskHoverCell?.hover && !this._taskRename)
-                    this._beginTaskRename(this._taskRenameBinding.label, sessionId);
+                const operation = actions.get(selected);
+                if (!operation || !this._taskHoverCell?.hover || this._taskRename || this._taskConfirmation)
+                    return;
+                if (operation === 'review') {
+                    const identity = this._taskHoverAgent.note_id || this._taskHoverAgent.tmux_name;
+                    if (identity)
+                        this._sendTaskbarInput(identity);
+                } else {
+                    this._beginTaskRename(this._taskRenameBinding.label, sessionId, operation === 'clear');
+                }
             });
-            this._taskRenameBinding = {action, signal, label, sessionId, sequence};
+            this._taskRenameBinding = {actions, signal, label, sessionId, sequence: agent.windowSequence};
         }
         print(undefined);
     }
 
     /** Replace the title label with a focused entry in the existing hover row.
-     * Parameters: this - status button; label - current title actor; sessionId - stable ACC session id.
+     * Parameters: this - status button; label - current title actor; sessionId - stable ACC session id;
+     * clear - whether to open with an empty draft.
      * Returns: undefined.
      */
-    _beginTaskRename(label, sessionId) {
-        print(`this=${this} label=${label} sessionId=${sessionId}`);
+    _beginTaskRename(label, sessionId, clear) {
+        print(`this=${this} label=${label} sessionId=${sessionId} clear=${clear}`);
         const editor = this._taskRename = {};
         const grab = Main.pushModal(global.stage, {actionMode: Shell.ActionMode.POPUP});
         if (!(grab.get_seat_state() & Clutter.GrabState.KEYBOARD)) {
@@ -2489,10 +2570,11 @@ class AccModelStatusButton extends PanelMenu.Button {
             return;
         }
 
+        this._publishTaskHotkeyTarget();
         const popup = this._taskHoverPopup || this._panelRecoveryPopup;
         const wasReactive = popup.reactive;
         const entry = new St.Entry({
-            text: label.text,
+            text: clear ? '' : label.text,
             accessible_name: 'Task title',
             style_class: 'ams-task-title-entry',
             y_align: Clutter.ActorAlign.CENTER,
@@ -2546,6 +2628,8 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._endTaskRename();
         if (!this._taskHoverCell?.hover)
             this._hideTaskHover();
+        else
+            this._publishTaskHotkeyTarget();
         if (submit)
             this._renameTask(sessionId, draft);
         print(undefined);

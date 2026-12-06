@@ -42,3 +42,19 @@ Shell from the command passed to the launcher so its children stay in the
 bounded test service. The launcher's short private XDG cache avoids an IBus
 socket bind loop with long worktree paths. Use absolute paths for any test
 artifacts that need to survive teardown.
+
+## ACC taskbar hover and console shortcuts
+
+Keep the hovered tile as the common target for the inline rename, committed
+review, Super prompt preview, and Phrase Automation's console function keys.
+The preview reads `agent-command-center prompt-history --session-id ID --json`
+on demand and keeps full text and line breaks. Put the first and latest prompts
+and the intervening count above the ordinary status details. Preserve wheel
+scrolling and clear the preview and keyboard target when the pointer leaves.
+
+The extension owns its F2/F3 bindings. Phrase Automation owns its console
+key map and receives the same hovered identity through its local input
+socket. When changing a shortcut, update the owner and exercise the real
+hover dispatch in `tests/task_hover.js` and the Phrase Automation router
+checks. Include duplicate titles, hover cleanup, and a focused window
+different from the hovered target when checking session-scoped actions.
