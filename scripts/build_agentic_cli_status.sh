@@ -34,7 +34,7 @@ log() { printf '[build_agentic_cli_status] %s\n' "$*" >&2; }
 usage() {
   printf 'parameters=none\n' >&2
   cat >&2 <<'EOF'
-Usage: bash scripts/build_agentic_cli_status.sh [--print] [--bin agentic-cli-status|harbor-taskbar]
+Usage: bash scripts/build_agentic_cli_status.sh [--print] [--bin agentic-cli-status|harbor-taskbar|acc-popup-clicks]
 
 Build the agentic-cli-status release binary into dist/agentic-cli-status.
 With --print, also write the absolute binary path to stdout.
@@ -47,7 +47,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --print) PRINT_ONLY=1; shift ;;
     --bin)
-      case "${2:-}" in agentic-cli-status|harbor-taskbar) BUILD_NAME="$2";; *) log "Invalid binary"; exit 1;; esac
+      case "${2:-}" in agentic-cli-status|harbor-taskbar|acc-popup-clicks) BUILD_NAME="$2";; *) log "Invalid binary"; exit 1;; esac
       shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) log "Unknown argument: $1"; usage; exit 1 ;;

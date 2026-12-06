@@ -414,6 +414,7 @@ for asset in extension.js stylesheet.css; do
     echo "FAIL: model status bar must install the current $asset"
   fi
 done
+assert_file_exists "$TARGET_HOME/.local/share/gnome-shell/extensions/acc-model-status@local/acc-popup-clicks" "X11 popup click observer must deploy"
 assert_file_exists "$TARGET_HOME/.local/bin/harbor-taskbar" "Harbor observer must be installed"
 assert_file_exists "$TARGET_HOME/.local/share/gnome-shell/extensions/acc-model-status@local/harbor.js" "Harbor taskbar module must deploy"
 assert_file_contains "$TARGET_HOME/.config/systemd/user/harbor-taskbar.service" 'ExecStart=%h/.local/bin/harbor-taskbar' "Harbor observer must be a standalone native service"
