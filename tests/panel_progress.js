@@ -216,7 +216,7 @@ ${snippets.join('\n')}
     class Destroyer extends St.BoxLayout { _closeSearch = () => {}; _hideTaskConfirmation = () => {}; ${declaration('_hideTaskHover', true)} ${declaration('destroy', true)} }
     return {agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
         Destroyer, paintPanelWorkspaceSeparator,
-        updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_minimizeHiddenTaskWindow', '_minimizeHiddenTaskWindows', '_togglePanelRecovery', '_showPanelRecovery', '_destroyPanelRecoveryPopup', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
+        updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_minimizeHiddenTaskWindow', '_minimizeHiddenTaskWindows', '_togglePanelRecovery', '_showPanelRecovery', '_onRecoveryStageEvent', '_destroyPanelRecoveryPopup', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
             '_toggleSearch', '_openSearch', '_closeSearch', '_moveSearchSelection', '_activateSearchSelection',
             ...(source.includes('\n    _updatePanelTaskEstimate(') ? ['_updatePanelTaskEstimate'] : []),
             ...(source.includes('\n    _renderWorkspaceAttention(') ? ['_renderWorkspaceAttention'] : [])].map(name => declaration(name, true)).join(',')}}};`);
@@ -1785,6 +1785,28 @@ check(openAfterSwitch.destroyed && recoveryPointers.every(popup => popup.destroy
     'closing the last hidden task in an open workspace removes its popup');
 print('PASS: W2 to W4 to W2 switches one popup while preserving hidden state.');
 
+// Clicking anywhere outside the recovery box dismisses it; the box and the bar keep it open.
+const dismissButton = Object.assign({_iconsDir: iconsDir, _box: new Actor(), _syncTaskHover: () => {}}, owners.updater);
+dismissButton._updatePanelProgress(hidePayload, false);
+for (const task of hideTasks) {
+    const taskCell = dismissButton._panelProgressBars.get(task.session_id).get_parent();
+    taskCell['button-press-event'](taskCell, ctrlClick);
+}
+workspaceTarget(dismissButton, 2)['button-press-event'](workspaceTarget(dismissButton, 2), leftClick);
+const dismissRecovery = recoveryPointers.at(-1);
+check(dismissRecovery.visible && dismissButton._recoveryWorkspace === 2, 'recovery box is open for W2');
+const stagePress = target => captured['captured-event'](captured,
+    {type: () => Clutter.EventType.BUTTON_PRESS, target});
+check(stagePress(recoveryCells(dismissRecovery)[0]) === Clutter.EVENT_PROPAGATE && !dismissRecovery.destroyed,
+    'a click inside the recovery box keeps it open');
+check(stagePress(workspaceTarget(dismissButton, 4)) === Clutter.EVENT_PROPAGATE && !dismissRecovery.destroyed,
+    'a click on the taskbar keeps the recovery box open');
+check(stagePress(new Actor()) === Clutter.EVENT_PROPAGATE && dismissRecovery.destroyed &&
+    dismissButton._recoveryWorkspace === null,
+    'a click anywhere else dismisses the recovery box and still propagates');
+check(!captured['captured-event'], 'dismissal releases the stage click watcher');
+print('PASS: outside click dismisses the workspace recovery box, inside and taskbar clicks keep it.');
+
 // Count hidden tasks independently for each workspace, including while recovery is open.
 const countButton = Object.assign({_iconsDir: iconsDir, _box: new Actor(), _syncTaskHover: () => {}}, owners.updater);
 const countTasks = [...hideTasks, {session_id: 'hide-c', workspace: 2, phase: 'DONE'}];
@@ -2056,6 +2078,35 @@ workspaceTarget(questionButton, 2)['button-press-event'](workspaceTarget(questio
 check(!questionButton._panelRecoveryPopup && !questionButton._panelQuestionPopup,
     'a question answered while a workspace is expanded stays gone when that workspace closes');
 print('PASS: W2 and W4 take precedence, and pending questions return on close.');
+
+// An outside click hides the automatic question row until the question set changes.
+const qButton = Object.assign({_iconsDir: iconsDir, _box: new Actor(), _syncTaskHover: () => {},
+    _focusAgent: () => {}}, owners.updater);
+const qAsking = {session_id: 'q-ask', note_id: 'q-note', windowSequence: 30, kind: 'vibe',
+    workspace: 5, phase: 'ATTN', phase_reason: 'awaiting-user-answer'};
+const qOther = {session_id: 'q-other', note_id: 'q-other-note', workspace: 2, phase: 'DONE'};
+const qPayload = extra => ({providers: [{kind: 'vibe', agents: extra ? [qAsking, qOther] : [qAsking]}]});
+qButton._updatePanelProgress(qPayload(false), false);
+const qRow = recoveryPointers.at(-1);
+check(qButton._panelQuestionPopup === qRow && qRow.visible, 'question row opens automatically');
+const qPress = target => captured['captured-event'](captured,
+    {type: () => Clutter.EventType.BUTTON_PRESS, target});
+check(qPress(qRow.children[0]) === Clutter.EVENT_PROPAGATE && !qRow.destroyed,
+    'a click inside the question row keeps it open');
+check(qPress(new Actor()) === Clutter.EVENT_PROPAGATE && qRow.destroyed && !qButton._panelQuestionPopup,
+    'a click anywhere else hides the question row');
+qButton._updatePanelProgress(qPayload(true), false);
+check(!qButton._panelQuestionPopup && visibleBars(qButton._panelProgress)
+    .some(bar => bar._amsAgent.session_id === 'q-ask'),
+    'a layout change does not re-show the dismissed question row and renders its task normally');
+qAsking.phase = 'RUNNING';
+qAsking.phase_reason = '';
+qButton._updatePanelProgress(qPayload(true), false);
+qAsking.phase = 'ATTN';
+qAsking.phase_reason = 'awaiting-user-answer';
+qButton._updatePanelProgress(qPayload(true), false);
+check(qButton._panelQuestionPopup?.visible, 'a changed question set shows the row again');
+print('PASS: outside click hides the question row until the questions change.');
 
 
 // Replay visibility changes for a Vibe task and another Vibe task with the same title.

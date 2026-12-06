@@ -579,7 +579,9 @@ saved hidden task never opens as a visible window after a reboot. Click the
 workspace label area, such as **W2** or **W4**, to show that workspace's
 hidden instances in a popup above the bar. The target includes the padding around the label across the full
 taskbar height. Click the same area again to close the popup, or click another
-workspace label with hidden tasks to switch to its popup.
+workspace label with hidden tasks to switch to its popup. Clicking the popup
+itself or the taskbar keeps it open; any other click anywhere else on the
+system closes it.
 
 Each hidden session has one row with its task tile and the same details as the
 ACC menu, including its provider, instance badge, project, title, branch, status,

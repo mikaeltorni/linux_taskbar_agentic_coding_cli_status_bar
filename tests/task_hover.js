@@ -375,6 +375,8 @@ const clickAgent = {...registered, session_id: 'click-session', tmux_name: 'acc-
 button._syncTaskHover(clickCell, clickAgent, provider, 3);
 const hoverBox = popups.at(-1);
 check(hoverBox.reactive === true && hoverBox.track_hover === true, 'the hover box itself is clickable');
+check(source.includes('popup.reactive = true') && source.includes('popup.track_hover = true'),
+    'the popup actor is reactive on its own (BoxPointer ctor params only reach the bin)');
 const onStage = stageSignals.get('captured-event');
 check(typeof onStage === 'function', 'an open hover box watches system-wide clicks');
 const press = actor => onStage(stage, {type: () => clutter.EventType.BUTTON_PRESS, actor});
