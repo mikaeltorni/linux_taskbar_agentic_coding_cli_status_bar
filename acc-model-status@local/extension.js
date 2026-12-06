@@ -351,6 +351,54 @@ function saveHiddenPanelTasks(file, hidden) {
     return saved;
 }
 
+/**
+ * Compute the panel identity of one task row.
+ * Parameters: provider - owning provider record; agent - one task row; index - its position in the provider.
+ * Returns: the stable panel key used for hidden-task state and bar lookups.
+ */
+function panelEntryKey(provider, agent, index) {
+    print(`provider=${provider} agent=${agent} index=${index}`);
+    const result = String(agent.session_id || agent.tmux_name || agent.key ||
+        `${PANEL_SLOT_PREFIX}${provider.kind}:${index}`);
+    print(result);
+    return result;
+}
+
+/**
+ * Find the live Shell window bound to a stable sequence.
+ * Parameters: sequence - stable Shell window sequence of a task row.
+ * Returns: the matching Meta.Window, or null when no live window matches.
+ */
+function findWindowBySequence(sequence) {
+    print(`sequence=${sequence}`);
+    const actor = Number.isInteger(sequence)
+        ? global.get_window_actors().find(item => item.meta_window &&
+            item.meta_window.get_stable_sequence() === sequence)
+        : null;
+    const result = actor ? actor.meta_window : null;
+    print(result);
+    return result;
+}
+
+/**
+ * Find the live window sequence published for one panel task key.
+ * Parameters: payload - latest scoped agent snapshot; key - panel task identity.
+ * Returns: the integer stable window sequence, or null when the task has no live window.
+ */
+function panelTaskWindowSequence(payload, key) {
+    print(`payload=${payload} key=${key}`);
+    let result = null;
+    for (const provider of payload?.providers || []) {
+        (provider.agents || []).forEach((agent, index) => {
+            if (result === null && panelEntryKey(provider, agent, index) === key &&
+                Number.isInteger(agent.windowSequence))
+                result = agent.windowSequence;
+        });
+    }
+    print(result);
+    return result;
+}
+
 /** Return existing group-switch values that collide with Alt+Above_Tab. */
 function agentStatusMenuShortcutBindings(bindings) {
     return (Array.isArray(bindings) ? bindings : []).filter(binding =>
@@ -3340,10 +3388,51 @@ class AccModelStatusButton extends PanelMenu.Button {
             nextHidden.add(key);
         else
             nextHidden.delete(key);
+        if (hidden) {
+            // Every hide gesture minimizes the task's CLI window at the same time.
+            const sequence = panelTaskWindowSequence(this._panelProgressPayload, key);
+            if (Number.isInteger(sequence)) {
+                this._minimizedHiddenSequences = this._minimizedHiddenSequences || new Set();
+                this._minimizedHiddenSequences.add(sequence);
+                this._minimizeHiddenTaskWindow(sequence);
+            }
+        }
         if (!this._hiddenPanelFile || !isPersistentPanelTaskKey(key) ||
             saveHiddenPanelTasks(this._hiddenPanelFile, nextHidden)) {
             this._hiddenPanelTasks = nextHidden;
             this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
+        }
+        print(undefined);
+    }
+
+    /** Minimize the CLI window bound to a hidden task when it is still open.
+     * Parameters: this - status button; sequence - stable Shell sequence of the hidden task's window.
+     * Returns: whether a live window was minimized.
+     */
+    _minimizeHiddenTaskWindow(sequence) {
+        print(`this=${this} sequence=${sequence}`);
+        const window = findWindowBySequence(sequence);
+        const minimized = Boolean(window);
+        if (window)
+            window.minimize();
+        print(minimized);
+        return minimized;
+    }
+
+    /** Minimize each hidden task's CLI window the first time its window appears this session.
+     * Parameters: this - status button; entries - current panel entries; hidden - active hidden key set.
+     * Returns: undefined after minimizing every newly seen hidden-task window.
+     */
+    _minimizeHiddenTaskWindows(entries, hidden) {
+        print(`this=${this} entries=${JSON.stringify((entries || []).map(entry => entry.key))} hidden=${JSON.stringify([...hidden])}`);
+        this._minimizedHiddenSequences = this._minimizedHiddenSequences || new Set();
+        for (const entry of entries || []) {
+            const sequence = entry.agent?.windowSequence;
+            if (hidden.has(entry.key) && Number.isInteger(sequence) &&
+                !this._minimizedHiddenSequences.has(sequence)) {
+                this._minimizedHiddenSequences.add(sequence);
+                this._minimizeHiddenTaskWindow(sequence);
+            }
         }
         print(undefined);
     }
@@ -3400,8 +3489,7 @@ class AccModelStatusButton extends PanelMenu.Button {
      */
     _focusAgent(sequence) {
         print(`this=${this} sequence=${sequence}`);
-        const window = global.get_window_actors().find(
-            actor => actor.meta_window && actor.meta_window.get_stable_sequence() === sequence)?.meta_window;
+        const window = findWindowBySequence(sequence);
         if (window?.get_workspace()) {
             this.menu.close();
             Main.activateWindow(window);
@@ -3626,6 +3714,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
     if (!this._panelProgress) {
         this._hiddenPanelFile = this._file?.get_parent().get_child(HIDDEN_PANEL_FILENAME);
         this._hiddenPanelTasks = readHiddenPanelTasks(this._hiddenPanelFile);
+        this._minimizedHiddenSequences = new Set();
         this._panelProgress = new St.BoxLayout({style_class: 'ams-panel-progress'});
         this._panelProgress.connect('destroy', () => this._destroyPanelRecoveryPopup());
         this._panelProgressBars = new Map();
@@ -3642,10 +3731,13 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
     }
     const entries = (payload?.providers || []).flatMap(provider =>
         (provider.agents || []).map((agent, index) => ({provider, agent,
-            key: String(agent.session_id || agent.tmux_name || agent.key || `${PANEL_SLOT_PREFIX}${provider.kind}:${index}`)}))).concat(this._harborEntries || []);
+            key: panelEntryKey(provider, agent, index)}))).concat(this._harborEntries || []);
     const searching = Boolean(this._searchTokens?.length);
     // Hidden sessions can appear as ordinary search results without changing recovery state.
     const hidden = searching ? new Set() : this._hiddenPanelTasks;
+    // Hidden tasks minimize their CLI window the first time the window is seen
+    // this session, which also covers windows restored after system start.
+    this._minimizeHiddenTaskWindows(entries, hidden);
     const displayedEntries = searching
         ? filterAgentEntriesForQuery(entries, this._searchTokens)
         : entries;
