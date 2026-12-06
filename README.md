@@ -85,8 +85,11 @@ exactly like the left-click on the CLI window's top-left banner, e.g.
 `CX2` → `CX1` shown on the tile as `CX2 12→CX1` (or `CX2 12→VB1` for a
 cross-provider target) and in the menu as `Codex [2] main * → CX1`.
 **Alt+left-click** (hold Alt, then click) applies the same change to every
-instance at once (mirroring the Alt+left-click group sync on the CLI-side
-console banners). The new target is painted on the tile immediately after
+instance at once; on the CLI-side console banners a left-click — with or
+without Alt — changes only the clicked console. One instance shows one
+arrow: the click computes the next target from that displayed arrow and
+stores it on every console of the instance, so switching a tile to off
+(no arrow) sticks. The new target is painted on the tile immediately after
 the click, not only after the next poller tick.
 The target is persisted through Agent Command Center's own session registry
 by the poller's `agentic-cli-status codex-failover-click single <id> | all`
