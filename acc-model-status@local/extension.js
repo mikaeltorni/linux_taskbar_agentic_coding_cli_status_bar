@@ -1958,6 +1958,9 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._windowSignals = new Map();
         this._taskHoverClickId = null;
         this._taskHoverLeaveId = null;
+        this._recoveryClickId = null;
+        this._questionPopupQuestionsKey = null;
+        this._questionPopupHiddenFor = null;
 
         this._box = new St.BoxLayout({style_class: 'ams-box panel-status-menu-box'});
         this.add_child(this._box);
@@ -2322,6 +2325,9 @@ class AccModelStatusButton extends PanelMenu.Button {
     _openTaskHoverPopup(cell, content) {
         print(`this=${this} cell=${cell} content=${content}`);
         const popup = new BoxPointer.BoxPointer(St.Side.BOTTOM, {reactive: true, track_hover: true});
+        // BoxPointer's constructor params land on its bin; set the actor itself explicitly.
+        popup.reactive = true;
+        popup.track_hover = true;
         popup.add_style_class_name('popup-menu-boxpointer');
         popup.add_style_class_name('ams-task-hover');
         popup.bin.set_child(content);
@@ -3487,6 +3493,8 @@ class AccModelStatusButton extends PanelMenu.Button {
     _showPanelRecovery(group, label, content, questions = false) {
         print(`this=${this} group=${group} label=${label} content=${content} questions=${questions}`);
         const popup = new BoxPointer.BoxPointer(St.Side.BOTTOM, {reactive: true});
+        // BoxPointer's constructor params land on its bin; set the actor itself explicitly.
+        popup.reactive = true;
         popup.add_style_class_name('popup-menu-boxpointer');
         popup.bin.set_child(content);
         Main.layoutManager.addChrome(popup);
@@ -3498,7 +3506,39 @@ class AccModelStatusButton extends PanelMenu.Button {
         else
             this._panelRecoveryPopup = popup;
         popup.open(BoxPointer.PopupAnimation.NONE);
+        if (this._recoveryClickId)
+            global.stage.disconnect(this._recoveryClickId);
+        this._recoveryClickId = global.stage.connect('captured-event', (_stage, event) =>
+            this._onRecoveryStageEvent(_stage, event));
         print(undefined);
+    }
+
+    /** Dismiss the recovery or question box on any click outside it, keeping the click live.
+     * Clicks inside the box or on the taskbar itself (labels toggle, cells act) keep it open.
+     * Parameters: this - status button; stage - global stage; event - captured input event.
+     * Returns: EVENT_PROPAGATE so the press still reaches the rest of the system.
+     */
+    _onRecoveryStageEvent(stage, event) {
+        print(`this=${this} event=${event}`);
+        let result = Clutter.EVENT_PROPAGATE;
+        if (event.type() === Clutter.EventType.BUTTON_PRESS) {
+            const popup = this._panelRecoveryPopup || this._panelQuestionPopup;
+            if (popup) {
+                const target = stage.get_event_actor(event);
+                const inside = target && (target === popup || popup.contains(target) ||
+                    Boolean(this._panelProgress?.contains(target)));
+                if (!inside) {
+                    if (this._panelRecoveryPopup)
+                        this._recoveryWorkspace = null;
+                    else
+                        this._questionPopupHiddenFor = this._questionPopupQuestionsKey;
+                    // Rebuild so the popup's tracked cells are released with it.
+                    this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
+                }
+            }
+        }
+        print(result);
+        return result;
     }
 
     /** Release external task rows before rebuilding or disabling the bar.
@@ -3507,6 +3547,10 @@ class AccModelStatusButton extends PanelMenu.Button {
      */
     _destroyPanelRecoveryPopup() {
         print(`this=${this}`);
+        if (this._recoveryClickId) {
+            global.stage.disconnect(this._recoveryClickId);
+            this._recoveryClickId = null;
+        }
         this._panelRecoveryPopup?.destroy();
         this._panelRecoveryPopup = null;
         this._panelQuestionPopup?.destroy();
@@ -3796,9 +3840,16 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
                 questions.add(key);
         }
     }
+    const questionsKey = JSON.stringify([...questions].sort());
+    if (questionsKey !== this._questionPopupQuestionsKey) {
+        this._questionPopupQuestionsKey = questionsKey;
+        this._questionPopupHiddenFor = null;
+    }
+    // A dismissed question row renders its tasks as ordinary cells until the set changes.
+    const effectiveQuestions = this._questionPopupHiddenFor === questionsKey ? new Set() : questions;
     const key = JSON.stringify([recoveryWorkspace, searching, groups.map(group => [group.workspace,
         group.entries.map(entry => [entry.key, entry.agent.windowSequence, monitorSortValue(entry.agent.monitor), hidden.has(entry.key),
-            questions.has(entry.key)])])]);
+            effectiveQuestions.has(entry.key)])])]);
     const layoutChanged = key !== this._panelProgressKey;
     // Keep the tiles in place until the pointer leaves. A new task, workspace
     // move, or renumbering can otherwise put another actor under the same click.
@@ -3809,7 +3860,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
         this._destroyPanelRecoveryPopup();
         this._panelProgress.destroy_all_children();
         this._panelProgressBars.clear();
-        const questionRow = questions.size ? new St.BoxLayout({
+        const questionRow = effectiveQuestions.size ? new St.BoxLayout({
             style_class: 'popup-menu-content ams-panel-recovery ams-panel-questions',
             height: 68,
         }) : null;
@@ -3841,7 +3892,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
             let previousMonitor = null;
             for (const entry of group.entries) {
                 const hiddenTask = hidden.has(entry.key);
-                const asking = questions.has(entry.key);
+                const asking = effectiveQuestions.has(entry.key);
                 const target = asking ? questionRow : hiddenTask ? recoveryBox : box;
                 if (!target)
                     continue;
