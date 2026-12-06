@@ -476,13 +476,12 @@ on a clean installation. System-wide retention and recovery commands belong to
 `linux_configuration_setup`'s `log_retention` component; see that repository's
 README when recovering an already oversized `/var/log/syslog`.
 
-A second, independent taskbar extension (`acc-model-status@local`) shows one
-icon per provider that has Agent Command Center agents **currently running in
-open terminal windows**. The panel prints a compact tok/s figure to the right
-of the icon for each active harness (`12/s` or `131k/s`, or the last-minute
-average when the 1-second window is 0), and a single merged total of running
-agents on the right side of that tok/s counter (as its own trailing segment
-when no harness is producing tokens). Each open agent also gets a **50px
+A second, independent taskbar extension (`acc-model-status@local`) shows no
+provider logos in the panel: only the compact tok/s counter of each active
+harness (`12/s` or `131k/s`, or the last-minute average when the 1-second
+window is 0) on the left, and a single merged total of agents **currently
+running in open terminal windows** on its right. When nothing is running, the
+total is omitted and the bar stays empty. Each open agent also gets a **50px
 progress bar** beside those counts and rates. Its fill shows ACC's actual workflow completion percentage,
 with a continuous red-to-green gradient for ordinary and goal runs: red at
 0%, green at 100%, and intermediate colors based on measured completion.

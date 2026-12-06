@@ -477,38 +477,38 @@ fn model_status_search_hotkey_is_configurable_during_install() {
 }
 
 #[test]
-fn panel_shows_merged_total_right_of_tok_s_counter() {
+fn panel_shows_only_rate_chips_and_merged_total() {
     let js = read("acc-model-status@local/extension.js");
     let empty = extract_method(&js, "_renderEmpty");
-    let provider = extract_method(&js, "_renderProvider");
-    let orphans = extract_method(&js, "_renderPanelHarnessRates");
+    let rates = extract_method(&js, "_renderPanelHarnessRates");
     let total = extract_method(&js, "_renderTotalCount");
-    assert_eq!(
-        segment_add_child_classes(&empty),
-        ["ams-count", "ams-icon"],
-        "empty-state 0 must sit left of the placeholder icon"
-    );
-    assert_eq!(
-        segment_add_child_classes(&provider),
-        ["ams-icon", "ams-rate"],
-        "provider segments render icon-then-rate with no per-harness count"
-    );
-    assert_eq!(
-        segment_add_child_classes(&orphans),
-        ["ams-icon", "ams-rate"],
-        "orphan rate chips stay icon-then-rate with no running-count"
+    assert!(
+        !js.contains("_renderProvider"),
+        "provider logo segments are gone from the panel bar"
     );
     assert!(
-        total.contains("ams-count") && total.contains("afterSegment.add_child"),
-        "merged total uses the count style and attaches right of the tok/s counter"
+        segment_add_child_classes(&empty).is_empty() && !empty.contains("this._box.add_child"),
+        "empty state draws nothing in the bar, only the menu note"
+    );
+    assert_eq!(
+        segment_add_child_classes(&rates),
+        ["ams-rate"],
+        "rate chips are text-only, no provider icon"
+    );
+    assert!(
+        total.contains("ams-count") && total.contains("!(total > 0)"),
+        "merged total uses the count style and is omitted when nothing runs"
     );
     assert!(
         total.contains("totalRunning"),
         "merged total prefers the published payload total"
     );
+    let refresh = extract_method(&js, "_refresh");
+    let rates_at = refresh.find("this._renderPanelHarnessRates(payload, stale)").unwrap();
+    let total_at = refresh.find("this._renderTotalCount(payload, stale)").unwrap();
     assert!(
-        provider.contains("this._providerIcon(provider.kind, provider.icon)"),
-        "panel provider segment must resolve the branded provider icon"
+        rates_at < total_at,
+        "token counters render on the left, the merged total on their right"
     );
     assert!(
         !js.contains("_syncMuteIndicator") && !js.contains("_muteButton"),
@@ -517,7 +517,7 @@ fn panel_shows_merged_total_right_of_tok_s_counter() {
     let helper = extract_method(&js, "_providerIcon");
     assert!(
         helper.contains("kind === 'vibe'") && helper.contains("mistral.svg"),
-        "vibe must always brand the Mistral mark, never the generic dot-and-circle"
+        "vibe must always brand the Mistral mark in menu rows, never the generic dot-and-circle"
     );
 }
 
@@ -546,10 +546,7 @@ fn model_status_metadata_and_styles() {
         "ams-box",
         "ams-segment",
         "ams-count",
-        "ams-active",
         "ams-idle",
-        "ams-attention",
-        "ams-empty",
         "ams-stale",
         "ams-harness-rates",
         "ams-harness-rate",
