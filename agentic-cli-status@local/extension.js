@@ -870,6 +870,41 @@ function codexFailoverClickArgv(poller, instanceId, all) {
 }
 
 /**
+ * Apply codex-failover-click change records to an in-memory status snapshot.
+ *
+ * The helper prints one record per changed console as `{"from": "CXn",
+ * "target": ...}`; painting them right away makes the tile arrow change on
+ * click, like the CLI-side banner, without waiting for the next poller tick.
+ *
+ * @param {object} status - parsed status.json the button last rendered.
+ * @param {Array<{from: string, target: number|string}>} records - helper output records.
+ * @returns {object} The same status object with failover_target values updated.
+ */
+function applyFailoverRecords(status, records) {
+  const codex = status?.clis?.codex;
+  if (!codex)
+    return status;
+  const instances = Array.isArray(codex.instances) && codex.instances.length
+    ? codex.instances
+    : [codex];
+  const list = Array.isArray(records) ? records : [];
+  for (const record of list) {
+    const match = /^CX(\d+)$/.exec(String(record?.from ?? ''));
+    if (!match)
+      continue;
+    const target = record?.target;
+    const value = Number.isInteger(target) && target > 0
+      ? target
+      : (typeof target === 'string' && target ? target : null);
+    for (const instance of instances) {
+      if (String(instance?.id ?? codex.selected ?? 1) === match[1])
+        instance.failover_target = value;
+    }
+  }
+  return status;
+}
+
+/**
  * Resolve the installed poller binary that serves the failover-click subcommand.
  *
  * @returns {string} Absolute path to ~/.local/bin/agentic-cli-status.
@@ -1323,11 +1358,18 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     print(`self=${this}, instanceId=${instanceId}, all=${all}`);
     const argv = codexFailoverClickArgv(codexFailoverPollerPath(), instanceId, all);
     try {
-      const proc = Gio.Subprocess.new(argv,
-        Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
-      proc.wait_check_async(null, (source, res) => {
+      // stdout is read asynchronously: the helper releases ACC's registry
+      // lock before printing, so the click never blocks a session launch.
+      const proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDERR_SILENCE);
+      proc.communicate_utf8_async(null, null, (source, res) => {
         try {
-          source.wait_check_finish(res);
+          const [ok, stdout] = source.communicate_utf8_finish(res);
+          if (!ok || source.get_exit_status() !== 0)
+            throw new Error(`exit status ${source.get_exit_status()}`);
+          // Paint the new targets immediately instead of waiting for the
+          // poller's next status.json write.
+          applyFailoverRecords(this._codexStatus, JSON.parse(stdout || '[]'));
+          this.render(this._codexStatus);
           log('info', `codex failover click '${argv.slice(1).join(' ')}' completed`);
         } catch (error) {
           log('warn', `codex failover click failed: ${error}`);
