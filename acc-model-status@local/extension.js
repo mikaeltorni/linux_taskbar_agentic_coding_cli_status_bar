@@ -1,9 +1,8 @@
 /* extension.js — acc-model-status@local
  *
  * GNOME Shell taskbar indicator for Agent Command Center and independent Harbor runs. It renders
- * one icon per provider (Claude, Codex, Grok, Qwen, …) with a compact tok/s chip
- * on its right when that harness is producing tokens, and a single merged
- * running-agent total on the right side of the tok/s counter.
+ * only the compact tok/s counter of each active harness and, on its right, a
+ * single merged total of currently running agents (omitted when none run).
  *
  * Separation of concerns (same contract as agentic-cli-status@local):
  *   - Agent Command Center's monitor OWNS the data: it publishes the document
@@ -2214,15 +2213,11 @@ class AccModelStatusButton extends PanelMenu.Button {
             this._renderHarnessRates(payload);
 
         if (!payload || payload.providers.length === 0) {
-            const rateRows = panelHarnessRateRows(payload);
-            if (rateRows.length === 0)
-                this._renderEmpty(payload);
-            else {
-                const rateSegment = this._renderPanelHarnessRates(payload, stale, new Set());
-                this._renderTotalCount(payload, stale, rateSegment);
-                this.menu.addMenuItem(new PopupMenu.PopupMenuItem(
-                    'No open agent terminals', {reactive: false}));
+            if (!hovering) {
+                this._renderPanelHarnessRates(payload, stale);
+                this._renderTotalCount(payload, stale);
             }
+            this._renderEmpty(payload);
             this._syncRunClockTimer();
             this._updatePanelProgress(payload, stale);
             print(undefined);
@@ -2231,21 +2226,10 @@ class AccModelStatusButton extends PanelMenu.Button {
 
         // Completion counts belong to workspace headings in the drop-down.
         const attention = workspaceAttentionCounts(payload);
-        const shownKinds = new Set();
-        let rateSegment = null;
-        for (const provider of payload.providers) {
-            shownKinds.add(provider.kind);
-            if (!hovering) {
-                const segment = this._renderProvider(provider, stale, payload);
-                if (segment?._amsHasRate)
-                    rateSegment = segment;
-            }
-        }
         if (!hovering) {
-            const orphan = this._renderPanelHarnessRates(payload, stale, shownKinds);
-            if (orphan?._amsHasRate)
-                rateSegment = orphan;
-            this._renderTotalCount(payload, stale, rateSegment);
+            // Token counter(s) first, merged running total on their right.
+            this._renderPanelHarnessRates(payload, stale);
+            this._renderTotalCount(payload, stale);
         }
         this._updatePanelProgress(payload, stale);
         this._renderMenu(payload, stale, attention);
@@ -3057,23 +3041,12 @@ class AccModelStatusButton extends PanelMenu.Button {
         }
     }
 
-    /** Render the "no agent terminals" placeholder: merged total 0 plus the fallback icon.
+    /** Add the "no agent terminals" menu note; the bar itself stays empty then.
      * Parameters: this - status button; payload - absent or provider-less payload.
      * Returns: undefined.
      */
     _renderEmpty(payload) {
         print(`payload=${payload}`);
-        const segment = new St.BoxLayout({style_class: 'ams-segment ams-empty'});
-        segment.add_child(new St.Label({
-            text: '0',
-            style_class: 'ams-count',
-            y_align: Clutter.ActorAlign.CENTER,
-        }));
-        segment.add_child(new St.Icon({
-            gicon: this._icon(FALLBACK_ICON),
-            style_class: 'ams-icon system-status-icon',
-        }));
-        this._box.add_child(segment);
         this.menu.addMenuItem(new PopupMenu.PopupMenuItem(
             payload ? 'No open agent terminals' : 'Agent Command Center not publishing',
             {reactive: false}));
@@ -3081,116 +3054,66 @@ class AccModelStatusButton extends PanelMenu.Button {
     }
 
     /**
-     * Render one provider segment: icon, and tok/s on its right when active.
-     * The per-harness running count is not rendered here; the merged total is
-     * drawn once by {@link AccModelStatusButton#_renderTotalCount}.
-     *
-     * @param {object} provider - payload provider entry.
-     * @param {boolean} stale - whether the whole payload is stale.
-     * @param {object} payload - normalized payload with ``harnessRates``.
-     * @returns {object} the segment actor, flagged with ``_amsHasRate`` when it
-     *     carries a tok/s chip.
-     */
-    _renderProvider(provider, stale, payload) {
-        print(`provider=${provider} stale=${stale}`);
-        const running = Number(provider.running) || 0;
-        const attention = Number(provider.attention) || 0;
-        let state = 'ams-idle';
-        if (attention > 0)
-            state = 'ams-attention';
-        else if (running > 0)
-            state = 'ams-active';
-
-        const segment = new St.BoxLayout({
-            style_class: `ams-segment ${state}${stale ? ' ams-stale' : ''}`,
-        });
-        segment.add_child(new St.Icon({
-            gicon: this._providerIcon(provider.kind, provider.icon),
-            style_class: 'ams-icon system-status-icon',
-        }));
-        const rateRow = panelHarnessRateRows(payload).find(row => row.kind === provider.kind);
-        const rateText = formatHarnessPanelRateText(rateRow);
-        segment._amsHasRate = Boolean(rateText);
-        if (rateText) {
-            segment.add_child(new St.Label({
-                text: rateText,
-                style_class: 'ams-rate',
-                y_align: Clutter.ActorAlign.CENTER,
-            }));
-        }
-        this._box.add_child(segment);
-        print(segment._amsHasRate);
-        return segment;
-    }
-
-    /**
-     * Render panel tok/s chips for active harnesses not already in the bar.
+     * Render the panel token counters: one text-only tok/s chip per harness
+     * with activity in the last minute. No provider logos are drawn.
      *
      * @param {object} payload - normalized payload with ``harnessRates``.
      * @param {boolean} stale - whether the payload is stale.
-     * @param {Set<string>} shownKinds - provider kinds already drawn.
-     * @returns {object|null} the last rate-bearing segment, or null when idle.
+     * @returns {number} how many rate chips were drawn.
      */
-    _renderPanelHarnessRates(payload, stale, shownKinds) {
-        print(`stale=${stale} shownKinds=${[...shownKinds]}`);
-        let lastRate = null;
+    _renderPanelHarnessRates(payload, stale) {
+        print(`stale=${stale}`);
+        let drawn = 0;
         for (const row of panelHarnessRateRows(payload)) {
-            if (shownKinds.has(row.kind))
-                continue;
             const rateText = formatHarnessPanelRateText(row);
             if (!rateText)
                 continue;
             const segment = new St.BoxLayout({
                 style_class: `ams-segment ams-idle${stale ? ' ams-stale' : ''}`,
             });
-            segment._amsHasRate = true;
-            segment.add_child(new St.Icon({
-                gicon: this._icon(row.icon || `acc-provider-${row.kind}-symbolic`),
-                style_class: 'ams-icon system-status-icon',
-            }));
             segment.add_child(new St.Label({
                 text: rateText,
                 style_class: 'ams-rate',
                 y_align: Clutter.ActorAlign.CENTER,
             }));
             this._box.add_child(segment);
-            lastRate = segment;
+            drawn += 1;
         }
-        print(lastRate ? lastRate._amsHasRate : null);
-        return lastRate;
+        print(drawn);
+        return drawn;
     }
 
     /**
-     * Render the merged running-agent total once, on the right side of the
-     * tok/s counter when one is visible, otherwise as its own last segment.
+     * Render the merged running-agent total as the last bar item, on the
+     * right of the token counters. Nothing is drawn when no agent is
+     * running right now.
      *
      * @param {object} payload - normalized payload with ``totalRunning``.
      * @param {boolean} stale - whether the payload is stale.
-     * @param {object|null} afterSegment - last rate-bearing segment to attach
-     *     the total to, or null to append a standalone segment.
-     * @returns {object} the label showing the merged total.
+     * @returns {object|null} the label showing the merged total, or null when
+     *     the total is 0.
      */
-    _renderTotalCount(payload, stale, afterSegment) {
-        print(`stale=${stale} afterSegment=${afterSegment ? 'rate-segment' : null}`);
+    _renderTotalCount(payload, stale) {
+        print(`stale=${stale}`);
         const providers = Array.isArray(payload?.providers) ? payload.providers : [];
         const published = Number(payload?.totalRunning);
         const total = Number.isFinite(published)
             ? published
             : providers.reduce((sum, provider) => sum + (Number(provider.running) || 0), 0);
+        if (!(total > 0)) {
+            print(null);
+            return null;
+        }
+        const segment = new St.BoxLayout({
+            style_class: `ams-segment ams-idle${stale ? ' ams-stale' : ''}`,
+        });
         const label = new St.Label({
             text: `${total}`,
             style_class: 'ams-count',
             y_align: Clutter.ActorAlign.CENTER,
         });
-        if (afterSegment)
-            afterSegment.add_child(label);
-        else {
-            const segment = new St.BoxLayout({
-                style_class: `ams-segment ams-idle${stale ? ' ams-stale' : ''}`,
-            });
-            segment.add_child(label);
-            this._box.add_child(segment);
-        }
+        segment.add_child(label);
+        this._box.add_child(segment);
         print(label.text);
         return label;
     }

@@ -406,7 +406,7 @@ Object.assign(button, {_file: {get_parent: () => ({get_child: () => ({})})},
     _unreadStates: new Map(), _unreadCount: 0, _taskRows: new Map(),
     menu: {isOpen: false, removeAll: () => {}},
     _openWindowDescriptors: () => [], _renderTotalCount: () => {}, _renderHarnessRates: () => {},
-    _renderProvider: () => {}, _renderPanelHarnessRates: () => {},
+    _renderPanelHarnessRates: () => {},
     _renderMenu: () => {}, _renderEmpty: () => {}, _syncGlowTimer: () => {}, _syncRunClockTimer: () => {},
 });
 snapshot = payload;
@@ -1377,10 +1377,16 @@ button._updatePanelProgress(null, false);
 Date.now = savedResetNow;
 print('PASS: rate-limit launch countdown above the bar, with no time left underneath.');
 // GNOME clears hover if an attached instance subtree is removed, even when reused.
-button._renderProvider = provider => button._box.add_child(new Actor({
-    style_class: 'ams-segment', text: String(provider.running || 0), reactive: false}));
-button._renderPanelHarnessRates = () => button._box.add_child(new Actor({
-    style_class: 'ams-rate', text: '64/s', reactive: false}));
+button._renderPanelHarnessRates = payload => {
+    if (payload?.providers?.length)
+        button._box.add_child(new Actor({style_class: 'ams-rate', text: '64/s', reactive: false}));
+};
+button._renderTotalCount = payload => {
+    if (!payload?.providers?.length)
+        return;
+    const total = payload.providers.reduce((sum, provider) => sum + (provider.running || 0), 0);
+    button._box.add_child(new Actor({style_class: 'ams-count', text: String(total), reactive: false}));
+};
 button._renderMenu = payload => { button.lastMenuPayload = payload; };
 snapshot = selectionPayload;
 button.menu.isOpen = false;
@@ -1406,15 +1412,15 @@ for (let motion = 0; motion < 20; motion++) {
     check(selectionCell('select-a') === steadyCell && steadyCell.width === 52 && steadyCell.y_expand,
         'preserve the exact existing full-height highlight area and actor');
     check(button._box.children.at(-1) === steadyStrip && button._box.children.length === 3,
-        'fresh provider/rate summaries precede the retained strip without accumulating old chips');
+        'fresh rate/total chips precede the retained strip without accumulating old chips');
     check(button._panelProgressBars.get('select-a')._amsAgent.workflow.fraction === motion / 20,
         'retained hover never freezes live task updates');
     check(!selectionCell('select-b').hover, 'neighbor remains unhighlighted during pointer movement');
 }
 steadyCell.hover = false;
 button._refresh();
-check(steadySummaries.every(child => child.destroyed) && button._box.children[0].text === '1',
-    'leaving the instance applies the latest deferred provider counts');
+check(steadySummaries.every(child => child.destroyed) && button._box.children[1].text === '1',
+    'leaving the instance applies the latest deferred merged total');
 steadyCell.hover = true;
 const steadySelections = selectedWindows.length;
 steadyCell['button-press-event'](steadyCell, {get_button: () => 1});

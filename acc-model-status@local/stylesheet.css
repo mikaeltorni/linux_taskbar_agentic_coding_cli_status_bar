@@ -1,15 +1,11 @@
 /* stylesheet.css — acc-model-status@local
  *
- * Layout and state styling for the per-provider model status segments.
+ * Layout and state styling for the panel chips and the drop-down rows.
  *   ams-box       the panel button's horizontal segment container
- *   ams-segment   one provider segment (icon [+ rate])
- *   ams-icon      provider icon sizing
+ *   ams-segment   one panel chip (a tok/s rate or the merged running total)
  *   ams-count     the merged running-agent total, right of the tok/s counter
- *   ams-rate      compact panel tok/s (or tok/min) to the right of the icon
- *   ams-active    at least one agent of that provider is running
- *   ams-idle      the provider has live agents but none running
- *   ams-attention an agent of that provider needs user input
- *   ams-empty     placeholder shown when no agent terminals exist
+ *   ams-rate      compact panel tok/s (or tok/min)
+ *   ams-idle      neutral chip color (no provider state is drawn anymore)
  *   ams-stale     payload older than the freshness threshold
  *   ams-agent-row one agent line in the drop-down (project + phase + title)
  *   ams-workspace-block one heading plus all rows on the same workspace
@@ -34,10 +30,6 @@
 .ams-segment {
   margin: 0 3px;
   spacing: 2px;
-}
-
-.ams-icon {
-  icon-size: 16px;
 }
 
 .ams-count {
@@ -142,21 +134,8 @@
   padding: 0 8px;
 }
 
-.ams-active {
-  color: #8ff0a4;
-}
-
 .ams-idle {
   color: #9a9996;
-}
-
-.ams-attention {
-  color: #f8e45c;
-}
-
-.ams-empty {
-  color: #9a9996;
-  opacity: 0.7;
 }
 
 .ams-stale {

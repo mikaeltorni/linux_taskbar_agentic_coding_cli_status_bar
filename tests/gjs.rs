@@ -1107,44 +1107,39 @@ fn model_status_omits_session_worktree_mark() {
 }
 
 #[test]
-fn panel_shows_merged_total_right_of_tok_s_counter() {
+fn panel_shows_only_rate_chips_and_merged_total() {
     let source =
         fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
     let empty = extract_method(&source, "_renderEmpty");
-    let provider = extract_method(&source, "_renderProvider");
-    let orphans = extract_method(&source, "_renderPanelHarnessRates");
+    let rates = extract_method(&source, "_renderPanelHarnessRates");
     let total = extract_method(&source, "_renderTotalCount");
-    assert_eq!(
-        segment_add_child_classes(&empty),
-        ["ams-count", "ams-icon"],
-        "empty-state 0 must sit left of the placeholder icon"
-    );
-    assert_eq!(
-        segment_add_child_classes(&provider),
-        ["ams-icon", "ams-rate"],
-        "provider segments render icon-then-rate with no per-harness count"
-    );
-    assert_eq!(
-        segment_add_child_classes(&orphans),
-        ["ams-icon", "ams-rate"],
-        "orphan rate chips stay icon-then-rate with no running-count"
+    assert!(
+        !source.contains("_renderProvider"),
+        "provider logo segments are gone from the panel bar"
     );
     assert!(
-        provider.contains("segment._amsHasRate"),
-        "provider segment flags whether it carries the tok/s chip"
+        segment_add_child_classes(&empty).is_empty() && !empty.contains("this._box.add_child"),
+        "empty state draws nothing in the bar, only the menu note"
+    );
+    assert_eq!(
+        segment_add_child_classes(&rates),
+        ["ams-rate"],
+        "rate chips are text-only, no provider icon"
     );
     assert!(
-        total.contains("ams-count") && total.contains("afterSegment.add_child"),
-        "merged total uses the count style and attaches right of the tok/s counter"
+        total.contains("ams-count") && total.contains("!(total > 0)"),
+        "merged total uses the count style and is omitted when nothing runs"
     );
     assert!(
         total.contains("totalRunning"),
         "merged total prefers the published payload total"
     );
     let refresh = extract_method(&source, "_refresh");
+    let rates_at = refresh.find("this._renderPanelHarnessRates(payload, stale)").unwrap();
+    let total_at = refresh.find("this._renderTotalCount(payload, stale)").unwrap();
     assert!(
-        refresh.contains("this._renderTotalCount(payload, stale, rateSegment)"),
-        "refresh renders the merged total exactly once per repaint"
+        rates_at < total_at,
+        "token counters render on the left, the merged total on their right"
     );
     assert!(
         !source.contains("_syncMuteIndicator") && !source.contains("_muteButton"),
@@ -1737,7 +1732,7 @@ class Base {
 "#
     );
     let stubs =
-        format!("{stubs}\nBase.prototype._updatePanelTaskEstimate = (text, stale) => {{}}; Base.prototype._renderTotalCount = (payload, stale, afterSegment) => {{}}; Base.prototype._updatePanelProgress = (payload, stale) => {{}};");
+        format!("{stubs}\nBase.prototype._updatePanelTaskEstimate = (text, stale) => {{}}; Base.prototype._renderPanelHarnessRates = (payload, stale) => 0; Base.prototype._renderTotalCount = (payload, stale) => null; Base.prototype._updatePanelProgress = (payload, stale) => {{}};");
     let button = format!("class Button extends Base {{ {methods} }}");
     let result = run_gjs(
         &[stubs, button],
@@ -2342,9 +2337,10 @@ const menu = {isOpen: false, target: {}, removeAll: () => {menu.target = {};}};
 const button = Object.assign({_file: {get_parent: () => ({get_child: () => ({})})}, _box: box, menu,
     _taskRows: new Map(), _unreadStates: new Map(), _unreadCount: 0,
     _openWindowDescriptors: () => [], _renderHarnessRates: () => {},
-    _renderProvider: () => box.add_child({style_class: 'provider'}),
-    _renderPanelHarnessRates: () => {}, _renderMenu: () => {}, _renderEmpty: () => {},
-    _syncRunClockTimer: () => {}, _updateTaskRows: () => {}, _renderTotalCount: () => {},
+    _renderPanelHarnessRates: payload => { if (payload?.providers?.length) box.add_child({style_class: 'ams-rate'}); },
+    _renderMenu: () => {}, _renderEmpty: () => {},
+    _syncRunClockTimer: () => {}, _updateTaskRows: () => {},
+    _renderTotalCount: payload => { if (payload?.providers?.length) box.add_child({style_class: 'ams-count'}); },
     _updatePanelProgress: () => {}}, methods);
 button._refresh();
 const initial = box.children.map(child => child.style_class);
@@ -2365,8 +2361,8 @@ emit(JSON.stringify({initial, open, missing, empty, sameTarget}));
     );
     assert_eq!(
         result,
-        serde_json::json!({"initial": ["provider"], "open": ["provider"],
-        "missing": ["provider"], "empty": [], "sameTarget": true})
+        serde_json::json!({"initial": ["ams-rate", "ams-count"], "open": ["ams-rate", "ams-count"],
+        "missing": ["ams-rate", "ams-count"], "empty": [], "sameTarget": true})
     );
     println!("None");
 }
