@@ -202,7 +202,7 @@ const services = {readPayload: () => snapshot, scopePayloadToWindows: value => v
     ageSeconds: () => 0, STALE_SECONDS: 180, unreadCompletionCount: () => 0,
     saveUnreadStates: () => {}, log: () => {}, workspaceAttentionCounts: () => [{workspace: 5, count: 1, current: false, label: 'W5:1'}], panelHarnessRateRows: () => [],
 };
-const makeOwners = new Function('St', 'Clutter', 'GLib', 'services', 'print', 'Cairo', 'Harbor', 'Gio', 'Pango', 'BoxPointer', 'Main', 'PopupMenu', 'global', 'Shell', `${source.slice(source.indexOf('const PHASE_COLORS ='), source.indexOf('};', source.indexOf('const PHASE_COLORS =')) + 2)}
+const makeOwners = new Function('St', 'Clutter', 'GLib', 'services', 'print', 'Cairo', 'Harbor', 'Gio', 'Pango', 'BoxPointer', 'Main', 'PopupMenu', 'global', 'Shell', 'Meta', `${source.slice(source.indexOf('const PHASE_COLORS ='), source.indexOf('};', source.indexOf('const PHASE_COLORS =')) + 2)}
 ${snippets.join('\n')}
     const FALLBACK_ICON = 'acc-provider-generic-symbolic';
     ${source.match(/^const HIDDEN_PANEL_FILENAME = .+;$/m)[0]}
@@ -216,12 +216,12 @@ ${snippets.join('\n')}
     class Destroyer extends St.BoxLayout { _closeSearch = () => {}; _hideTaskConfirmation = () => {}; ${declaration('_hideTaskHover', true)} ${declaration('destroy', true)} }
     return {agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
         Destroyer, paintPanelWorkspaceSeparator,
-        updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_minimizeHiddenTaskWindow', '_minimizeHiddenTaskWindows', '_togglePanelRecovery', '_showPanelRecovery', '_onRecoveryStageEvent', '_destroyPanelRecoveryPopup', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
+        updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_minimizeHiddenTaskWindow', '_minimizeHiddenTaskWindows', '_togglePanelRecovery', '_showPanelRecovery', '_onRecoveryStageEvent', '_dismissRecoveryOutside', '_destroyPanelRecoveryPopup', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
             '_toggleSearch', '_openSearch', '_closeSearch', '_moveSearchSelection', '_activateSearchSelection',
             ...(source.includes('\n    _updatePanelTaskEstimate(') ? ['_updatePanelTaskEstimate'] : []),
             ...(source.includes('\n    _renderWorkspaceAttention(') ? ['_renderWorkspaceAttention'] : [])].map(name => declaration(name, true)).join(',')}}};`);
 const owners = makeOwners(St, Clutter, GLib, services, print, imports.cairo, Harbor, Gio, imports.gi.Pango,
-    BoxPointer, Main, PopupMenu, shell, {ActionMode: {POPUP: 1}});
+    BoxPointer, Main, PopupMenu, shell, {ActionMode: {POPUP: 1}}, {is_wayland_compositor: () => true});
 const check = (condition, message) => { if (!condition) throw Error(message); };
 const visibleBars = container => container.children.flatMap(child =>
     child.style_class === 'ams-panel-workspace-group' ? child.children[1].children.filter(cell => cell.style_class === 'ams-panel-task-cell').map(cell => cell._amsBar) : []);

@@ -963,12 +963,17 @@ acs_configure_model_status_search_hotkey() {
 # Returns: successful deployment status.
 acs_install_model_status_bar() {
   printf 'parameters=none\n'
+  local ext_dst file click_observer
+  click_observer="$(bash "$SCRIPT_DIR/scripts/build_agentic_cli_status.sh" --bin acc-popup-clicks --print)" || {
+    printf '1\n' >&2
+    return 1
+  }
   acs_install_harbor_watch
-  local ext_dst file
   ext_dst="$(acs_model_status_dir)"
   msg "Deploying model status bar extension $MODEL_STATUS_UUID"
   acs_log INFO "installing $MODEL_STATUS_UUID from $MODEL_STATUS_SRC"
   run_as_target mkdir -p "$ext_dst/icons" "$ext_dst/schemas"
+  run_as_target install -m 0755 "$click_observer" "$ext_dst/acc-popup-clicks"
   for file in "${ACS_MODEL_STATUS_FILES[@]}"; do
     if [ ! -f "$MODEL_STATUS_SRC/$file" ]; then
       msg "Missing extension file $MODEL_STATUS_UUID/$file; aborting deploy." >&2

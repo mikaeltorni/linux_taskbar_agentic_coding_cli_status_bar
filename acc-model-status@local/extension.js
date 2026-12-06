@@ -3439,6 +3439,41 @@ class AccModelStatusButton extends PanelMenu.Button {
             global.stage.disconnect(this._recoveryClickId);
         this._recoveryClickId = global.stage.connect('captured-event', (_stage, event) =>
             this._onRecoveryStageEvent(_stage, event));
+        if (!Meta.is_wayland_compositor())
+            this._watchRecoveryX11Clicks();
+        print(undefined);
+    }
+
+    /** Observe clicks that X11 sends straight to application windows.
+     * Parameters: this - status button with a recovery or question popup.
+     * Returns: undefined after starting the passive listener.
+     */
+    _watchRecoveryX11Clicks() {
+        print(`this=${this}`);
+        const executable = this._iconsDir.get_parent().get_child('acc-popup-clicks').get_path();
+        let process;
+        try {
+            process = Gio.Subprocess.new([executable], Gio.SubprocessFlags.STDIN_PIPE |
+                Gio.SubprocessFlags.STDOUT_PIPE);
+        } catch (error) {
+            logError(error, 'acc-model-status: could not watch X11 button presses');
+            print(undefined);
+            return;
+        }
+        this._recoveryX11Clicks = process;
+        const stream = new Gio.DataInputStream({base_stream: process.get_stdout_pipe()});
+        const readClick = (_stream, result) => {
+            if (this._recoveryX11Clicks !== process)
+                return;
+            const [line] = stream.read_line_finish_utf8(result);
+            if (line === null)
+                return;
+            const [x, y] = line.split(' ').map(Number);
+            this._dismissRecoveryOutside(global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y));
+            if (this._recoveryX11Clicks === process)
+                stream.read_line_async(GLib.PRIORITY_DEFAULT, null, readClick);
+        };
+        stream.read_line_async(GLib.PRIORITY_DEFAULT, null, readClick);
         print(undefined);
     }
 
@@ -3449,25 +3484,29 @@ class AccModelStatusButton extends PanelMenu.Button {
      */
     _onRecoveryStageEvent(stage, event) {
         print(`this=${this} stage=${stage} event=${event}`);
-        let result = Clutter.EVENT_PROPAGATE;
-        if (event.type() === Clutter.EventType.BUTTON_PRESS) {
-            const popup = this._panelRecoveryPopup || this._panelQuestionPopup;
-            if (popup) {
-                const target = stage.get_event_actor(event);
-                const inside = target && (target === popup || popup.contains(target) ||
-                    Boolean(this._panelProgress?.contains(target)));
-                if (!inside) {
-                    if (this._panelRecoveryPopup)
-                        this._recoveryWorkspace = null;
-                    else
-                        this._questionPopupHiddenFor = this._questionPopupQuestionsKey;
-                    // Rebuild so the popup's tracked cells are released with it.
-                    this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
-                }
-            }
+        if (event.type() === Clutter.EventType.BUTTON_PRESS)
+            this._dismissRecoveryOutside(stage.get_event_actor(event));
+        print(Clutter.EVENT_PROPAGATE);
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    /** Apply outside-click dismissal to a target picked by either input path.
+     * Parameters: this - status button; target - actor under the pointer, if any.
+     * Returns: undefined.
+     */
+    _dismissRecoveryOutside(target) {
+        print(`this=${this} target=${target}`);
+        const popup = this._panelRecoveryPopup || this._panelQuestionPopup;
+        const inside = target && (popup?.contains(target) || this._panelProgress?.contains(target));
+        if (popup && !inside) {
+            if (this._panelRecoveryPopup)
+                this._recoveryWorkspace = null;
+            else
+                this._questionPopupHiddenFor = this._questionPopupQuestionsKey;
+            // Rebuild so the popup's tracked cells are released with it.
+            this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
         }
-        print(result);
-        return result;
+        print(undefined);
     }
 
     /** Release external task rows before rebuilding or disabling the bar.
@@ -3476,6 +3515,9 @@ class AccModelStatusButton extends PanelMenu.Button {
      */
     _destroyPanelRecoveryPopup() {
         print(`this=${this}`);
+        const process = this._recoveryX11Clicks;
+        this._recoveryX11Clicks = null;
+        process?.force_exit();
         if (this._recoveryClickId) {
             global.stage.disconnect(this._recoveryClickId);
             this._recoveryClickId = null;

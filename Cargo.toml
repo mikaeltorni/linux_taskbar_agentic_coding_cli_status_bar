@@ -20,6 +20,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
 thiserror = "1"
 ureq = "2"
+x11rb = { version = "0.13.2", features = ["xinput"] }
 
 [dev-dependencies]
 regex = "1"
@@ -28,3 +29,7 @@ tempfile = "3"
 [[bin]]
 name = "harbor-taskbar"
 path = "src/harbor_main.rs"
+
+[[bin]]
+name = "acc-popup-clicks"
+path = "src/popup_clicks.rs"
