@@ -84,8 +84,10 @@ through every verified account and CLI — `CX1` → `CX2` → `VB1` → off —
 exactly like the left-click on the CLI window's top-left banner, e.g.
 `CX2` → `CX1` shown on the tile as `CX2 12→CX1` (or `CX2 12→VB1` for a
 cross-provider target) and in the menu as `Codex [2] main * → CX1`.
-**Alt+left-click** applies the same change to every instance at once
-(mirroring the Alt+left-click group sync on the CLI-side console banners).
+**Alt+left-click** (hold Alt, then click) applies the same change to every
+instance at once (mirroring the Alt+left-click group sync on the CLI-side
+console banners). The new target is painted on the tile immediately after
+the click, not only after the next poller tick.
 The target is persisted through Agent Command Center's own session registry
 by the poller's `agentic-cli-status codex-failover-click single <id> | all`
 subcommand, which builds the destination list from the poller's status.json
