@@ -1207,13 +1207,16 @@ const peak = peakWindowAverage(samples);
 const belowPeakColor = rateChipColor(50, samples);
 const zeroColor = rateChipColor(0, samples);
 const count = samples.length;
+// Idle harnesses with a 0 rate are measured too, so the series covers gaps.
+recordRateSamples(history, {harnessRates: [{kind: 'codex', tokens_per_second: 0, tokens_per_minute: 0}]}, now);
+const idleSamples = (history.get('codex') || []).length;
 // Pruning: a sample older than the window is dropped.
 recordRateSamples(history, {harnessRates: rows}, now + 40_000);
 const pruned = history.get('api');
 saveRateHistory(file, history);
 const parsed = JSON.parse(saved);
 emit(JSON.stringify({loaded: loaded.get('api'), count, peak, peakSteady,
-    peakColor, belowPeakColor, zeroColor, pruned: pruned.length, prunedFirst: pruned[0].t,
+    peakColor, belowPeakColor, zeroColor, idleSamples, pruned: pruned.length, prunedFirst: pruned[0].t,
     savedKinds: parsed.map(row => row[0]), savedSamples: parsed[0][1].length}));
 "#,
     );
@@ -1227,9 +1230,10 @@ emit(JSON.stringify({loaded: loaded.get('api'), count, peak, peakSteady,
     let below = result["belowPeakColor"].as_str().unwrap().to_string();
     let hue: f64 = below.strip_prefix("hsl(").unwrap().split(',').next().unwrap().parse().unwrap();
     assert!(hue > 0.0 && hue < 120.0, "below the peak the chip is between red and green: {below}");
+    assert_eq!(result["idleSamples"], 1, "a 0 tok/s sample is recorded for idle harnesses");
     assert_eq!(result["pruned"], 1, "samples older than 15s are pruned");
     assert_eq!(result["prunedFirst"], 140_000);
-    assert_eq!(result["savedKinds"], serde_json::json!(["api"]));
+    assert_eq!(result["savedKinds"], serde_json::json!(["api"]), "empty kinds are pruned from the saved file");
     assert_eq!(result["savedSamples"], 1, "history is persisted to the program's state file");
     println!("None");
 }

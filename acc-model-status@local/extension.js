@@ -355,8 +355,8 @@ function saveRateHistory(file, history) {
 }
 
 /**
- * Record one tok/s sample per active harness and prune samples older than
- * the measurement window.
+ * Record one tok/s sample per published harness (including 0 rates, so the
+ * time series covers idle stretches) and prune samples older than the window.
  *
  * @param {Map<string, Array<{t: number, rate: number}>>} history - sample store by kind.
  * @param {object} payload - normalized payload with ``harnessRates``.
@@ -366,17 +366,25 @@ function saveRateHistory(file, history) {
 function recordRateSamples(history, payload, now) {
     print(`now=${now}`);
     let changed = false;
-    for (const row of panelHarnessRateRows(payload)) {
+    const rows = Array.isArray(payload?.harnessRates) ? payload.harnessRates : [];
+    for (const row of rows) {
         const kind = String(row?.kind || '');
         const rate = Number(row?.tokens_per_second);
         if (!kind || !Number.isFinite(rate) || rate < 0)
             continue;
         const samples = history.get(kind) || [];
         samples.push({t: now, rate});
-        while (samples.length > 0 && samples[0].t < now - RATE_WINDOW_MS)
-            samples.shift();
         history.set(kind, samples);
         changed = true;
+    }
+    for (const [kind, samples] of history) {
+        const before = samples.length;
+        while (samples.length > 0 && samples[0].t < now - RATE_WINDOW_MS)
+            samples.shift();
+        if (samples.length !== before)
+            changed = true;
+        if (samples.length === 0)
+            history.delete(kind);
     }
     print(changed);
     return changed;
