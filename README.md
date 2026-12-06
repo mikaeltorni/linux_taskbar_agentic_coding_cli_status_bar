@@ -545,9 +545,12 @@ Hover an individual agent bar to show its colored task detail row in a separate
 box anchored above that bar: project tag, provider icon, Codex instance, phase
 or run clock, task title, branch, and any remaining estimate. Vibe task
 details show the color Mistral logo next to the project tag. The box stays in
-place as the pointer moves within the bar, disappears on leave, and is hidden
-while the right-click details menu is open. Left-click still focuses that exact
-agent terminal.
+place as the pointer moves within the bar or inside the box itself, disappears
+when the pointer leaves both, and is hidden while the right-click details menu
+is open. Clicking the box or its bar keeps it open, so tile interactions such
+as **Ctrl**+click unhide and **Alt**+click complete leave it visible; any other
+click anywhere else on the system closes it. Left-click still focuses that
+exact agent terminal.
 
 Hold **Super** over a registered tile to show the full first and latest user
 prompts from ACC console history above the usual details. When there is one
