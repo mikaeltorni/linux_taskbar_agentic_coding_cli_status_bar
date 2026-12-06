@@ -4,8 +4,7 @@
  *   ams-box       the panel button's horizontal segment container
  *   ams-segment   one panel chip (a tok/s rate or the merged running total)
  *   ams-count     the merged running-agent total, right of the tok/s counter
- *   ams-rate      compact panel tok/s (or tok/min)
- *   ams-idle      neutral chip color (no provider state is drawn anymore)
+ *   ams-rate      compact panel tok/s (or tok/min), color-coded by rate
  *   ams-stale     payload older than the freshness threshold
  *   ams-agent-row one agent line in the drop-down (project + phase + title)
  *   ams-workspace-block one heading plus all rows on the same workspace
@@ -132,10 +131,6 @@
   color: #ffb454;
   font-weight: bold;
   padding: 0 8px;
-}
-
-.ams-idle {
-  color: #9a9996;
 }
 
 .ams-stale {

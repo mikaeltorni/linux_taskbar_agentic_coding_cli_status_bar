@@ -264,6 +264,7 @@ button._hideTaskHover();
 
 // The panel bar draws only text chips: tok/s on the left, merged total on the right.
 button._box = new Actor();
+button._rateHistory = new Map();
 const rateDrawn = button._renderPanelHarnessRates(
     {harnessRates: [{kind: 'api', tokens_per_second: 64, tokens_per_minute: 900},
         {kind: 'codex', tokens_per_second: 0, tokens_per_minute: 0}]}, false);
@@ -272,6 +273,8 @@ const rateLabel = rateSegment.get_children().at(-1);
 check(rateDrawn === 1 && rateSegment.get_children().length === 1 &&
     rateLabel.text === '64/s' && rateLabel.style_class === 'ams-rate',
     'rate chips are text-only tok/s labels without provider icons');
+check(/^color: hsl\(\d+, 90%, 60%\);$/.test(rateLabel.style) && rateLabel.style.includes('hsl(120'),
+    `rate chip is colored from its measured peak, not grey: ${rateLabel.style}`);
 check(button._box.get_children().every(child => child.get_children().every(grand => !grand.gicon)),
     'no provider logo is rendered in the panel bar');
 const totalLabel = button._renderTotalCount({totalRunning: 4, providers: [{running: 2}, {running: 2}]}, false);
@@ -284,4 +287,10 @@ check(button._renderTotalCount({totalRunning: 0, providers: [{running: 0}]}, fal
     'nothing is drawn for the total when no agent is running');
 check(button._box.get_children().length === 2,
     'no provider segments or placeholder icons accumulate in the bar');
-print('PASS: panel bar shows only the token counter and the merged running total, hidden when zero.');
+// A zero rate chip turns red; the persisted samples drive the peak color over time.
+button._rateHistory.set('api', [{t: 1, rate: 0}, {t: 2, rate: 0}]);
+button._renderPanelHarnessRates({harnessRates: [{kind: 'api', tokens_per_second: 0, tokens_per_minute: 30}]}, false);
+const zeroLabel = button._box.get_children().at(-1).get_children().at(-1);
+check(zeroLabel.text === '1/s' && zeroLabel.style.includes('hsl(0'),
+    `a zero tok/s rate renders red: ${zeroLabel.style}`);
+print('PASS: panel bar shows only the color-coded token counter and the merged running total, hidden when zero.');

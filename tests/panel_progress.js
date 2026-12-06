@@ -201,6 +201,7 @@ const services = {readPayload: () => snapshot, scopePayloadToWindows: value => v
     withWindowDisplayIds: value => value, readWindowDisplayIds: () => new Map(),
     ageSeconds: () => 0, STALE_SECONDS: 180, unreadCompletionCount: () => 0,
     saveUnreadStates: () => {}, log: () => {}, workspaceAttentionCounts: () => [{workspace: 5, count: 1, current: false, label: 'W5:1'}], panelHarnessRateRows: () => [],
+    recordRateSamples: () => false, saveRateHistory: () => {},
 };
 const makeOwners = new Function('St', 'Clutter', 'GLib', 'services', 'print', 'Cairo', 'Harbor', 'Gio', 'Pango', 'BoxPointer', 'Main', 'PopupMenu', 'global', 'Shell', `${source.slice(source.indexOf('const PHASE_COLORS ='), source.indexOf('};', source.indexOf('const PHASE_COLORS =')) + 2)}
 ${snippets.join('\n')}
@@ -212,7 +213,8 @@ ${snippets.join('\n')}
     const {harborCountText, formatHarborEstimate} = Harbor;
     const {readPayload, scopePayloadToWindows, withWindowDisplayIds, readWindowDisplayIds,
         ageSeconds, STALE_SECONDS,
-        unreadCompletionCount, saveUnreadStates, log, workspaceAttentionCounts, panelHarnessRateRows} = services;
+        unreadCompletionCount, saveUnreadStates, log, workspaceAttentionCounts, panelHarnessRateRows,
+        recordRateSamples, saveRateHistory} = services;
     class Destroyer extends St.BoxLayout { _closeSearch = () => {}; _hideTaskConfirmation = () => {}; ${declaration('_hideTaskHover', true)} ${declaration('destroy', true)} }
     return {agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
         Destroyer, paintPanelWorkspaceSeparator,

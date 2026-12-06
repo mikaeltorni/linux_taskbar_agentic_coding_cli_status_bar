@@ -35,7 +35,7 @@ class NativePanelButton {
     }
 }
 const makeButton = new Function('Clutter', 'GObject', 'PanelMenu', 'Extension', 'print', 'Main', 'St', 'file', 'global', 'GLib', 'Gio',
-    `${source}\npayloadFile = () => file; readUnreadStates = () => new Map(); return AccModelStatusButton;`);
+    `${source}\npayloadFile = () => file; readUnreadStates = () => new Map(); readRateHistory = () => new Map(); return AccModelStatusButton;`);
 const startupTrace = [];
 const activations = [];
 const shellWindows = [11, 12, 13, 14].map(sequence => ({meta_window: {
