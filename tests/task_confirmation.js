@@ -75,7 +75,7 @@ const Button = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', '
     {layoutManager: {addChrome: () => {}},
         pushModal: actor => { const grab = {actor}; grabs.push(grab); return grab; },
         popModal: grab => { grabs.splice(grabs.indexOf(grab), 1); }},
-    Clutter, {stage, get_pointer: () => [0, 0, 0], display: {grab_accelerator: () => 0}}, print, {PopupBaseMenuItem: Actor}, {ActionMode: {NORMAL: 1}}, {EllipsizeMode: {END: 3}}, Gio, {KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}}, {timeout_add: () => 1, source_remove: () => {}});
+    Clutter, {stage, get_pointer: () => [0, 0, 0], display: {grab_accelerator: () => 0}}, print, {PopupBaseMenuItem: Actor}, {ActionMode: {NORMAL: 1}}, {EllipsizeMode: {END: 3}}, Gio, {KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}}, {timeout_add: () => 1, source_remove: () => {}, get_monotonic_time: () => 0});
 const button = new Button.Button();
 button.menu = {isOpen: false};
 button._agentMenuItem = (agent, provider, count, track) => new Actor({agent, provider, count, track});

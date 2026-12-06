@@ -24,6 +24,7 @@ class Pointer {
     destroy = () => { this.destroyed = true; this.visible = false; };
     add_style_class_name = () => {};
 }
+const accelerators = new Map();
 const actions = new Map(), stageSignals = new Map(), grabs = new Set();
 const launches = [], errors = [], history = [], timers = new Map();
 let modifiers = 0, timerId = 0;
@@ -46,9 +47,9 @@ class Label {
 }
 let action = 0, focused = null, exitOk = true;
 const display = {
-    grab_accelerator: key => { check(key === 'F2', 'grab only F2'); return ++action; },
+    grab_accelerator: key => { accelerators.set(key, ++action); return action; },
     ungrab_accelerator: id => { actions.delete(id); },
-    connect: (signal, callback) => { actions.set(action, callback); return action; },
+    connect: (signal, callback) => { actions.set(signal, callback); return signal; },
     disconnect: id => actions.delete(id),
 };
 const stage = {
@@ -105,6 +106,8 @@ const button = new Button();
 button.menu = {isOpen: false};
 button._file = Gio.File.new_for_path('/isolated/state/model_status_bar.json');
 button._queueRefresh = () => {};
+const inputMessages = [];
+button._sendTaskbarInput = message => inputMessages.push(message);
 button._agentMenuItem = (agent, provider, count, track) => {
     const label = {text: agent.title, visible: true, width: 150};
     const actors = ['phase', label, 'branch'];
@@ -153,13 +156,23 @@ check(/\.ams-task-hover-content\s*\{[^}]*background-color:[^}]*border:[^}]*paddi
 check(source.includes("item.add_style_class_name('ams-task-hover-content')"), 'preview applies the separate box style');
 
 // Drive the real hover owner's accelerator and modal key handlers.
-const registered = {...agent, session_id: 'exact-session', windowSequence: 21};
+const registered = {...agent, session_id: 'exact-session', tmux_name: 'acc-exact', windowSequence: 21};
 cell.hover = true;
 button._syncTaskHover(cell, registered, provider, 3);
-check(actions.size === 1, 'a registered hover owns an F2 accelerator');
-const f2 = () => actions.get(action)(display, action);
+check(actions.size === 1, 'a registered hover owns one accelerator handler');
+const trigger = shortcut => actions.get('accelerator-activated')(display, accelerators.get(shortcut));
+const f2 = () => trigger('F2');
+check([...accelerators.keys()].includes('<Super>F2') && [...accelerators.keys()].includes('F3'),
+    'the hovered tile owns Super+F2 and committed review F3');
 const key = symbol => stageSignals.get('captured-event')(stage,
     {type: () => clutter.EventType.KEY_PRESS, get_key_symbol: () => symbol});
+check(JSON.parse(inputMessages.at(-1).split('\n')[1]).session_id === 'exact-session',
+    'Phrase Automation receives the exact hovered session regardless of window focus');
+trigger('F3');
+check(inputMessages.at(-1) === '123', 'F3 requests committed review of the hovered task');
+trigger('<Super><Shift>F2');
+check(focused.text === '', 'Super+Shift+F2 opens an empty rename draft');
+key(clutter.KEY_Escape);
 const firstAction = action;
 button._syncTaskHover(cell, {...registered, title: 'Refreshed title'}, provider, 3);
 check(action === firstAction, 'refreshing the same hover reuses the F2 accelerator');
@@ -229,6 +242,7 @@ button._syncTaskHover(cell, registered, provider, 3);
 f2();
 button._hideTaskHover();
 check(actions.size + stageSignals.size + grabs.size === 0, 'teardown releases the editor and keys');
+check(inputMessages.at(-1) === 'hover\nnull', 'teardown clears Phrase Automation targeting');
 
 button._syncTaskHover(cell, agent, provider, 3);
 check(actions.size === 0 && launches.length === 3, 'unregistered tiles do not intercept F2');
@@ -270,7 +284,7 @@ check(history[0]?.argv.slice(1).join(' ') === 'prompt-history --session-id exact
     'Super queries console history by hovered session id');
 reply(history[0], ['First\n  prompt', 'Middle one', 'Middle two', fullPrompt]);
 const expanded = popups.at(-1).child;
-check(expanded.children[0].child.text === ['First\n  prompt', '… 2 prompts in between', fullPrompt].join('\n') &&
+check(expanded.children[0].child.children[0].text === ['First\n  prompt', '… 2 prompts in between', fullPrompt].join('\n') &&
     expanded.children.at(-1).agent === registered, 'full first and latest prompts bracket the skipped count above ordinary details');
 const promptView = expanded.children[0];
 button._syncTaskHover(first, {...registered, title: 'Updated'}, provider, 3);
@@ -286,14 +300,14 @@ button._syncTaskHover(second, {...registered, session_id: 'other-id'}, provider,
 check(history.at(-1)?.argv[3] === 'other-id', 'hovering another session with Super held loads its history');
 reply(history[1], ['stale result']);
 reply(history.at(-1), ['First for second session', 'Current session']);
-check(popups.at(-1).child.children[0].child.text === 'First for second session\n…\nCurrent session',
+check(popups.at(-1).child.children[0].child.children[0].text === 'First for second session\n…\nCurrent session',
     'a late history response cannot populate another session');
 modifiers = 0;
 tick();
 modifiers = clutter.ModifierType.MOD4_MASK;
 tick();
 reply(history.at(-1), [fullPrompt]);
-check(popups.at(-1).child.children[0].child.text === fullPrompt, 'a one-prompt session shows its full text once');
+check(popups.at(-1).child.children[0].child.children[0].text === fullPrompt, 'a one-prompt session shows its full text once');
 button._hideTaskHover();
 check(timers.size === 0, 'leaving the tile removes its modifier poll');
 modifiers = 0;
