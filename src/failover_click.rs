@@ -15,6 +15,7 @@
 //! another provider) when the ratelimit is hit. Only the target field is
 //! touched; the row and every other field stay byte-identical in meaning.
 
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
@@ -200,7 +201,41 @@ fn available_cli_tags(home: &Path, codex_ids: &[i64]) -> Vec<String> {
     tags
 }
 
+/// Decide whether a registry row is a clickable live Codex console.
+/// Parameters: row - one ACC session registry entry; selected - persisted
+///   selection id; all - cycle every instance; wanted - clicked instance id.
+/// Returns: the row's current instance id when it matches the click, else None.
+fn matched_instance(row: &Value, selected: i64, all: bool, wanted: Option<i64>) -> Option<i64> {
+    if row.get("kind").and_then(Value::as_str) != Some("codex") {
+        return None;
+    }
+    if row
+        .get("tmux_name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .is_empty()
+    {
+        return None;
+    }
+    let row_tags = row.get("session_tags").and_then(Value::as_array);
+    if row_tags.is_some_and(|tags| {
+        tags.iter()
+            .any(|tag| tag.as_str() == Some(TRANSFERRED_SOURCE_SESSION_TAG))
+    }) {
+        return None;
+    }
+    let current = current_instance(row, selected);
+    if current <= 0 || (!all && Some(current) != wanted) {
+        return None;
+    }
+    Some(current)
+}
+
 /// Cycle the failover target of the selected live Codex consoles under the lock.
+/// One next destination is computed per source instance from that instance's
+/// displayed target — the first matched row carrying a target, mirroring the
+/// poller's first-wins arrow — and the same next is stored on every row of the
+/// instance, so rows that disagree still move together and NONE sticks.
 /// Parameters: mode - `single` or `all`; instance_id - clicked id for `single`;
 ///   home - user home used to resolve the ACC tracker state dir.
 /// Returns: one record per changed session, or a usage error.
@@ -247,37 +282,45 @@ pub fn cycle_failover_targets(
             .and_then(Value::as_object_mut)
             .ok_or_else(|| format!("{} has no sessions object", registry_path.display()))?;
         let tags = available_cli_tags(home, &ids);
-        let mut records = Vec::new();
-        for (key, row) in sessions.iter_mut() {
-            if row.get("kind").and_then(Value::as_str) != Some("codex") {
+        // Pass 1: collect the displayed target per source instance — the first
+        // matched row carrying a target other than the instance itself, exactly
+        // what the poller's first-wins `codex_failover_targets` shows on the
+        // tile — and derive one next destination per instance from it.
+        let mut displayed: HashMap<i64, String> = HashMap::new();
+        let mut matched: Vec<i64> = Vec::new();
+        for row in sessions.values() {
+            let Some(current) = matched_instance(row, selected, all, wanted) else {
                 continue;
+            };
+            if !matched.contains(&current) {
+                matched.push(current);
             }
-            if row
-                .get("tmux_name")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .is_empty()
-            {
-                continue;
+            let current_tag = format!("CX{current}");
+            let target = target_tag(row);
+            if !target.is_empty() && target != current_tag {
+                displayed.entry(current).or_insert(target);
             }
-            let row_tags = row.get("session_tags").and_then(Value::as_array);
-            if row_tags.is_some_and(|tags| {
-                tags.iter()
-                    .any(|tag| tag.as_str() == Some(TRANSFERRED_SOURCE_SESSION_TAG))
-            }) {
-                continue;
-            }
-            let current = current_instance(row, selected);
-            if current <= 0 || (!all && Some(current) != wanted) {
-                continue;
-            }
+        }
+        let mut next_by_instance: HashMap<i64, Option<String>> = HashMap::new();
+        for current in &matched {
             let current_tag = format!("CX{current}");
             let choices: Vec<String> = tags
                 .iter()
                 .filter(|tag| **tag != current_tag)
                 .cloned()
                 .collect();
-            let next = next_choice(&target_tag(row), &choices);
+            let previous = displayed.get(current).map(String::as_str).unwrap_or("");
+            next_by_instance.insert(*current, next_choice(previous, &choices));
+        }
+        // Pass 2: store the instance's single next destination on every one of
+        // its matched rows, so the arrow the poller shows cannot oscillate.
+        let mut records = Vec::new();
+        for (key, row) in sessions.iter_mut() {
+            let Some(current) = matched_instance(row, selected, all, wanted) else {
+                continue;
+            };
+            let current_tag = format!("CX{current}");
+            let next = next_by_instance.get(&current).cloned().flatten();
             let target = store_target(row, &current_tag, next.as_deref());
             records.push(json!({
                 "session_id": row.get("id").cloned().unwrap_or(Value::String(key.clone())),
@@ -550,6 +593,79 @@ mod tests {
         assert_eq!(read_registry(&sandbox.home), before);
         assert_eq!(run("bogus", None, &sandbox.home), 2);
         assert_eq!(run("all", None, &sandbox.home), 0);
+        println!("None");
+    }
+
+    #[test]
+    fn mixed_target_rows_move_together_and_none_sticks() {
+        println!("parameters=none");
+        let sandbox = Sandbox::new();
+        // CX1 has one row targeting CX2 and two rows with failover off, like
+        // the live registry after mixed clicks; the displayed arrow is CX2.
+        let sessions = json!({
+            "cx1-main": {"id": "cx1-main", "kind": "codex", "tmux_name": "acc-1",
+                "launch_env": {"ACC_CODEX_INSTANCE": "1"}, "codex_failover_target": 2},
+            "cx1-a": {"id": "cx1-a", "kind": "codex", "tmux_name": "acc-2",
+                "launch_env": {"ACC_CODEX_INSTANCE": "1"}},
+            "cx1-b": {"id": "cx1-b", "kind": "codex", "tmux_name": "acc-3",
+                "launch_env": {"ACC_CODEX_INSTANCE": "1"}},
+            "cx2-a": {"id": "cx2-a", "kind": "codex", "tmux_name": "acc-4",
+                "launch_env": {"ACC_CODEX_INSTANCE": "2"}}
+        });
+        write_state(&sandbox.home, &sessions);
+        // Clicking CX1 once: displayed target is CX2, the last choice, so NONE
+        // is the next and it must be stored on ALL CX1 rows, not just the one
+        // that carried the target.
+        let first = cycle_failover_targets("single", Some("1"), &sandbox.home).unwrap();
+        assert_eq!(first.len(), 3);
+        for record in &first {
+            assert_eq!(record["from"], json!("CX1"));
+            assert_eq!(record["target"], json!(0), "displayed CX2 is last, so off");
+        }
+        let registry = read_registry(&sandbox.home);
+        for id in ["cx1-main", "cx1-a", "cx1-b"] {
+            assert!(registry["sessions"][id].get(FAILOVER_FIELD).is_none(), "{id} int field removed");
+            assert!(registry["sessions"][id].get(CLI_FAILOVER_FIELD).is_none(), "{id} tag field removed");
+        }
+        assert!(registry["sessions"]["cx2-a"].get(FAILOVER_FIELD).is_none(), "untouched");
+        // Clicking again cycles from off to the first choice on every row.
+        let second = cycle_failover_targets("single", Some("1"), &sandbox.home).unwrap();
+        assert_eq!(second.len(), 3);
+        for record in &second {
+            assert_eq!(record["target"], json!(2), "off -> first choice on all rows");
+        }
+        let registry = read_registry(&sandbox.home);
+        for id in ["cx1-main", "cx1-a", "cx1-b"] {
+            assert_eq!(registry["sessions"][id][FAILOVER_FIELD], json!(2), "{id} back to CX2");
+        }
+        println!("None");
+    }
+
+    #[test]
+    fn displayed_target_ignores_rows_pointing_at_themselves() {
+        println!("parameters=none");
+        let sandbox = Sandbox::new();
+        // First CX2 row points at CX2 itself (stale), the second at CX1: the
+        // poller skips the self-target, so the displayed target is CX1 and
+        // the next click must turn failover off on every row.
+        let sessions = json!({
+            "cx2-self": {"id": "cx2-self", "kind": "codex", "tmux_name": "acc-1",
+                "launch_env": {"ACC_CODEX_INSTANCE": "2"}, "codex_failover_target": 2},
+            "cx2-a": {"id": "cx2-a", "kind": "codex", "tmux_name": "acc-2",
+                "launch_env": {"ACC_CODEX_INSTANCE": "2"}, "codex_failover_target": 1},
+            "cx2-b": {"id": "cx2-b", "kind": "codex", "tmux_name": "acc-3",
+                "launch_env": {"ACC_CODEX_INSTANCE": "2"}}
+        });
+        write_state(&sandbox.home, &sessions);
+        let records = cycle_failover_targets("single", Some("2"), &sandbox.home).unwrap();
+        assert_eq!(records.len(), 3);
+        for record in &records {
+            assert_eq!(record["target"], json!(0), "displayed CX1 is last choice, so off");
+        }
+        let registry = read_registry(&sandbox.home);
+        for id in ["cx2-self", "cx2-a", "cx2-b"] {
+            assert!(registry["sessions"][id].get(FAILOVER_FIELD).is_none(), "{id} off");
+        }
         println!("None");
     }
 }
