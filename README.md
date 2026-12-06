@@ -484,7 +484,12 @@ provider logos in the panel: only the compact tok/s counter of each active
 harness (`12/s` or `131k/s`, or the last-minute average when the 1-second
 window is 0) on the left, and a single merged total of agents **currently
 running in open terminal windows** on its right. When nothing is running, the
-total is omitted and the bar stays empty. Each open agent also gets a **50px
+total is omitted and the bar stays empty. Each tok/s sample is measured over
+time and persisted to the tracker state directory
+(`model-status-rate-history.json`, 15-second window per harness); the counter
+is colored red when the rate is 0 and green when the 15-second moving average
+reaches its peak, so a single unusual spike does not dominate the color. Each
+open agent also gets a **50px
 progress bar** beside those counts and rates. Its fill shows ACC's actual workflow completion percentage,
 with a continuous red-to-green gradient for ordinary and goal runs: red at
 0%, green at 100%, and intermediate colors based on measured completion.

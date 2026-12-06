@@ -1,8 +1,9 @@
 /* extension.js — acc-model-status@local
  *
  * GNOME Shell taskbar indicator for Agent Command Center and independent Harbor runs. It renders
- * only the compact tok/s counter of each active harness and, on its right, a
- * single merged total of currently running agents (omitted when none run).
+ * only the compact tok/s counter of each active harness — color-coded from red at
+ * 0 to green at the peak of its persisted 15s moving average — and, on its right,
+ * a single merged total of currently running agents (omitted when none run).
  *
  * Separation of concerns (same contract as agentic-cli-status@local):
  *   - Agent Command Center's monitor OWNS the data: it publishes the document
@@ -40,6 +41,10 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 const PAYLOAD_FILENAME = 'model_status_bar.json';
 /** Local acknowledgement state for finished turns. */
 const UNREAD_FILENAME = 'model-status-unread.json';
+/** Persisted tok/s samples per harness, kept next to the published payload. */
+const RATE_HISTORY_FILENAME = 'model-status-rate-history.json';
+/** Sliding window over which the tok/s peak average is measured. */
+const RATE_WINDOW_MS = 15_000;
 /** Saved taskbar visibility choices for tracked instances. */
 const HIDDEN_PANEL_FILENAME = 'model-status-hidden-instances.json';
 const PANEL_SLOT_PREFIX = 'panel-slot:';
@@ -295,6 +300,147 @@ function saveUnreadStates(file, states) {
     } catch (error) {
         logError(error, 'acc-model-status: could not save unread completion state');
     }
+}
+
+/**
+ * Load persisted tok/s samples per harness from the tracker state directory.
+ *
+ * @param {Gio.File} file - local rate-history file next to the published payload.
+ * @returns {Map<string, Array<{t: number, rate: number}>>} samples by harness kind.
+ */
+function readRateHistory(file) {
+    print(`file=${file}`);
+    try {
+        if (!file.query_exists(null))
+            return new Map();
+        const [ok, bytes] = file.load_contents(null);
+        if (!ok)
+            return new Map();
+        const rows = JSON.parse(new TextDecoder().decode(bytes));
+        if (!Array.isArray(rows))
+            return new Map();
+        const history = new Map();
+        for (const row of rows) {
+            if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== 'string' || !Array.isArray(row[1]))
+                continue;
+            const samples = row[1]
+                .filter(sample => sample && Number.isFinite(Number(sample.t)) && Number.isFinite(Number(sample.rate)))
+                .map(sample => ({t: Number(sample.t), rate: Number(sample.rate)}));
+            if (samples.length > 0)
+                history.set(row[0], samples);
+        }
+        print([...history.keys()]);
+        return history;
+    } catch (error) {
+        logError(error, 'acc-model-status: rate history unavailable');
+        return new Map();
+    }
+}
+
+/**
+ * Persist tok/s samples per harness so the peak measurement survives reloads.
+ *
+ * @param {Gio.File} file - local rate-history file next to the published payload.
+ * @param {Map<string, Array<{t: number, rate: number}>>} history - samples by harness kind.
+ */
+function saveRateHistory(file, history) {
+    try {
+        GLib.mkdir_with_parents(file.get_parent().get_path(), 0o700);
+        GLib.file_set_contents(file.get_path(), JSON.stringify([...history].map(([kind, samples]) =>
+            [kind, samples.map(sample => ({t: sample.t, rate: sample.rate}))])));
+        GLib.chmod(file.get_path(), 0o600);
+    } catch (error) {
+        logError(error, 'acc-model-status: could not save rate history');
+    }
+}
+
+/**
+ * Record one tok/s sample per active harness and prune samples older than
+ * the measurement window.
+ *
+ * @param {Map<string, Array<{t: number, rate: number}>>} history - sample store by kind.
+ * @param {object} payload - normalized payload with ``harnessRates``.
+ * @param {number} now - sample timestamp in milliseconds.
+ * @returns {boolean} whether any sample was added and the store should be saved.
+ */
+function recordRateSamples(history, payload, now) {
+    print(`now=${now}`);
+    let changed = false;
+    for (const row of panelHarnessRateRows(payload)) {
+        const kind = String(row?.kind || '');
+        const rate = Number(row?.tokens_per_second);
+        if (!kind || !Number.isFinite(rate) || rate < 0)
+            continue;
+        const samples = history.get(kind) || [];
+        samples.push({t: now, rate});
+        while (samples.length > 0 && samples[0].t < now - RATE_WINDOW_MS)
+            samples.shift();
+        history.set(kind, samples);
+        changed = true;
+    }
+    print(changed);
+    return changed;
+}
+
+/**
+ * Peak of the trailing-window moving average; a lone spike is diluted by the
+ * window, so unusual peaks do not dominate the reference.
+ *
+ * For every sample, take the mean of the samples within ``RATE_WINDOW_MS``
+ * ending at that sample, then return the maximum of those means.
+ *
+ * @param {Array<{t: number, rate: number}>} samples - pruned samples for one harness.
+ * @returns {number} the peak moving average, or 0 when there are no samples.
+ */
+function peakWindowAverage(samples) {
+    print(`samples=${samples?.length}`);
+    let peak = 0;
+    for (let i = 0; i < samples.length; i++) {
+        let sum = 0;
+        let count = 0;
+        for (let j = i; j >= 0 && samples[j].t >= samples[i].t - RATE_WINDOW_MS; j--) {
+            sum += samples[j].rate;
+            count += 1;
+        }
+        if (count > 0)
+            peak = Math.max(peak, sum / count);
+    }
+    print(peak);
+    return peak;
+}
+
+/**
+ * Color for one tok/s chip: red when the rate is 0, green when the moving
+ * average reaches its 15s peak, and a gradient in between.
+ *
+ * @param {number} rate - current tokens per second.
+ * @param {Array<{t: number, rate: number}>} samples - pruned samples for the harness.
+ * @returns {string} an hsl() color from red (hue 0) to green (hue 120).
+ */
+function rateChipColor(rate, samples) {
+    print(`rate=${rate} samples=${samples?.length}`);
+    const peak = peakWindowAverage(samples);
+    let fraction;
+    if (!(rate > 0))
+        fraction = 0;
+    else if (!(peak > 0))
+        fraction = 1;
+    else {
+        const now = samples.at(-1)?.t ?? 0;
+        let sum = 0;
+        let count = 0;
+        for (const sample of samples) {
+            if (sample.t >= now - RATE_WINDOW_MS) {
+                sum += sample.rate;
+                count += 1;
+            }
+        }
+        const moving = count > 0 ? sum / count : rate;
+        fraction = Math.min(1, Math.max(0, moving / peak));
+    }
+    const color = `hsl(${Math.round(fraction * 120)}, 90%, 60%)`;
+    print(color);
+    return color;
 }
 
 /** Identify panel keys that are safe to remember after a restart.
@@ -1941,6 +2087,8 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._iconsDir = extension.dir.get_child('icons');
         this._file = payloadFile();
         this._unreadFile = this._file.get_parent().get_child(UNREAD_FILENAME);
+        this._rateHistoryFile = this._file.get_parent().get_child(RATE_HISTORY_FILENAME);
+        this._rateHistory = readRateHistory(this._rateHistoryFile);
         this._monitor = null;
         this._pollId = 0;
         this._refreshId = 0;
@@ -2175,6 +2323,8 @@ class AccModelStatusButton extends PanelMenu.Button {
             ? withWindowDisplayIds(scopePayloadToWindows(published, windows, this._taskRenameWindows, outline), outline)
             : null;
         const stale = published ? ageSeconds(published.updatedAt) > STALE_SECONDS : false;
+        if (payload && recordRateSamples(this._rateHistory, payload, Date.now()))
+            saveRateHistory(this._rateHistoryFile, this._rateHistory);
         const previousUnreadState = JSON.stringify([...this._unreadStates]);
         const previousUnreadCount = this._unreadCount;
         this._unreadCount = payload
@@ -3080,14 +3230,18 @@ class AccModelStatusButton extends PanelMenu.Button {
             const rateText = formatHarnessPanelRateText(row);
             if (!rateText)
                 continue;
+            const perSecond = Number(row.tokens_per_second) || 0;
+            const samples = this._rateHistory.get(String(row.kind || '')) || [];
             const segment = new St.BoxLayout({
-                style_class: `ams-segment ams-idle${stale ? ' ams-stale' : ''}`,
+                style_class: `ams-segment${stale ? ' ams-stale' : ''}`,
             });
-            segment.add_child(new St.Label({
+            const label = new St.Label({
                 text: rateText,
                 style_class: 'ams-rate',
                 y_align: Clutter.ActorAlign.CENTER,
-            }));
+            });
+            label.set_style(`color: ${rateChipColor(perSecond, samples)};`);
+            segment.add_child(label);
             this._box.add_child(segment);
             drawn += 1;
         }
@@ -3117,7 +3271,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             return null;
         }
         const segment = new St.BoxLayout({
-            style_class: `ams-segment ams-idle${stale ? ' ams-stale' : ''}`,
+            style_class: `ams-segment${stale ? ' ams-stale' : ''}`,
         });
         const label = new St.Label({
             text: `${total}`,

@@ -1121,10 +1121,17 @@ fn panel_shows_only_rate_chips_and_merged_total() {
         segment_add_child_classes(&empty).is_empty() && !empty.contains("this._box.add_child"),
         "empty state draws nothing in the bar, only the menu note"
     );
-    assert_eq!(
-        segment_add_child_classes(&rates),
-        ["ams-rate"],
+    assert!(
+        rates.contains("style_class: 'ams-rate'") && !rates.contains("St.Icon"),
         "rate chips are text-only, no provider icon"
+    );
+    assert!(
+        rates.contains("rateChipColor") && rates.contains("set_style"),
+        "rate chip color comes from the measured peak, not a static grey"
+    );
+    assert!(
+        !rates.contains("ams-idle") && !total.contains("ams-idle"),
+        "chips are not rendered in the grey idle color anymore"
     );
     assert!(
         total.contains("ams-count") && total.contains("!(total > 0)"),
@@ -1134,6 +1141,11 @@ fn panel_shows_only_rate_chips_and_merged_total() {
         total.contains("totalRunning"),
         "merged total prefers the published payload total"
     );
+    assert!(
+        source.contains("RATE_HISTORY_FILENAME") && source.contains("saveRateHistory")
+            && source.contains("readRateHistory"),
+        "tok/s samples persist to the program's state data"
+    );
     let refresh = extract_method(&source, "_refresh");
     let rates_at = refresh.find("this._renderPanelHarnessRates(payload, stale)").unwrap();
     let total_at = refresh.find("this._renderTotalCount(payload, stale)").unwrap();
@@ -1142,9 +1154,84 @@ fn panel_shows_only_rate_chips_and_merged_total() {
         "token counters render on the left, the merged total on their right"
     );
     assert!(
+        refresh.contains("recordRateSamples(this._rateHistory, payload, Date.now())"),
+        "every refresh measures tok/s into the persisted sample history"
+    );
+    assert!(
         !source.contains("_syncMuteIndicator") && !source.contains("_muteButton"),
         "the panel bar no longer renders the bell indicator"
     );
+}
+
+/// Measure tok/s over time: persisted samples, spike-diluting peak, red-to-green color.
+/// Parameters: none.
+/// Returns: None after running the real helpers under gjs.
+#[test]
+fn rate_history_peak_average_colors_chips() {
+    println!("parameters=none");
+    assert!(gjs_available(), "gjs is required for rate history checks");
+    let source =
+        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+    let snippets = vec![
+        extract_constant(&source, "RATE_WINDOW_MS"),
+        extract_function(&source, "panelHarnessRateRows"),
+        extract_function(&source, "harnessHasMinuteActivity"),
+        extract_function(&source, "recordRateSamples"),
+        extract_function(&source, "peakWindowAverage"),
+        extract_function(&source, "rateChipColor"),
+        extract_function(&source, "readRateHistory"),
+        extract_function(&source, "saveRateHistory"),
+    ];
+    let result = run_gjs(
+        &snippets,
+        r#"
+const emit = print; print = value => {};
+const GLib = {mkdir_with_parents: () => {}, file_set_contents: (path, text) => { saved = text; }, chmod: () => {}};
+let saved = null;
+const file = {query_exists: () => true, load_contents: () => [true, new TextEncoder().encode(JSON.stringify([['api', [{t: 1, rate: 10}]]]))],
+    get_parent: () => ({get_path: () => '/tmp'}), get_path: () => '/tmp/rate.json'};
+const loaded = readRateHistory(file);
+const history = new Map();
+const rows = [{kind: 'api', tokens_per_second: 50, tokens_per_minute: 900}];
+// Ten steady samples at 50: the moving average sits at its peak.
+let now = 100_000;
+for (let i = 0; i < 10; i++) recordRateSamples(history, {harnessRates: rows}, now + i * 1000);
+const steadySamples = history.get('api').map(s => ({...s}));
+const peakColor = rateChipColor(50, steadySamples);
+const peakSteady = peakWindowAverage(steadySamples);
+// Then one spike of 500 and more steady samples: the spike is diluted.
+recordRateSamples(history, {harnessRates: [{kind: 'api', tokens_per_second: 500, tokens_per_minute: 900}]}, now + 10_000);
+for (let i = 11; i < 15; i++) recordRateSamples(history, {harnessRates: rows}, now + i * 1000);
+const samples = history.get('api');
+const peak = peakWindowAverage(samples);
+const belowPeakColor = rateChipColor(50, samples);
+const zeroColor = rateChipColor(0, samples);
+const count = samples.length;
+// Pruning: a sample older than the window is dropped.
+recordRateSamples(history, {harnessRates: rows}, now + 40_000);
+const pruned = history.get('api');
+saveRateHistory(file, history);
+const parsed = JSON.parse(saved);
+emit(JSON.stringify({loaded: loaded.get('api'), count, peak, peakSteady,
+    peakColor, belowPeakColor, zeroColor, pruned: pruned.length, prunedFirst: pruned[0].t,
+    savedKinds: parsed.map(row => row[0]), savedSamples: parsed[0][1].length}));
+"#,
+    );
+    assert_eq!(result["loaded"], serde_json::json!([{"t": 1, "rate": 10}]));
+    assert_eq!(result["count"], 15, "15s window keeps the recent samples");
+    assert_eq!(result["peakSteady"], 50.0, "steady rate: peak moving average equals the rate");
+    assert_eq!(result["peakColor"], "hsl(120, 90%, 60%)", "at the peak the chip is green");
+    let peak = result["peak"].as_f64().unwrap();
+    assert!(peak > 50.0 && peak < 500.0, "peak is the moving average, spikes diluted: {peak}");
+    assert_eq!(result["zeroColor"], "hsl(0, 90%, 60%)", "rate 0 is red");
+    let below = result["belowPeakColor"].as_str().unwrap().to_string();
+    let hue: f64 = below.strip_prefix("hsl(").unwrap().split(',').next().unwrap().parse().unwrap();
+    assert!(hue > 0.0 && hue < 120.0, "below the peak the chip is between red and green: {below}");
+    assert_eq!(result["pruned"], 1, "samples older than 15s are pruned");
+    assert_eq!(result["prunedFirst"], 140_000);
+    assert_eq!(result["savedKinds"], serde_json::json!(["api"]));
+    assert_eq!(result["savedSamples"], 1, "history is persisted to the program's state file");
+    println!("None");
 }
 
 #[test]
@@ -1709,8 +1796,12 @@ const GLib = {PRIORITY_DEFAULT: 0, SOURCE_REMOVE: false,
     timeout_add(_priority, _delay, callback) { callbacks.push(callback); return callbacks.length; }};
 const St = {BoxLayout: class {destroy_all_children() {}}};
 const UNREAD_FILENAME = 'unread.json';
+const RATE_HISTORY_FILENAME = 'rate-history.json';
 function payloadFile() { return {get_parent() { return {get_child() { return {}; }}; }}; }
 function readUnreadStates() { return new Map(); }
+function readRateHistory() { return new Map(); }
+function recordRateSamples() { return false; }
+function saveRateHistory() {}
 function readPayload() { reads++; return null; }
 function log() {}
 function panelHarnessRateRows() { return []; }
@@ -2313,6 +2404,8 @@ const ageSeconds = () => 0;
 const STALE_SECONDS = 30;
 const workspaceAttentionCounts = () => [];
 const panelHarnessRateRows = () => [];
+const recordRateSamples = () => false;
+const saveRateHistory = () => {};
 const St = {Label: class {
     /** Construct an isolated estimate label.
      * Parameters: this - actor receiver; options - label properties.

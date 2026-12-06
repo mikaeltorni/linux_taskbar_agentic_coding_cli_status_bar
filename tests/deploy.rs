@@ -490,10 +490,17 @@ fn panel_shows_only_rate_chips_and_merged_total() {
         segment_add_child_classes(&empty).is_empty() && !empty.contains("this._box.add_child"),
         "empty state draws nothing in the bar, only the menu note"
     );
-    assert_eq!(
-        segment_add_child_classes(&rates),
-        ["ams-rate"],
+    assert!(
+        rates.contains("style_class: 'ams-rate'") && !rates.contains("St.Icon"),
         "rate chips are text-only, no provider icon"
+    );
+    assert!(
+        rates.contains("rateChipColor") && rates.contains("set_style"),
+        "rate chip color comes from the measured peak, not a static grey"
+    );
+    assert!(
+        !rates.contains("ams-idle") && !total.contains("ams-idle"),
+        "chips are not rendered in the grey idle color anymore"
     );
     assert!(
         total.contains("ams-count") && total.contains("!(total > 0)"),
@@ -503,12 +510,20 @@ fn panel_shows_only_rate_chips_and_merged_total() {
         total.contains("totalRunning"),
         "merged total prefers the published payload total"
     );
+    assert!(
+        js.contains("RATE_HISTORY_FILENAME") && js.contains("saveRateHistory") && js.contains("readRateHistory"),
+        "tok/s samples persist to the program's state data"
+    );
     let refresh = extract_method(&js, "_refresh");
     let rates_at = refresh.find("this._renderPanelHarnessRates(payload, stale)").unwrap();
     let total_at = refresh.find("this._renderTotalCount(payload, stale)").unwrap();
     assert!(
         rates_at < total_at,
         "token counters render on the left, the merged total on their right"
+    );
+    assert!(
+        refresh.contains("recordRateSamples(this._rateHistory, payload, Date.now())"),
+        "every refresh measures tok/s into the persisted sample history"
     );
     assert!(
         !js.contains("_syncMuteIndicator") && !js.contains("_muteButton"),
@@ -546,7 +561,6 @@ fn model_status_metadata_and_styles() {
         "ams-box",
         "ams-segment",
         "ams-count",
-        "ams-idle",
         "ams-stale",
         "ams-harness-rates",
         "ams-harness-rate",
