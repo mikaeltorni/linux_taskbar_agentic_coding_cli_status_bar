@@ -553,9 +553,10 @@ exact agent terminal.
 
 Hold **Super** over a registered tile to show the full first and latest user
 prompts from ACC console history above the usual details. When there is one
-prompt, it appears once. With two prompts, the ellipsis separates them. With
-more than two, it also shows the number skipped. Wheel-scroll over the tile
-to read a long prompt, then release **Super** to collapse the card.
+prompt, it appears once. A smaller grey line separates two displayed prompts.
+It reads `...` when the prompts are adjacent and includes the skipped count
+otherwise, for example `... 1 ...`. Wheel-scroll over the tile to read a long
+prompt, then release **Super** to collapse the card.
 
 The hovered tile is the target of the console keys, both with and without
 **Super** held. **F2** renames the task, and **Shift+F2** starts a blank title.
