@@ -303,6 +303,11 @@
   margin-bottom: 4px;
 }
 
+.ams-task-hover-prompt-separator {
+  color: #aaa;
+  font-size: 0.9em;
+}
+
 .ams-task-confirmation-actions {
   spacing: 8px;
   margin-top: 6px;

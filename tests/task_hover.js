@@ -64,7 +64,16 @@ class Scroll {
     destroy = () => { this.destroyed = true; this.parent.children = this.parent.children.filter(child => child !== this); };
 }
 class Label {
-    clutter_text = {};
+    /** Represent a Shell label with style and wrapping settings.
+     * Parameters: this - test actor; properties - initial label properties.
+     * Returns: undefined.
+     */
+    constructor(properties = {}) {
+        print(`this=${this} properties=${properties}`);
+        Object.assign(this, properties);
+        this.clutter_text = {};
+        print(undefined);
+    }
 }
 let action = 0, focused = null, exitOk = true;
 const display = {
@@ -307,8 +316,13 @@ check(history[0]?.argv.slice(1).join(' ') === 'prompt-history --session-id exact
     'Super queries console history by hovered session id');
 reply(history[0], ['First\n  prompt', 'Middle one', 'Middle two', fullPrompt]);
 const expanded = popups.at(-1).child;
-check(expanded.children[0].child.children[0].text === ['First\n  prompt', '… 2 prompts in between', fullPrompt].join('\n') &&
-    expanded.children.at(-1).agent === registered, 'full first and latest prompts bracket the skipped count above ordinary details');
+const [earliest, separator, latest] = expanded.children[0].child.children;
+check(earliest.text === 'First\n  prompt' && latest?.text === fullPrompt &&
+    expanded.children.at(-1).agent === registered, 'full prompts surround a separate label above ordinary details');
+check(separator.text === '... 2 ...' && separator.style_class === 'ams-task-hover-prompt-separator',
+    'multiple intervening prompts use the compact count label');
+check(/\.ams-task-hover-prompt-separator\s*\{[^}]*color:\s*#aaa;[^}]*font-size:\s*0\.9em;/s.test(css),
+    'the count label is grey and one tenth smaller than the prompt text');
 const promptView = expanded.children[0];
 button._syncTaskHover(first, {...registered, title: 'Updated'}, provider, 3);
 check(expanded.children[0] === promptView && history.length === 1,
@@ -322,15 +336,24 @@ tick();
 button._syncTaskHover(second, {...registered, session_id: 'other-id'}, provider, 3);
 check(history.at(-1)?.argv[3] === 'other-id', 'hovering another session with Super held loads its history');
 reply(history[1], ['stale result']);
-reply(history.at(-1), ['First for second session', 'Current session']);
-check(popups.at(-1).child.children[0].child.children[0].text === 'First for second session\n…\nCurrent session',
+reply(history.at(-1), ['First for second session', 'Skipped', 'Current session']);
+check(popups.at(-1).child.children[0].child.children.map(label => label.text).join('\n') ===
+    'First for second session\n... 1 ...\nCurrent session',
     'a late history response cannot populate another session');
 modifiers = 0;
 tick();
 modifiers = clutter.ModifierType.MOD4_MASK;
 tick();
+reply(history.at(-1), ['First', 'Latest']);
+check(popups.at(-1).child.children[0].child.children.map(label => label.text).join('\n') === 'First\n...\nLatest',
+    'two adjacent prompts use a plain ellipsis');
+modifiers = 0;
+tick();
+modifiers = clutter.ModifierType.MOD4_MASK;
+tick();
 reply(history.at(-1), [fullPrompt]);
-check(popups.at(-1).child.children[0].child.children[0].text === fullPrompt, 'a one-prompt session shows its full text once');
+const onePrompt = popups.at(-1).child.children[0].child.children;
+check(onePrompt.length === 1 && onePrompt[0].text === fullPrompt, 'a one-prompt session shows its full text once');
 button._hideTaskHover();
 check(timers.size === 0, 'leaving the tile removes its modifier poll');
 modifiers = 0;
