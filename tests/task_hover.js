@@ -14,8 +14,11 @@ class Pointer {
     constructor(side, options) {
         print(`this=${this} side=${side} options=${JSON.stringify(options)}`);
         this.side = side;
+        Object.assign(this, options);
         this.visible = false;
-        this.bin = {set_child: child => { this.child = child; }, get_child: () => this.child};
+        this.hover = false;
+        this.signals = {};
+        this.bin = {set_child: child => { this.child = child; child.parent = this; }, get_child: () => this.child};
         popups.push(this);
         print(undefined);
     }
@@ -23,6 +26,17 @@ class Pointer {
     open = () => { this.visible = true; };
     destroy = () => { this.destroyed = true; this.visible = false; };
     add_style_class_name = () => {};
+    connect = (signal, callback) => { this.signals[signal] = callback; return signal; };
+    emit = signal => this.signals[signal]?.();
+    contains = other => {
+        let actor = other;
+        while (actor) {
+            if (actor === this)
+                return true;
+            actor = actor.parent;
+        }
+        return false;
+    };
 }
 const accelerators = new Map();
 const actions = new Map(), stageSignals = new Map(), grabs = new Set();
@@ -33,6 +47,13 @@ Object.assign(glib, {
     timeout_add: (_priority, _interval, tick) => { timers.set(++timerId, tick); return timerId; },
     source_remove: id => timers.delete(id),
 });
+/** Run every pending timer once, dropping the ones that return SOURCE_REMOVE. */
+function runTimers() {
+    for (const [id, callback] of [...timers]) {
+        if (callback() === false)
+            timers.delete(id);
+    }
+}
 class Stack {
     children = [];
     add_child = child => { child.parent = this; this.children.push(child); };
@@ -55,6 +76,7 @@ const display = {
 const stage = {
     connect: (signal, callback) => { stageSignals.set(signal, callback); return signal; },
     disconnect: signal => stageSignals.delete(signal),
+    get_event_actor: event => event.actor,
 };
 class Entry {
     /** Simulate a text entry and its keyboard focus.
@@ -130,6 +152,7 @@ check((popups[0].child.children?.at(-1) ?? popups[0].child).agent === agent && (
 check((popups[0].child.children?.at(-1) ?? popups[0].child).track === false && (popups[0].child.children?.at(-1) ?? popups[0].child).reactive === false, 'preview does not register interactive menu rows');
 cell.hover = false;
 button._syncTaskHover(cell, agent, provider, 3);
+runTimers();
 check(popups[0].destroyed, 'leaving removes the hover box');
 button.menu.isOpen = true;
 cell.hover = true;
@@ -267,7 +290,7 @@ check(actions.size === 0, 'leaving the recovery row releases the rename accelera
 
 // Exercise entry, modifier transitions, history responses and session replacement.
 const fullPrompt = 'First line with <markup> and    spacing\n' + 'Long second line '.repeat(200) + 'END';
-const tick = () => [...timers.values()].forEach(callback => callback());
+const tick = runTimers;
 const reply = (request, prompts) => request.complete({
     get_successful: () => true,
     communicate_utf8_finish: () => [true, JSON.stringify({
@@ -345,3 +368,36 @@ const fallbackRows = scopePayloadToWindows(staleIndexPayload, staleWindows, new 
 check(fallbackRows.find(row => row.session_id === 'two')?.windowSequence === 12 &&
     fallbackRows.find(row => row.session_id === 'one')?.windowSequence === 6,
     'a stale outline entry cannot reserve an unrelated terminal or block title matching');
+
+// Click dismissal: the box stays open for clicks on itself or its tile and closes elsewhere.
+const clickCell = {hover: true, connect: () => 1, disconnect: () => {}, contains: () => false};
+const clickAgent = {...registered, session_id: 'click-session', tmux_name: 'acc-click'};
+button._syncTaskHover(clickCell, clickAgent, provider, 3);
+const hoverBox = popups.at(-1);
+check(hoverBox.reactive === true && hoverBox.track_hover === true, 'the hover box itself is clickable');
+const onStage = stageSignals.get('captured-event');
+check(typeof onStage === 'function', 'an open hover box watches system-wide clicks');
+const press = actor => onStage(stage, {type: () => clutter.EventType.BUTTON_PRESS, actor});
+check(press(hoverBox) === clutter.EVENT_PROPAGATE && !hoverBox.destroyed, 'a click on the box keeps it open');
+check(press(hoverBox.child) === clutter.EVENT_PROPAGATE && !hoverBox.destroyed, 'a click on box content keeps it open');
+check(press(clickCell) === clutter.EVENT_PROPAGATE && !hoverBox.destroyed,
+    'a ctrl/alt click on the owning tile keeps it open');
+check(press({name: 'unrelated-window'}) === clutter.EVENT_PROPAGATE && hoverBox.destroyed,
+    'any other click closes the box and still reaches the system');
+check(stageSignals.size === 0, 'closing the box releases the click watcher');
+
+button._syncTaskHover(clickCell, clickAgent, provider, 3);
+const heldBox = popups.at(-1);
+clickCell.hover = false;
+button._syncTaskHover(clickCell, clickAgent, provider, 3);
+check(!heldBox.destroyed, 'leaving the tile only defers the hide');
+heldBox.hover = true;
+heldBox.emit('notify::hover');
+runTimers();
+check(!heldBox.destroyed, 'pointer inside the box keeps it open');
+heldBox.hover = false;
+heldBox.emit('notify::hover');
+runTimers();
+check(heldBox.destroyed, 'leaving the box closes it after the grace period');
+button._hideTaskHover();
+print('PASS: clicks inside the hover box keep it open, any other click closes it.');
