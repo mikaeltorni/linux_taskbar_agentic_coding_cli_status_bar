@@ -477,26 +477,21 @@ fn model_status_search_hotkey_is_configurable_during_install() {
 }
 
 #[test]
-fn panel_running_count_is_left_of_icon() {
+fn panel_shows_merged_total_right_of_tok_s_counter() {
     let js = read("acc-model-status@local/extension.js");
     let empty = extract_method(&js, "_renderEmpty");
     let provider = extract_method(&js, "_renderProvider");
     let orphans = extract_method(&js, "_renderPanelHarnessRates");
+    let total = extract_method(&js, "_renderTotalCount");
     assert_eq!(
         segment_add_child_classes(&empty),
         ["ams-count", "ams-icon"],
         "empty-state 0 must sit left of the placeholder icon"
     );
-    let provider_classes = segment_add_child_classes(&provider);
     assert_eq!(
-        &provider_classes[..2],
-        ["ams-count", "ams-icon"],
-        "running-agent amount must sit left of the provider icon"
-    );
-    assert_eq!(
-        provider_classes.last().map(String::as_str),
-        Some("ams-rate"),
-        "token-rate chip must stay to the right of the icon"
+        segment_add_child_classes(&provider),
+        ["ams-icon", "ams-rate"],
+        "provider segments render icon-then-rate with no per-harness count"
     );
     assert_eq!(
         segment_add_child_classes(&orphans),
@@ -504,8 +499,20 @@ fn panel_running_count_is_left_of_icon() {
         "orphan rate chips stay icon-then-rate with no running-count"
     );
     assert!(
+        total.contains("ams-count") && total.contains("afterSegment.add_child"),
+        "merged total uses the count style and attaches right of the tok/s counter"
+    );
+    assert!(
+        total.contains("totalRunning"),
+        "merged total prefers the published payload total"
+    );
+    assert!(
         provider.contains("this._providerIcon(provider.kind, provider.icon)"),
         "panel provider segment must resolve the branded provider icon"
+    );
+    assert!(
+        !js.contains("_syncMuteIndicator") && !js.contains("_muteButton"),
+        "the panel bar no longer renders the bell indicator"
     );
     let helper = extract_method(&js, "_providerIcon");
     assert!(

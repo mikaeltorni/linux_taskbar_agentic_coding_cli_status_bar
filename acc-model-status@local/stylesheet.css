@@ -2,9 +2,9 @@
  *
  * Layout and state styling for the per-provider model status segments.
  *   ams-box       the panel button's horizontal segment container
- *   ams-segment   one provider segment (count + icon [+ rate])
+ *   ams-segment   one provider segment (icon [+ rate])
  *   ams-icon      provider icon sizing
- *   ams-count     the running-agent count to the left of the icon
+ *   ams-count     the merged running-agent total, right of the tok/s counter
  *   ams-rate      compact panel tok/s (or tok/min) to the right of the icon
  *   ams-active    at least one agent of that provider is running
  *   ams-idle      the provider has live agents but none running
@@ -40,24 +40,9 @@
   icon-size: 16px;
 }
 
-.ams-mute-button .ams-icon {
-  icon-size: 20px;
-}
-
-.ams-mute-button {
-  min-width: 28px;
-  min-height: 24px;
-  border-radius: 4px;
-}
-
-.ams-mute-button:hover,
-.ams-mute-button:focus {
-  background-color: rgba(255, 255, 255, 0.15);
-}
-
 .ams-count {
   font-weight: bold;
-  margin-right: 2px;
+  margin-left: 2px;
 }
 
 .ams-rate {

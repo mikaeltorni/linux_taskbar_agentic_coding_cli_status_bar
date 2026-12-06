@@ -262,7 +262,7 @@ for (const [kind, expected] of [['vibe', 'mistral.svg'], ['unknown', 'acc-provid
 }
 button._hideTaskHover();
 
-// Panel provider segments brand Vibe with the Mistral mark, never the generic dot.
+// Panel provider segments brand Vibe with the Mistral mark, with no per-harness count.
 delete button._icon;
 button._box = new Actor();
 for (const [kind, published, expected] of [
@@ -272,11 +272,26 @@ for (const [kind, published, expected] of [
 ]) {
     button._renderProvider({kind, icon: published, running: 2, attention: 0}, false, {harnessRates: []});
     const segment = button._box.get_children().at(-1);
-    const [count, icon] = segment.get_children();
-    check(count.text === '2' && count.style_class === 'ams-count',
-        `${kind} panel amount stays the running integer left of the icon`);
+    const [icon] = segment.get_children();
+    check(segment.get_children().length === 1 && !segment._amsHasRate,
+        `${kind} idle panel segment renders only the icon, no count and no rate`);
     check(icon.style_class === 'ams-icon system-status-icon' && icon.gicon.get_file().get_basename() === expected,
         `${kind} panel segment uses ${expected}`);
     check(icon.gicon.get_file().query_exists(null), `panel asset exists for ${kind}`);
 }
-print('PASS: panel provider segments use the Mistral mark for vibe with the plain running count.');
+// The merged total lands right of the tok/s counter, or as its own segment without one.
+button._renderProvider({kind: 'api', icon: 'acc-provider-api-symbolic', running: 2, attention: 0}, false,
+    {harnessRates: [{kind: 'api', tokens_per_second: 64, tokens_per_minute: 900}]});
+const rateSegment = button._box.get_children().at(-1);
+const rateLabel = rateSegment.get_children().at(-1);
+check(rateSegment._amsHasRate === true && rateLabel.text === '64/s' && rateLabel.style_class === 'ams-rate',
+    'active harness segment ends with the tok/s chip');
+button._renderTotalCount({totalRunning: 4, providers: []}, false, rateSegment);
+const totalLabel = rateSegment.get_children().at(-1);
+check(totalLabel.text === '4' && totalLabel.style_class === 'ams-count' && totalLabel !== rateLabel,
+    'merged running total sits immediately right of the tok/s counter');
+button._renderTotalCount({totalRunning: 4, providers: [{running: 2}, {running: 2}]}, false, null);
+const ownSegment = button._box.get_children().at(-1);
+check(ownSegment !== rateSegment && ownSegment.get_children()[0].text === '4',
+    'without a tok/s counter the merged total gets its own trailing segment');
+print('PASS: panel segments show icons and tok/s only; the merged total sits right of the counter.');

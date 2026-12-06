@@ -448,16 +448,13 @@ and [Enterprise organization usage metrics](https://docs.mistral.ai/admin/admin-
 
 ### Optional: Agent Command Center model status bar
 
-A bell always appears at the far left of the ACC status indicator, including
-when no agent windows are open. Click it to mute or unmute announcements across
-all ACC instances: it runs the installed `agent-command-center silent toggle`,
-the same shared control as `acc silent on` / `acc silent off`. A slashed bell
-means muted; a regular bell means enabled. Hovering or focusing the bell
-highlights its clickable area. The bell is 20px with a minimum 28px-wide click
-target. The indicator reads ACC's published
-`announcements_muted` setting and updates even while its menu is open. ACC's
-per-invocation `ATTS_SILENT` / legacy `ACC_SILENT` environment overrides still
-apply.
+The ACC status indicator no longer carries a bell in the panel bar. Muting or
+unmuting announcements across all ACC instances moved into the indicator's
+drop-down menu ("Mute ACC announcements" / "Unmute ACC announcements"): it runs
+the installed `agent-command-center silent toggle`, the same shared control as
+`acc silent on` / `acc silent off`. The menu reads ACC's published
+`announcements_muted` setting on every refresh. ACC's per-invocation
+`ATTS_SILENT` / legacy `ACC_SILENT` environment overrides still apply.
 
 Both taskbar extensions keep routine rendering silent: they do not dump agent
 payloads, forecasts, widget objects, or function entry/return traces into the
@@ -479,13 +476,14 @@ on a clean installation. System-wide retention and recovery commands belong to
 `linux_configuration_setup`'s `log_retention` component; see that repository's
 README when recovering an already oversized `/var/log/syslog`.
 
-A second, independent taskbar extension (`acc-model-status@local`) shows the
-number of Agent Command Center agents of each provider that are **currently
-running in open terminal windows** to the left of that provider's icon. The
-panel prints a compact tok/s figure to the right of the icon for each active
-harness (`12/s` or `131k/s`, or the last-minute average when the 1-second
-window is 0). Each open agent also gets a **50px progress bar** beside those
-counts and rates. Its fill shows ACC's actual workflow completion percentage,
+A second, independent taskbar extension (`acc-model-status@local`) shows one
+icon per provider that has Agent Command Center agents **currently running in
+open terminal windows**. The panel prints a compact tok/s figure to the right
+of the icon for each active harness (`12/s` or `131k/s`, or the last-minute
+average when the 1-second window is 0), and a single merged total of running
+agents on the right side of that tok/s counter (as its own trailing segment
+when no harness is producing tokens). Each open agent also gets a **50px
+progress bar** beside those counts and rates. Its fill shows ACC's actual workflow completion percentage,
 with a continuous red-to-green gradient for ordinary and goal runs: red at
 0%, green at 100%, and intermediate colors based on measured completion.
 Active goal bars retain this gradient. Goal identity appears in the purple

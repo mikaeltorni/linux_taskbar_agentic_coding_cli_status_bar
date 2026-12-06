@@ -1,9 +1,9 @@
 /* extension.js — acc-model-status@local
  *
  * GNOME Shell taskbar indicator for Agent Command Center and independent Harbor runs. It renders
- * one running-agent amount to the left of each provider icon (Claude, Codex,
- * Grok, Qwen, …), with a compact tok/s chip on the right when that harness is
- * producing tokens.
+ * one icon per provider (Claude, Codex, Grok, Qwen, …) with a compact tok/s chip
+ * on its right when that harness is producing tokens, and a single merged
+ * running-agent total on the right side of the tok/s counter.
  *
  * Separation of concerns (same contract as agentic-cli-status@local):
  *   - Agent Command Center's monitor OWNS the data: it publishes the document
@@ -2186,7 +2186,6 @@ class AccModelStatusButton extends PanelMenu.Button {
         if (previousUnreadCount !== this._unreadCount)
             log(`acc-model-status: unread completions ${previousUnreadCount} -> ${this._unreadCount}`);
         if (this.menu.isOpen) {
-            this._syncMuteIndicator(Boolean(payload?.announcementsMuted));
             // Preserve row identities while refreshing progress and glow together.
             this._updateTaskRows(payload);
             this._updatePanelProgress(payload, stale);
@@ -2200,15 +2199,13 @@ class AccModelStatusButton extends PanelMenu.Button {
             if (this._panelProgress) {
                 // Detaching a hovered subtree clears its highlight, even if reattached.
                 for (const child of this._box.get_children()) {
-                    if (child !== this._panelProgress && child !== this._muteButton)
+                    if (child !== this._panelProgress)
                         child.destroy();
                 }
             } else {
                 this._box.destroy_all_children();
-                this._muteIcon = null;
             }
         }
-        this._syncMuteIndicator(Boolean(payload?.announcementsMuted));
         this.menu.removeAll();
         // Run clocks are re-collected on every repaint; never keep stale ones.
         this._runClockActors = [];
@@ -2221,7 +2218,8 @@ class AccModelStatusButton extends PanelMenu.Button {
             if (rateRows.length === 0)
                 this._renderEmpty(payload);
             else {
-                this._renderPanelHarnessRates(payload, stale, new Set());
+                const rateSegment = this._renderPanelHarnessRates(payload, stale, new Set());
+                this._renderTotalCount(payload, stale, rateSegment);
                 this.menu.addMenuItem(new PopupMenu.PopupMenuItem(
                     'No open agent terminals', {reactive: false}));
             }
@@ -2234,13 +2232,21 @@ class AccModelStatusButton extends PanelMenu.Button {
         // Completion counts belong to workspace headings in the drop-down.
         const attention = workspaceAttentionCounts(payload);
         const shownKinds = new Set();
+        let rateSegment = null;
         for (const provider of payload.providers) {
             shownKinds.add(provider.kind);
-            if (!hovering)
-                this._renderProvider(provider, stale, payload);
+            if (!hovering) {
+                const segment = this._renderProvider(provider, stale, payload);
+                if (segment?._amsHasRate)
+                    rateSegment = segment;
+            }
         }
-        if (!hovering)
-            this._renderPanelHarnessRates(payload, stale, shownKinds);
+        if (!hovering) {
+            const orphan = this._renderPanelHarnessRates(payload, stale, shownKinds);
+            if (orphan?._amsHasRate)
+                rateSegment = orphan;
+            this._renderTotalCount(payload, stale, rateSegment);
+        }
         this._updatePanelProgress(payload, stale);
         this._renderMenu(payload, stale, attention);
         this._syncRunClockTimer();
@@ -2997,39 +3003,6 @@ class AccModelStatusButton extends PanelMenu.Button {
     }
 
     /**
-     * Keep a clickable announcement bell before providers in either mute state.
-     * Parameters: this - status button; muted - effective published speech mute.
-     * Returns: undefined.
-     */
-    _syncMuteIndicator(muted) {
-        const iconName = muted
-            ? 'notifications-disabled-symbolic' : 'preferences-system-notifications-symbolic';
-        if (!this._muteIcon) {
-            this._muteIcon = new St.Icon({
-                icon_name: iconName,
-                style_class: 'ams-icon',
-                y_align: Clutter.ActorAlign.CENTER,
-            });
-            this._muteButton = new St.Button({
-                style_class: 'ams-mute-button',
-                can_focus: true,
-                reactive: true,
-                track_hover: true,
-                y_align: Clutter.ActorAlign.CENTER,
-            });
-            this._muteButton.set_child(this._muteIcon);
-            this._muteButton.connect('clicked', () => this._toggleAnnouncements());
-            this._box.insert_child_at_index(this._muteButton, 0);
-        }
-        this._muteIcon.icon_name = iconName;
-        this._muteIcon.style_class = muted ? 'ams-icon ams-muted' : 'ams-icon';
-        this._muteButton.accessible_name = muted
-            ? 'Unmute ACC announcements' : 'Mute ACC announcements';
-        this._muteIcon.visible = true;
-        this._muteButton.visible = true;
-    }
-
-    /**
      * Toggle shared announcement silence through the installed ACC dispatcher.
      * Parameters: this - status button requesting the toggle.
      * Returns: undefined.
@@ -3084,8 +3057,12 @@ class AccModelStatusButton extends PanelMenu.Button {
         }
     }
 
-    /** Render the "no agent terminals" placeholder (payload absent or empty). */
+    /** Render the "no agent terminals" placeholder: merged total 0 plus the fallback icon.
+     * Parameters: this - status button; payload - absent or provider-less payload.
+     * Returns: undefined.
+     */
     _renderEmpty(payload) {
+        print(`payload=${payload}`);
         const segment = new St.BoxLayout({style_class: 'ams-segment ams-empty'});
         segment.add_child(new St.Label({
             text: '0',
@@ -3100,16 +3077,22 @@ class AccModelStatusButton extends PanelMenu.Button {
         this.menu.addMenuItem(new PopupMenu.PopupMenuItem(
             payload ? 'No open agent terminals' : 'Agent Command Center not publishing',
             {reactive: false}));
+        print(undefined);
     }
 
     /**
-     * Render one provider segment: running count, icon, and tok/s when active.
+     * Render one provider segment: icon, and tok/s on its right when active.
+     * The per-harness running count is not rendered here; the merged total is
+     * drawn once by {@link AccModelStatusButton#_renderTotalCount}.
      *
      * @param {object} provider - payload provider entry.
      * @param {boolean} stale - whether the whole payload is stale.
      * @param {object} payload - normalized payload with ``harnessRates``.
+     * @returns {object} the segment actor, flagged with ``_amsHasRate`` when it
+     *     carries a tok/s chip.
      */
     _renderProvider(provider, stale, payload) {
+        print(`provider=${provider} stale=${stale}`);
         const running = Number(provider.running) || 0;
         const attention = Number(provider.attention) || 0;
         let state = 'ams-idle';
@@ -3121,17 +3104,13 @@ class AccModelStatusButton extends PanelMenu.Button {
         const segment = new St.BoxLayout({
             style_class: `ams-segment ${state}${stale ? ' ams-stale' : ''}`,
         });
-        segment.add_child(new St.Label({
-            text: `${running}`,
-            style_class: 'ams-count',
-            y_align: Clutter.ActorAlign.CENTER,
-        }));
         segment.add_child(new St.Icon({
             gicon: this._providerIcon(provider.kind, provider.icon),
             style_class: 'ams-icon system-status-icon',
         }));
         const rateRow = panelHarnessRateRows(payload).find(row => row.kind === provider.kind);
         const rateText = formatHarnessPanelRateText(rateRow);
+        segment._amsHasRate = Boolean(rateText);
         if (rateText) {
             segment.add_child(new St.Label({
                 text: rateText,
@@ -3140,6 +3119,8 @@ class AccModelStatusButton extends PanelMenu.Button {
             }));
         }
         this._box.add_child(segment);
+        print(segment._amsHasRate);
+        return segment;
     }
 
     /**
@@ -3148,8 +3129,11 @@ class AccModelStatusButton extends PanelMenu.Button {
      * @param {object} payload - normalized payload with ``harnessRates``.
      * @param {boolean} stale - whether the payload is stale.
      * @param {Set<string>} shownKinds - provider kinds already drawn.
+     * @returns {object|null} the last rate-bearing segment, or null when idle.
      */
     _renderPanelHarnessRates(payload, stale, shownKinds) {
+        print(`stale=${stale} shownKinds=${[...shownKinds]}`);
+        let lastRate = null;
         for (const row of panelHarnessRateRows(payload)) {
             if (shownKinds.has(row.kind))
                 continue;
@@ -3159,6 +3143,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             const segment = new St.BoxLayout({
                 style_class: `ams-segment ams-idle${stale ? ' ams-stale' : ''}`,
             });
+            segment._amsHasRate = true;
             segment.add_child(new St.Icon({
                 gicon: this._icon(row.icon || `acc-provider-${row.kind}-symbolic`),
                 style_class: 'ams-icon system-status-icon',
@@ -3169,7 +3154,45 @@ class AccModelStatusButton extends PanelMenu.Button {
                 y_align: Clutter.ActorAlign.CENTER,
             }));
             this._box.add_child(segment);
+            lastRate = segment;
         }
+        print(lastRate ? lastRate._amsHasRate : null);
+        return lastRate;
+    }
+
+    /**
+     * Render the merged running-agent total once, on the right side of the
+     * tok/s counter when one is visible, otherwise as its own last segment.
+     *
+     * @param {object} payload - normalized payload with ``totalRunning``.
+     * @param {boolean} stale - whether the payload is stale.
+     * @param {object|null} afterSegment - last rate-bearing segment to attach
+     *     the total to, or null to append a standalone segment.
+     * @returns {object} the label showing the merged total.
+     */
+    _renderTotalCount(payload, stale, afterSegment) {
+        print(`stale=${stale} afterSegment=${afterSegment ? 'rate-segment' : null}`);
+        const providers = Array.isArray(payload?.providers) ? payload.providers : [];
+        const published = Number(payload?.totalRunning);
+        const total = Number.isFinite(published)
+            ? published
+            : providers.reduce((sum, provider) => sum + (Number(provider.running) || 0), 0);
+        const label = new St.Label({
+            text: `${total}`,
+            style_class: 'ams-count',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        if (afterSegment)
+            afterSegment.add_child(label);
+        else {
+            const segment = new St.BoxLayout({
+                style_class: `ams-segment ams-idle${stale ? ' ams-stale' : ''}`,
+            });
+            segment.add_child(label);
+            this._box.add_child(segment);
+        }
+        print(label.text);
+        return label;
     }
 
     /**
@@ -3257,6 +3280,14 @@ class AccModelStatusButton extends PanelMenu.Button {
                 previousMonitor = monitor;
             }
         }
+
+        // The panel bar no longer carries a bell; keep the announcements
+        // toggle reachable from the drop-down instead.
+        const muted = Boolean(payload.announcementsMuted);
+        const announcements = new PopupMenu.PopupMenuItem(
+            muted ? 'Unmute ACC announcements' : 'Mute ACC announcements');
+        announcements.connect('activate', () => this._toggleAnnouncements());
+        this.menu.addMenuItem(announcements);
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
