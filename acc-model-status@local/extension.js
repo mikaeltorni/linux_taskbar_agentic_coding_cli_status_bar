@@ -1787,23 +1787,20 @@ function sessionContextPresentation(agent, compact) {
     return result;
 }
 
-/** Format the first and latest user prompts with the number omitted between them.
+/** Select the two ends of the console's user prompt history.
  * Parameters: prompts - oldest-first user prompts from ACC console history.
- * Returns: full display text, or an empty string when history is unavailable.
+ * Returns: first prompt, optional latest prompt and skipped count, or null without history.
  */
 function taskPromptExcerpt(prompts) {
     print(`promptCount=${Array.isArray(prompts) ? prompts.length : 0}`);
-    let result = '';
+    let result = null;
     if (Array.isArray(prompts) && prompts.length && prompts.every(prompt => typeof prompt === 'string')) {
-        result = prompts[0];
-        if (prompts.length > 1) {
-            const skipped = prompts.length - 2;
-            const separator = skipped === 0 ? '…' :
-                `… ${skipped} ${skipped === 1 ? 'prompt' : 'prompts'} in between`;
-            result = [result, separator, prompts.at(-1)].join('\n');
-        }
+        const first = prompts[0];
+        const latest = prompts.length > 1 ? prompts.at(-1) : null;
+        if (first.trim() || latest?.trim())
+            result = {first, latest, skipped: Math.max(0, prompts.length - 2)};
     }
-    print(`textLength=${result.length}`);
+    print(`skipped=${result?.skipped}`);
     return result;
 }
 
@@ -2456,9 +2453,9 @@ class AccModelStatusButton extends PanelMenu.Button {
                     const [, stdout] = process.communicate_utf8_finish(result);
                     if (process.get_successful() && this._taskPromptPreview === preview &&
                         preview.request === request && this._taskHoverPointerActive()) {
-                        const text = taskPromptExcerpt(JSON.parse(stdout).prompts);
-                        if (text.trim())
-                            this._showTaskPrompt(preview, text);
+                        const excerpt = taskPromptExcerpt(JSON.parse(stdout).prompts);
+                        if (excerpt)
+                            this._showTaskPrompt(preview, excerpt);
                     }
                 } catch {
                     // History can be missing or an older ACC installation can lack this command.
@@ -2470,18 +2467,29 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Put the full prompt above the ordinary details, with bounded scrolling.
-     * Parameters: this - status button; preview - active hover state; text - full prompt preview.
+    /** Put both full prompts and their separator inside the scrollable hover card.
+     * Parameters: this - status button; preview - active hover state; excerpt - selected prompts and skipped count.
      * Returns: undefined.
      */
-    _showTaskPrompt(preview, text) {
+    _showTaskPrompt(preview, excerpt) {
         // Prompt content is private history. Keep it out of the Shell journal.
-        print(`this=${this} preview=${preview} textLength=${text.length}`);
-        const label = new St.Label();
-        label.text = text;
-        label.clutter_text.line_wrap = true;
-        label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
-        label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+        print(`this=${this} preview=${preview} skipped=${excerpt.skipped}`);
+        const promptBody = new St.BoxLayout({vertical: true});
+        const addPrompt = text => {
+            const label = new St.Label({text});
+            label.clutter_text.line_wrap = true;
+            label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+            label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+            promptBody.add_child(label);
+        };
+        addPrompt(excerpt.first);
+        if (excerpt.latest !== null) {
+            promptBody.add_child(new St.Label({
+                text: excerpt.skipped ? `... ${excerpt.skipped} ...` : '...',
+                style_class: 'ams-task-hover-prompt-separator',
+            }));
+            addPrompt(excerpt.latest);
+        }
         const monitor = Main.layoutManager.findMonitorForActor(preview.cell) || Main.layoutManager.primaryMonitor;
         const area = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
         const scroll = new St.ScrollView({
@@ -2491,8 +2499,6 @@ class AccModelStatusButton extends PanelMenu.Button {
             width: Math.min(780, Math.floor(area.width * 0.8)),
             style: `max-height: ${Math.floor(area.height * 0.6)}px;`,
         });
-        const promptBody = new St.BoxLayout({vertical: true});
-        promptBody.add_child(label);
         scroll.set_child(promptBody);
         preview.scroll = scroll;
         if (this._taskHoverPopup)
