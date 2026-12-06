@@ -403,7 +403,7 @@ print('PASS: compact bars group by workspace with vertical dotted dividers and n
 Object.assign(button, {_file: {get_parent: () => ({get_child: () => ({})})},
     _unreadStates: new Map(), _unreadCount: 0, _taskRows: new Map(),
     menu: {isOpen: false, removeAll: () => {}},
-    _openWindowDescriptors: () => [], _syncMuteIndicator: () => {}, _renderHarnessRates: () => {},
+    _openWindowDescriptors: () => [], _renderTotalCount: () => {}, _renderHarnessRates: () => {},
     _renderProvider: () => {}, _renderPanelHarnessRates: () => {},
     _renderMenu: () => {}, _renderEmpty: () => {}, _syncGlowTimer: () => {}, _syncRunClockTimer: () => {},
 });

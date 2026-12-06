@@ -1105,32 +1105,48 @@ fn model_status_omits_session_worktree_mark() {
 }
 
 #[test]
-fn panel_running_count_is_left_of_icon() {
+fn panel_shows_merged_total_right_of_tok_s_counter() {
     let source =
         fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
     let empty = extract_method(&source, "_renderEmpty");
     let provider = extract_method(&source, "_renderProvider");
     let orphans = extract_method(&source, "_renderPanelHarnessRates");
+    let total = extract_method(&source, "_renderTotalCount");
     assert_eq!(
         segment_add_child_classes(&empty),
         ["ams-count", "ams-icon"],
         "empty-state 0 must sit left of the placeholder icon"
     );
-    let provider_classes = segment_add_child_classes(&provider);
     assert_eq!(
-        &provider_classes[..2],
-        ["ams-count", "ams-icon"],
-        "running-agent amount must sit left of the provider icon"
-    );
-    assert_eq!(
-        provider_classes.last().map(String::as_str),
-        Some("ams-rate"),
-        "token-rate chip must stay to the right of the icon"
+        segment_add_child_classes(&provider),
+        ["ams-icon", "ams-rate"],
+        "provider segments render icon-then-rate with no per-harness count"
     );
     assert_eq!(
         segment_add_child_classes(&orphans),
         ["ams-icon", "ams-rate"],
         "orphan rate chips stay icon-then-rate with no running-count"
+    );
+    assert!(
+        provider.contains("segment._amsHasRate"),
+        "provider segment flags whether it carries the tok/s chip"
+    );
+    assert!(
+        total.contains("ams-count") && total.contains("afterSegment.add_child"),
+        "merged total uses the count style and attaches right of the tok/s counter"
+    );
+    assert!(
+        total.contains("totalRunning"),
+        "merged total prefers the published payload total"
+    );
+    let refresh = extract_method(&source, "_refresh");
+    assert!(
+        refresh.contains("this._renderTotalCount(payload, stale, rateSegment)"),
+        "refresh renders the merged total exactly once per repaint"
+    );
+    assert!(
+        !source.contains("_syncMuteIndicator") && !source.contains("_muteButton"),
+        "the panel bar no longer renders the bell indicator"
     );
 }
 
@@ -1719,7 +1735,7 @@ class Base {
 "#
     );
     let stubs =
-        format!("{stubs}\nBase.prototype._updatePanelTaskEstimate = (text, stale) => {{}}; Base.prototype._syncMuteIndicator = muted => {{}}; Base.prototype._updatePanelProgress = (payload, stale) => {{}};");
+        format!("{stubs}\nBase.prototype._updatePanelTaskEstimate = (text, stale) => {{}}; Base.prototype._renderTotalCount = (payload, stale, afterSegment) => {{}}; Base.prototype._updatePanelProgress = (payload, stale) => {{}};");
     let button = format!("class Button extends Base {{ {methods} }}");
     let result = run_gjs(
         &[stubs, button],
@@ -2326,7 +2342,7 @@ const button = Object.assign({_file: {get_parent: () => ({get_child: () => ({})}
     _openWindowDescriptors: () => [], _renderHarnessRates: () => {},
     _renderProvider: () => box.add_child({style_class: 'provider'}),
     _renderPanelHarnessRates: () => {}, _renderMenu: () => {}, _renderEmpty: () => {},
-    _syncRunClockTimer: () => {}, _updateTaskRows: () => {}, _syncMuteIndicator: () => {},
+    _syncRunClockTimer: () => {}, _updateTaskRows: () => {}, _renderTotalCount: () => {},
     _updatePanelProgress: () => {}}, methods);
 button._refresh();
 const initial = box.children.map(child => child.style_class);
@@ -2468,6 +2484,7 @@ function MenuItem(text) {
  print(`text=${text}`);
  const result = {text, children: [], actor: {add_style_class_name: name => {}},
    label: {add_style_class_name: name => {}}, get_children: () => [],
+   connect: (signal, callback) => { result.signal = signal; result.handler = callback; },
    add_child: child => {result.drawing = child; drawings.push(child);}, addMenuItem: item => result.children.push(item)};
  print(result); return result;
 }
