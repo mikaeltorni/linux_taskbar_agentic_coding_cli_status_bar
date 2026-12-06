@@ -314,6 +314,10 @@
   padding: 12px 16px;
 }
 
+.ams-task-hover-prompt {
+  margin-bottom: 4px;
+}
+
 .ams-task-confirmation-actions {
   spacing: 8px;
   margin-top: 6px;

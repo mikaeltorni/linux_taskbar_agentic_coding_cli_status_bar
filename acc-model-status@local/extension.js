@@ -1736,6 +1736,26 @@ function sessionContextPresentation(agent, compact) {
     return result;
 }
 
+/** Format the first and latest user prompts with the number omitted between them.
+ * Parameters: prompts - oldest-first user prompts from ACC console history.
+ * Returns: full display text, or an empty string when history is unavailable.
+ */
+function taskPromptExcerpt(prompts) {
+    print(`promptCount=${Array.isArray(prompts) ? prompts.length : 0}`);
+    let result = '';
+    if (Array.isArray(prompts) && prompts.length && prompts.every(prompt => typeof prompt === 'string')) {
+        result = prompts[0];
+        if (prompts.length > 1) {
+            const skipped = prompts.length - 2;
+            const separator = skipped === 0 ? '…' :
+                `… ${skipped} ${skipped === 1 ? 'prompt' : 'prompts'} in between`;
+            result = [result, separator, prompts.at(-1)].join('\n');
+        }
+    }
+    print(`textLength=${result.length}`);
+    return result;
+}
+
 /** Update task progress, completion glow and session details in place.
  * Parameters: widgets - retained row actors; agent - current session snapshot.
  * Returns: undefined.
@@ -2191,41 +2211,191 @@ class AccModelStatusButton extends PanelMenu.Button {
             return;
         }
         const sessionId = String(agent.session_id || '').trim();
-        const keepBinding = this._taskHoverCell === cell &&
-            this._taskRenameBinding?.sessionId === sessionId;
-        if (!keepBinding)
+        const keepBinding = this._taskHoverCell === cell && this._taskHoverSessionId === sessionId;
+        if (!keepBinding) {
             this._hideTaskHover();
+            this._taskHoverCell = cell;
+            this._taskHoverSessionId = sessionId;
+        }
         const inlineDetail = cell._amsRecoveryDetail;
         if (inlineDetail) {
-            this._taskHoverCell = cell;
             if (!keepBinding && sessionId && inlineDetail._amsTitle)
                 this._watchTaskRename(inlineDetail._amsTitle, sessionId, agent.windowSequence);
-            print(undefined);
-            return;
-        }
-        const item = this._agentMenuItem(agent, provider, codexInstanceCount, false);
-        item.add_style_class_name('ams-task-hover-content');
-        item.reactive = false;
-        item.can_focus = false;
-        if (keepBinding) {
-            const bin = this._taskHoverPopup.bin;
-            const previous = bin.get_child();
-            bin.set_child(item);
-            previous.destroy();
-            Object.assign(this._taskRenameBinding, {label: item._amsTitle, sequence: agent.windowSequence});
         } else {
-            const popup = new BoxPointer.BoxPointer(St.Side.BOTTOM, {reactive: false});
-            popup.add_style_class_name('popup-menu-boxpointer');
-            popup.add_style_class_name('ams-task-hover');
-            popup.bin.set_child(item);
-            Main.layoutManager.addChrome(popup);
-            popup.setPosition(cell, 0.5);
-            this._taskHoverCell = cell;
-            this._taskHoverPopup = popup;
-            popup.open(BoxPointer.PopupAnimation.NONE);
-            if (sessionId && item._amsTitle)
-                this._watchTaskRename(item._amsTitle, sessionId, agent.windowSequence);
+            const item = this._agentMenuItem(agent, provider, codexInstanceCount, false);
+            item.add_style_class_name('ams-task-hover-content');
+            item.reactive = false;
+            item.can_focus = false;
+            if (keepBinding) {
+                this._taskHoverItem.destroy();
+                this._taskHoverPopup.bin.get_child().add_child(item);
+                if (this._taskRenameBinding)
+                    Object.assign(this._taskRenameBinding, {label: item._amsTitle, sequence: agent.windowSequence});
+            } else {
+                const content = new St.BoxLayout({vertical: true});
+                content.add_child(item);
+                this._taskHoverPopup = this._openTaskHoverPopup(cell, content);
+                if (sessionId && item._amsTitle)
+                    this._watchTaskRename(item._amsTitle, sessionId, agent.windowSequence);
+            }
+            this._taskHoverItem = item;
         }
+        if (!keepBinding && sessionId)
+            this._watchTaskPrompt(cell, sessionId);
+        print(undefined);
+    }
+
+    /** Anchor noninteractive hover content to its instance tile.
+     * Parameters: this - status button; cell - anchor tile; content - popup child.
+     * Returns: the opened popup.
+     */
+    _openTaskHoverPopup(cell, content) {
+        print(`this=${this} cell=${cell} content=${content}`);
+        const popup = new BoxPointer.BoxPointer(St.Side.BOTTOM, {reactive: false});
+        popup.add_style_class_name('popup-menu-boxpointer');
+        popup.add_style_class_name('ams-task-hover');
+        popup.bin.set_child(content);
+        Main.layoutManager.addChrome(popup);
+        popup.setPosition(cell, 0.5);
+        popup.open(BoxPointer.PopupAnimation.NONE);
+        print(popup);
+        return popup;
+    }
+
+    /** Observe Super while this registered tile owns the hover.
+     * Parameters: this - status button; cell - hovered tile; sessionId - exact ACC session.
+     * Returns: undefined.
+     */
+    _watchTaskPrompt(cell, sessionId) {
+        print(`this=${this} cell=${cell} sessionId=${sessionId}`);
+        const preview = {cell, sessionId, held: false};
+        this._taskPromptPreview = preview;
+        const tick = () => {
+            const [, , modifiers] = global.get_pointer();
+            const superMask = Clutter.ModifierType.MOD4_MASK | Clutter.ModifierType.SUPER_MASK;
+            const held = cell.hover && !this.menu.isOpen && Boolean(modifiers & superMask);
+            if (preview.held !== held)
+                this._syncTaskPrompt(preview, held);
+            return GLib.SOURCE_CONTINUE;
+        };
+        tick();
+        preview.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 80, tick);
+        preview.scrollSignal = cell.connect('scroll-event', (_cell, event) =>
+            this._scrollTaskPrompt(preview, event));
+        print(undefined);
+    }
+
+    /** Update the prompt preview when Super is pressed or released.
+     * Parameters: this - status button; preview - current hover's prompt state; held - whether Super is down.
+     * Returns: undefined.
+     */
+    _syncTaskPrompt(preview, held) {
+        print(`this=${this} preview=${preview} held=${held}`);
+        preview.held = held;
+        this._clearTaskPrompt(preview);
+        if (held)
+            this._loadTaskPrompt(preview);
+        print(undefined);
+    }
+
+    /** Read the first and latest human prompts through ACC's console-history command.
+     * Parameters: this - status button; preview - current hover's prompt state.
+     * Returns: undefined.
+     */
+    _loadTaskPrompt(preview) {
+        print(`this=${this} preview=${preview}`);
+        const request = {};
+        preview.request = request;
+        try {
+            const acc = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'agent-command-center']);
+            const launcher = new Gio.SubprocessLauncher({
+                flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
+            });
+            launcher.setenv(STATE_DIR_ENV, this._file.get_parent().get_path(), true);
+            const child = launcher.spawnv([acc, 'prompt-history', '--session-id', preview.sessionId, '--json']);
+            child.communicate_utf8_async(null, null, (process, result) => {
+                try {
+                    const [, stdout] = process.communicate_utf8_finish(result);
+                    if (process.get_successful() && this._taskPromptPreview === preview &&
+                        preview.request === request && preview.cell.hover) {
+                        const text = taskPromptExcerpt(JSON.parse(stdout).prompts);
+                        if (text.trim())
+                            this._showTaskPrompt(preview, text);
+                    }
+                } catch {
+                    // History can be missing or an older ACC installation can lack this command.
+                }
+            });
+        } catch {
+            // Keep the ordinary hover details available.
+        }
+        print(undefined);
+    }
+
+    /** Put the full prompt above the ordinary details, with bounded scrolling.
+     * Parameters: this - status button; preview - active hover state; text - full prompt preview.
+     * Returns: undefined.
+     */
+    _showTaskPrompt(preview, text) {
+        // Prompt content is private history. Keep it out of the Shell journal.
+        print(`this=${this} preview=${preview} textLength=${text.length}`);
+        const label = new St.Label();
+        label.text = text;
+        label.clutter_text.line_wrap = true;
+        label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+        label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+        const monitor = Main.layoutManager.findMonitorForActor(preview.cell) || Main.layoutManager.primaryMonitor;
+        const area = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
+        const scroll = new St.ScrollView({
+            style_class: 'ams-task-hover-content ams-task-hover-prompt',
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            width: Math.min(780, Math.floor(area.width * 0.8)),
+            style: `max-height: ${Math.floor(area.height * 0.6)}px;`,
+        });
+        scroll.set_child(label);
+        preview.scroll = scroll;
+        if (this._taskHoverPopup)
+            this._taskHoverPopup.bin.get_child().insert_child_at_index(scroll, 0);
+        else
+            preview.popup = this._openTaskHoverPopup(preview.cell, scroll);
+        print(undefined);
+    }
+
+    /** Scroll a long prompt with the wheel over the instance anchor.
+     * Parameters: this - status button; preview - active hover state; event - wheel event.
+     * Returns: whether the wheel event was consumed.
+     */
+    _scrollTaskPrompt(preview, event) {
+        print(`this=${this} preview=${preview} event=${event}`);
+        let result = Clutter.EVENT_PROPAGATE;
+        if (preview.scroll) {
+            const direction = event.get_scroll_direction();
+            const step = direction === Clutter.ScrollDirection.SMOOTH ? event.get_scroll_delta()[1] :
+                direction === Clutter.ScrollDirection.UP ? -1 : direction === Clutter.ScrollDirection.DOWN ? 1 : 0;
+            if (step) {
+                const adjustment = preview.scroll.vadjustment;
+                adjustment.set_value(adjustment.get_value() + step * 48);
+                result = Clutter.EVENT_STOP;
+            }
+        }
+        print(result);
+        return result;
+    }
+
+    /** Discard displayed prompt text and invalidate any pending history response.
+     * Parameters: this - status button; preview - hover prompt state to clear.
+     * Returns: undefined.
+     */
+    _clearTaskPrompt(preview) {
+        print(`this=${this} preview=${preview}`);
+        preview.request = null;
+        if (preview.popup)
+            preview.popup.destroy();
+        else
+            preview.scroll?.destroy();
+        preview.popup = null;
+        preview.scroll = null;
         print(undefined);
     }
 
@@ -2234,11 +2404,20 @@ class AccModelStatusButton extends PanelMenu.Button {
      * Returns: undefined.
      */
     _hideTaskHover() {
+        if (this._taskPromptPreview) {
+            const preview = this._taskPromptPreview;
+            this._taskPromptPreview = null;
+            GLib.source_remove(preview.timer);
+            preview.cell.disconnect(preview.scrollSignal);
+            this._clearTaskPrompt(preview);
+        }
         if (this._taskRename || this._taskRenameBinding)
             this._releaseTaskRename();
         this._taskHoverPopup?.destroy();
         this._taskHoverPopup = null;
+        this._taskHoverItem = null;
         this._taskHoverCell = null;
+        this._taskHoverSessionId = null;
     }
 
     /** Release an active rename shortcut and any modal focus it acquired.
