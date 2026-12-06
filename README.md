@@ -583,9 +583,10 @@ saved hidden task never opens as a visible window after a reboot. Click the
 workspace label area, such as **W2** or **W4**, to show that workspace's
 hidden instances in a popup above the bar. The target includes the padding around the label across the full
 taskbar height. Click the same area again to close the popup, or click another
-workspace label with hidden tasks to switch to its popup. Clicking the popup
-itself or the taskbar keeps it open; any other click anywhere else on the
-system closes it.
+workspace label with hidden tasks to switch to its popup. Clicking inside the
+popup or on another taskbar control keeps the popup available. A click
+elsewhere, including inside an application on X11, closes it and reaches
+the clicked window or control.
 
 Each hidden session has one row with its task tile and the same details as the
 ACC menu, including its provider, instance badge, project, title, branch, status,
@@ -1019,25 +1020,29 @@ tests/                       cargo tests (collectors/config/poller/gjs/deploy) +
 cargo test                   # Rust unit and integration tests
 cargo test --test harbor     # isolated Harbor CLI, ETA, progress, workspace and mocked-speech checks
 bash tests/test_install.sh   # sandboxed installer behavior test (no sudo, no desktop changes)
-bash tests/check_build_target.sh # release builder output routing for both binaries
+bash tests/check_build_target.sh # release builder output routing
 bash scripts/check.sh        # fmt, clippy, tests, shell syntax, installer test
 ```
 
 For local Cargo builds, `CARGO_TARGET_DIR` can point to a separate build volume.
-A relative directory is resolved from the repository root. The builder still
-publishes `agentic-cli-status` and `harbor-taskbar` in `dist/`.
+A relative directory is resolved from the repository root. The builder
+publishes `agentic-cli-status`, `harbor-taskbar`, and `acc-popup-clicks` in
+`dist/`. The `model_status_bar` installer builds and installs
+`acc-popup-clicks` with the extension for X11 click detection.
 
 ### Isolated GNOME Shell tests
 
 Use the launcher for X11 smoke tests from a checkout. It requires a running
 systemd user manager with cgroup v2 memory and swap accounting, plus
 `xvfb-run`, `xauth`, and `dbus-run-session`. The GNOME/IBus regression also
-uses `gnome-shell`, `ibus`, and `xprop`.
+uses `gnome-shell`, `ibus`, and `xprop`. The workspace-popup regression
+uses `gnome-shell`, `xprop`, `xdotool`, and GJS with GTK 3.
 
 ```bash
 bash scripts/run_nested_desktop_test.sh --help  # -h also prints usage
 bash scripts/run_nested_desktop_test.sh -- xprop -root
 bash tests/test_nested_desktop.sh              # real GNOME Shell and IBus regression
+bash tests/test_workspace_popup.sh             # real X11 popup dismissal and click delivery
 ```
 
 Pass a command and its arguments directly, with an optional `--` separator.
