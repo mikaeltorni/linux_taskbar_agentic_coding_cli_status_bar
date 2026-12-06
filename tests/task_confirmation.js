@@ -16,12 +16,12 @@ class Actor {
         this.clutter_text = {};
         this.signals = {};
         this.actor = this;
-        this.bin = {set_child: child => this.children.push(child)};
+        this.bin = {set_child: child => this.children.push(child), get_child: () => this.children[0]};
         print(undefined);
     }
     connect = (signal, callback) => { this.signals[signal] = callback; return signal; };
     disconnect = signal => { delete this.signals[signal]; };
-    add_child = child => this.children.push(child);
+    add_child = child => { child.parent = this; this.children.push(child); };
     get_children = () => this.children;
     contains = actor => this.children.some(child => child === actor || child.contains?.(actor));
     add_style_class_name = () => {};
@@ -34,7 +34,12 @@ class Actor {
     set_size = () => {};
     setPosition = actor => { this.anchor = actor; };
     open = () => { this.visible = true; };
-    destroy = () => { this.destroyed = true; this.signals.destroy?.(this); };
+    destroy = () => {
+        this.destroyed = true;
+        if (this.parent)
+            this.parent.children = this.parent.children.filter(child => child !== this);
+        this.signals.destroy?.(this);
+    };
 }
 const Clutter = {ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8, MOD5_MASK: 128}, EventType: {BUTTON_PRESS: 1, KEY_PRESS: 2},
     KEY_Escape: 27, KEY_Return: 13, KEY_KP_Enter: 14, EVENT_STOP: true, EVENT_PROPAGATE: false,
@@ -62,7 +67,7 @@ const Pointer = class {
 };
 const completed = [];
 const focused = [];
-const Button = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'Clutter', 'global', 'print', 'PopupMenu', 'Shell', 'Pango', 'Gio', 'Meta',
+const Button = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'Clutter', 'global', 'print', 'PopupMenu', 'Shell', 'Pango', 'Gio', 'Meta', 'GLib',
     `${source}\nreturn {Button: AccModelStatusButton, buildPanelTaskCell, completionCommand};`)(
     {registerClass: value => value}, {Button: class {}}, class {},
     {BoxPointer: Pointer, PopupAnimation: {NONE: 0}},
@@ -70,7 +75,7 @@ const Button = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', '
     {layoutManager: {addChrome: () => {}},
         pushModal: actor => { const grab = {actor}; grabs.push(grab); return grab; },
         popModal: grab => { grabs.splice(grabs.indexOf(grab), 1); }},
-    Clutter, {stage, display: {grab_accelerator: () => 0}}, print, {PopupBaseMenuItem: Actor}, {ActionMode: {NORMAL: 1}}, {EllipsizeMode: {END: 3}}, Gio, {KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}});
+    Clutter, {stage, get_pointer: () => [0, 0, 0], display: {grab_accelerator: () => 0}}, print, {PopupBaseMenuItem: Actor}, {ActionMode: {NORMAL: 1}}, {EllipsizeMode: {END: 3}}, Gio, {KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}}, {timeout_add: () => 1, source_remove: () => {}});
 const button = new Button.Button();
 button.menu = {isOpen: false};
 button._agentMenuItem = (agent, provider, count, track) => new Actor({agent, provider, count, track});
@@ -243,12 +248,13 @@ button._iconsDir = Gio.File.new_for_path(`${root}/acc-model-status@local/icons`)
 const genericIcon = new Gio.FileIcon({file: button._iconsDir.get_child('acc-provider-generic-symbolic.svg')});
 button._icon = () => genericIcon;
 const projectAgent = {...agent, project_tag: 'ACC'};
-const hoverTarget = {hover: true};
+const hoverTarget = new Actor({hover: true});
+hoverTarget.disconnect = () => {};
 for (const [kind, expected] of [['vibe', 'mistral.svg'], ['unknown', 'acc-provider-generic-symbolic.svg']]) {
     button._syncTaskHover(hoverTarget, {...projectAgent, kind}, {
         kind, icon: 'acc-provider-generic-symbolic',
     }, 1);
-    const stack = popups.at(-1).children[0].children[0];
+    const stack = popups.at(-1).children[0].children[0].children[0];
     const [tag, logo, badge] = stack.children[1].children[0].children;
     check(tag.text === 'ACC' && logo.gicon.get_file().get_basename() === expected && badge.text === 'DONE',
         `hover for ${kind} places ${expected} between the project tag and phase`);

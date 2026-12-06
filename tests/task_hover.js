@@ -25,7 +25,25 @@ class Pointer {
     add_style_class_name = () => {};
 }
 const actions = new Map(), stageSignals = new Map(), grabs = new Set();
-const launches = [], errors = [];
+const launches = [], errors = [], history = [], timers = new Map();
+let modifiers = 0, timerId = 0;
+const glib = Object.create(imports.gi.GLib);
+Object.assign(glib, {
+    timeout_add: (_priority, _interval, tick) => { timers.set(++timerId, tick); return timerId; },
+    source_remove: id => timers.delete(id),
+});
+class Stack {
+    children = [];
+    add_child = child => { child.parent = this; this.children.push(child); };
+    insert_child_at_index = (child, index) => { child.parent = this; this.children.splice(index, 0, child); };
+}
+class Scroll {
+    set_child = child => { this.child = child; };
+    destroy = () => { this.destroyed = true; this.parent.children = this.parent.children.filter(child => child !== this); };
+}
+class Label {
+    clutter_text = {};
+}
 let action = 0, focused = null, exitOk = true;
 const display = {
     grab_accelerator: key => { check(key === 'F2', 'grab only F2'); return ++action; },
@@ -55,18 +73,21 @@ class Entry {
     destroy = () => { this.destroyed = true; };
 }
 const main = {
-    layoutManager: {addChrome: actor => { actor.chrome = true; }},
+    layoutManager: {addChrome: actor => { actor.chrome = true; },
+        findMonitorForActor: () => ({index: 0}), getWorkAreaForMonitor: () => ({width: 1200, height: 800})},
     wm: {allowKeybinding: () => {}},
     pushModal: () => { const grab = {get_seat_state: () => 2}; grabs.add(grab); return grab; },
     popModal: grab => grabs.delete(grab),
     notifyError: (title, error) => errors.push([title, error]),
 };
-const clutter = {ActorAlign: {CENTER: 0}, GrabState: {KEYBOARD: 2},
+const clutter = {ModifierType: {MOD4_MASK: 64, SUPER_MASK: 1 << 26}, ActorAlign: {CENTER: 0}, GrabState: {KEYBOARD: 2},
     EventType: {KEY_PRESS: 1, BUTTON_PRESS: 2}, KEY_Escape: 27, KEY_Return: 13,
     KEY_KP_Enter: 14, EVENT_STOP: true, EVENT_PROPAGATE: false};
-const spawn = {SubprocessFlags: {STDOUT_SILENCE: 8, STDERR_PIPE: 16}, SubprocessLauncher: class {
+const spawn = {SubprocessFlags: {STDOUT_PIPE: 4, STDOUT_SILENCE: 8, STDERR_PIPE: 16, STDERR_SILENCE: 32}, SubprocessLauncher: class {
     setenv = (key, value, overwrite) => { this.state = [key, value, overwrite]; };
     spawnv = argv => {
+        if (argv[1] === 'prompt-history')
+            return {communicate_utf8_async: (_stdin, _cancel, callback) => history.push({argv, complete: callback})};
         launches.push({argv, state: this.state});
         return {communicate_utf8_async: (_stdin, _cancellable, callback) => callback({
             get_successful: () => exitOk,
@@ -75,11 +96,11 @@ const spawn = {SubprocessFlags: {STDOUT_SILENCE: 8, STDERR_PIPE: 16}, Subprocess
     };
 }};
 const [Button, scopePayloadToWindows, readWindowDisplayIds] = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'print',
-    'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', `${source}\nreturn [AccModelStatusButton, scopePayloadToWindows, readWindowDisplayIds];`)(
+    'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', 'Pango', `${source}\nreturn [AccModelStatusButton, scopePayloadToWindows, readWindowDisplayIds];`)(
     {registerClass: value => value}, {Button: class {}}, class {},
-    {BoxPointer: Pointer, PopupAnimation: {NONE: 0}}, {Side: {BOTTOM: 3}, Entry}, main, print,
-    {stage, display}, {KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}, external_binding_name_for_action: String},
-    {ActionMode: {NONE: 0, NORMAL: 1, POPUP: 128}}, clutter, spawn, imports.gi.GLib);
+    {BoxPointer: Pointer, PopupAnimation: {NONE: 0}}, {Side: {BOTTOM: 3}, Entry, BoxLayout: Stack, ScrollView: Scroll, Label, PolicyType: {NEVER: 0, AUTOMATIC: 1}}, main, print,
+    {stage, display, get_pointer: () => [0, 0, modifiers]}, {KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}, external_binding_name_for_action: String},
+    {ActionMode: {NONE: 0, NORMAL: 1, POPUP: 128}}, clutter, spawn, glib, {WrapMode: {WORD_CHAR: 2}, EllipsizeMode: {NONE: 0}});
 const button = new Button();
 button.menu = {isOpen: false};
 button._file = Gio.File.new_for_path('/isolated/state/model_status_bar.json');
@@ -93,17 +114,17 @@ button._agentMenuItem = (agent, provider, count, track) => {
     };
     label.get_parent = () => row;
     return {agent, provider, count, track, reactive: true, add_style_class_name: () => {},
-        _amsTitle: label, actors, destroy: () => {}};
+        _amsTitle: label, actors, destroy() { this.parent.children = this.parent.children.filter(child => child !== this); }};
 };
-const cell = {hover: true};
+const cell = {hover: true, connect: () => 1, disconnect: () => {}};
 const agent = {title: 'Monitor task placement', project_tag: 'ACC', branch: 'master', phase: 'DONE', note_id: '123'};
 const provider = {kind: 'codex'};
 button._syncTaskHover(cell, agent, provider, 3);
 check(popups.length === 1 && popups[0].visible, 'hover opens a separate box');
 check(popups[0].anchor === cell && popups[0].alignment === 0.5, 'box anchors to the task cell, independent of cursor');
 check(popups[0].side === 3 && popups[0].chrome, 'bottom arrow puts box above taskbar using Shell chrome');
-check(popups[0].child.agent === agent && popups[0].child.provider === provider, 'hover uses the same colored task details');
-check(popups[0].child.track === false && popups[0].child.reactive === false, 'preview does not register interactive menu rows');
+check((popups[0].child.children?.at(-1) ?? popups[0].child).agent === agent && (popups[0].child.children?.at(-1) ?? popups[0].child).provider === provider, 'hover uses the same colored task details');
+check((popups[0].child.children?.at(-1) ?? popups[0].child).track === false && (popups[0].child.children?.at(-1) ?? popups[0].child).reactive === false, 'preview does not register interactive menu rows');
 cell.hover = false;
 button._syncTaskHover(cell, agent, provider, 3);
 check(popups[0].destroyed, 'leaving removes the hover box');
@@ -153,8 +174,8 @@ check(scopedRows('Refreshed title', [sessionWindow, otherWindow]).length === 2,
 const hover = popups.at(-1);
 f2();
 check(popups.at(-1) === hover && hover.anchor === cell, 'F2 edits the existing anchored hover');
-check(hover.child.actors[0] === 'phase' && hover.child.actors[1] === focused &&
-    hover.child.actors.at(-1) === 'branch' && !hover.child._amsTitle.visible,
+check((hover.child.children?.at(-1) ?? hover.child).actors[0] === 'phase' && (hover.child.children?.at(-1) ?? hover.child).actors[1] === focused &&
+    (hover.child.children?.at(-1) ?? hover.child).actors.at(-1) === 'branch' && !(hover.child.children?.at(-1) ?? hover.child)._amsTitle.visible,
     'entry occupies the title slot and keeps the surrounding details');
 check(focused.text === 'Refreshed title' && grabs.size === 1, 'entry is focused and prefilled');
 focused.text = '- Renamed café';
@@ -167,7 +188,7 @@ check(launches[0]?.argv[0].endsWith('/.local/bin/agent-command-center') &&
     JSON.stringify(launches[0].argv.slice(1)) === JSON.stringify(['sessions', 'rename', '--', 'exact-session', '- Renamed café']) &&
     JSON.stringify(launches[0].state) === JSON.stringify(['CODEX_AGENT_TRACKER_STATE_DIR', '/isolated/state', true]),
     'save forwards the exact hovered session and draft to the public rename command with the matching state directory');
-check(!hover.destroyed && hover.visible && hover.child._amsTitle.visible &&
+check(!hover.destroyed && hover.visible && (hover.child.children?.at(-1) ?? hover.child)._amsTitle.visible &&
     focused.destroyed && grabs.size === 0 && stageSignals.size === 0,
     'Enter restores the title in the still-visible hover card and releases the modal');
 const nextTitle = '- Renamed café';
@@ -182,7 +203,7 @@ const settled = scopedRows(nextTitle, [{...sessionWindow, title: nextTitle}, oth
 check(settled.length === 2 && button._taskRenameWindows.size === 0,
     'normal matching resumes after both title sources catch up');
 button._syncTaskHover(cell, settled.find(row => row.session_id === 'exact-session'), provider, 3);
-check(hover.child._amsTitle.text === nextTitle && !hover.destroyed, 'the saved title appears in place');
+check((hover.child.children?.at(-1) ?? hover.child)._amsTitle.text === nextTitle && !hover.destroyed, 'the saved title appears in place');
 
 f2();
 focused.text = 'Window closes';
@@ -214,7 +235,7 @@ check(actions.size === 0 && launches.length === 3, 'unregistered tiles do not in
 print('PASS: hover F2, inline title slot, save, cancellation, rejection and cleanup.');
 
 const detail = button._agentMenuItem(registered, provider, 3, false);
-const inlineCell = {hover: true, _amsRecoveryDetail: detail};
+const inlineCell = {...cell, hover: true, _amsRecoveryDetail: detail};
 const popupCount = popups.length;
 const recoveryHost = {reactive: true};
 button._panelRecoveryPopup = recoveryHost;
@@ -229,6 +250,54 @@ check(detail._amsTitle.visible && recoveryHost.reactive && grabs.size === 0,
     'cancelling an inline rename restores the title and keeps the recovery popup interactive');
 button._hideTaskHover();
 check(actions.size === 0, 'leaving the recovery row releases the rename accelerator');
+
+// Exercise entry, modifier transitions, history responses and session replacement.
+const fullPrompt = 'First line with <markup> and    spacing\n' + 'Long second line '.repeat(200) + 'END';
+const tick = () => [...timers.values()].forEach(callback => callback());
+const reply = (request, prompts) => request.complete({
+    get_successful: () => true,
+    communicate_utf8_finish: () => [true, JSON.stringify({
+        prompts, turns: [{role: 'agent', text: 'Assistant reply'}],
+    })],
+}, {});
+const first = {...cell, hover: true};
+const second = {...cell, hover: true};
+button._syncTaskHover(first, registered, provider, 3);
+check(timers.size === 1 && history.length === 0, 'ordinary hover does not read prompt history');
+modifiers = clutter.ModifierType.MOD4_MASK;
+tick();
+check(history[0]?.argv.slice(1).join(' ') === 'prompt-history --session-id exact-session --json',
+    'Super queries console history by hovered session id');
+reply(history[0], ['First\n  prompt', 'Middle one', 'Middle two', fullPrompt]);
+const expanded = popups.at(-1).child;
+check(expanded.children[0].child.text === ['First\n  prompt', '… 2 prompts in between', fullPrompt].join('\n') &&
+    expanded.children.at(-1).agent === registered, 'full first and latest prompts bracket the skipped count above ordinary details');
+const promptView = expanded.children[0];
+button._syncTaskHover(first, {...registered, title: 'Updated'}, provider, 3);
+check(expanded.children[0] === promptView && history.length === 1,
+    'status refresh preserves the shown prompt and its scroll position');
+modifiers = 0;
+tick();
+check(promptView.destroyed, 'releasing Super removes the prompt');
+
+modifiers = clutter.ModifierType.SUPER_MASK;
+tick();
+button._syncTaskHover(second, {...registered, session_id: 'other-id'}, provider, 3);
+check(history.at(-1)?.argv[3] === 'other-id', 'hovering another session with Super held loads its history');
+reply(history[1], ['stale result']);
+reply(history.at(-1), ['First for second session', 'Current session']);
+check(popups.at(-1).child.children[0].child.text === 'First for second session\n…\nCurrent session',
+    'a late history response cannot populate another session');
+modifiers = 0;
+tick();
+modifiers = clutter.ModifierType.MOD4_MASK;
+tick();
+reply(history.at(-1), [fullPrompt]);
+check(popups.at(-1).child.children[0].child.text === fullPrompt, 'a one-prompt session shows its full text once');
+button._hideTaskHover();
+check(timers.size === 0, 'leaving the tile removes its modifier poll');
+modifiers = 0;
+print('PASS: full latest user prompt, Super press/release, refresh and exact-session cleanup.');
 
 // The journal and live outline index showed two Vibe windows in W5 with this exact title.
 const sharedTitle = 'Fix workflow resize cap - agent_command_center_fix-workflow-resize-cap';
