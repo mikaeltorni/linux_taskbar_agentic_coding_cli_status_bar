@@ -50,7 +50,10 @@ review, Super prompt preview, and Phrase Automation's console function keys.
 The preview reads `agent-command-center prompt-history --session-id ID --json`
 on demand and keeps full text and line breaks. Put the first and latest prompts
 and the intervening count above the ordinary status details. Preserve wheel
-scrolling and clear the preview and keyboard target when the pointer leaves.
+scrolling and clear the preview and keyboard target when the pointer leaves both
+the tile and the preview box. Clicks on the box or its tile keep it open (so
+Ctrl/Alt tile interactions stay visible); any other click anywhere else on the
+system dismisses it.
 
 The extension owns its F2/F3 bindings. Phrase Automation owns its console
 key map and receives the same hovered identity through its local input

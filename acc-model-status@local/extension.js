@@ -46,6 +46,8 @@ const HIDDEN_PANEL_FILENAME = 'model-status-hidden-instances.json';
 const PANEL_SLOT_PREFIX = 'panel-slot:';
 /** Refresh Phrase Automation's live hover while the tile stays under the pointer. */
 const TASK_HOVER_TARGET_REFRESH_US = 500_000;
+/** Grace period before a pointer that left the tile but not the box dismisses the hover. */
+const TASK_HOVER_LEAVE_DELAY_MS = 250;
 /** Tracker state directory relative to the user's state home. */
 const STATE_DIR_NAME = 'codex-agent-tracker';
 /** Environment override honored by the tracker (and therefore by us). */
@@ -1906,6 +1908,8 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._taskRows = new Map();
         this._shellSignals = [];
         this._windowSignals = new Map();
+        this._taskHoverClickId = null;
+        this._taskHoverLeaveId = null;
 
         this._box = new St.BoxLayout({style_class: 'ams-box panel-status-menu-box'});
         this.add_child(this._box);
@@ -2206,12 +2210,20 @@ class AccModelStatusButton extends PanelMenu.Button {
             print(undefined);
             return;
         }
-        if (!cell.hover || this.menu.isOpen) {
+        if (this.menu.isOpen) {
             if (this._taskHoverCell === cell)
                 this._hideTaskHover();
             print(undefined);
             return;
         }
+        if (!cell.hover) {
+            // The pointer may be crossing into the preview box; defer so its hover cancels.
+            if (this._taskHoverCell === cell)
+                this._scheduleTaskHoverLeave();
+            print(undefined);
+            return;
+        }
+        this._cancelTaskHoverLeave();
         const sessionId = String(agent.session_id || '').trim();
         const keepBinding = this._taskHoverCell === cell && this._taskHoverSessionId === sessionId;
         if (!keepBinding) {
@@ -2248,21 +2260,95 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Anchor noninteractive hover content to its instance tile.
+    /** Anchor clickable hover content to its instance tile and watch system clicks.
+     * Clicks on the box itself or its tile keep it open; any other click dismisses it.
      * Parameters: this - status button; cell - anchor tile; content - popup child.
      * Returns: the opened popup.
      */
     _openTaskHoverPopup(cell, content) {
         print(`this=${this} cell=${cell} content=${content}`);
-        const popup = new BoxPointer.BoxPointer(St.Side.BOTTOM, {reactive: false});
+        const popup = new BoxPointer.BoxPointer(St.Side.BOTTOM, {reactive: true, track_hover: true});
         popup.add_style_class_name('popup-menu-boxpointer');
         popup.add_style_class_name('ams-task-hover');
         popup.bin.set_child(content);
         Main.layoutManager.addChrome(popup);
         popup.setPosition(cell, 0.5);
         popup.open(BoxPointer.PopupAnimation.NONE);
+        popup.connect('notify::hover', () => {
+            if (popup.hover)
+                this._cancelTaskHoverLeave();
+            else
+                this._scheduleTaskHoverLeave();
+        });
+        if (this._taskHoverClickId)
+            global.stage.disconnect(this._taskHoverClickId);
+        this._taskHoverClickId = global.stage.connect('captured-event', (_stage, event) =>
+            this._onTaskHoverStageEvent(_stage, event));
         print(popup);
         return popup;
+    }
+
+    /** Dismiss the hover box on any button press outside it, keeping the press itself live.
+     * Parameters: this - status button; stage - global stage; event - captured input event.
+     * Returns: EVENT_PROPAGATE so the click still reaches the rest of the system.
+     */
+    _onTaskHoverStageEvent(stage, event) {
+        print(`this=${this} event=${event}`);
+        let result = Clutter.EVENT_PROPAGATE;
+        if (event.type() === Clutter.EventType.BUTTON_PRESS && !this._taskRename) {
+            const popup = this._taskHoverPopup || this._taskPromptPreview?.popup;
+            if (popup) {
+                const target = stage.get_event_actor(event);
+                const cell = this._taskHoverCell;
+                const inside = target && (target === popup || popup.contains(target) ||
+                    target === cell || Boolean(cell?.contains?.(target)));
+                if (!inside)
+                    this._hideTaskHover();
+            }
+        }
+        print(result);
+        return result;
+    }
+
+    /** Whether the pointer still rests on the hovered tile or inside its preview box.
+     * Parameters: this - status button owning the current hover.
+     * Returns: true while either the tile or the box is hovered.
+     */
+    _taskHoverPointerActive() {
+        const result = Boolean(this._taskHoverCell?.hover || this._taskHoverPopup?.hover ||
+            this._taskPromptPreview?.popup?.hover);
+        print(`this=${this} result=${result}`);
+        return result;
+    }
+
+    /** Defer the hover dismissal so a pointer crossing into the box can cancel it.
+     * Parameters: this - status button owning the current hover.
+     * Returns: undefined.
+     */
+    _scheduleTaskHoverLeave() {
+        print(`this=${this}`);
+        if (this._taskHoverLeaveId)
+            GLib.source_remove(this._taskHoverLeaveId);
+        this._taskHoverLeaveId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TASK_HOVER_LEAVE_DELAY_MS, () => {
+            this._taskHoverLeaveId = null;
+            if (!this._taskHoverCell?.hover && !this._taskHoverPopup?.hover && !this.menu.isOpen)
+                this._hideTaskHover();
+            return GLib.SOURCE_REMOVE;
+        });
+        print(undefined);
+    }
+
+    /** Cancel a pending hover dismissal because the pointer is back on tile or box.
+     * Parameters: this - status button owning the current hover.
+     * Returns: undefined.
+     */
+    _cancelTaskHoverLeave() {
+        print(`this=${this}`);
+        if (this._taskHoverLeaveId) {
+            GLib.source_remove(this._taskHoverLeaveId);
+            this._taskHoverLeaveId = null;
+        }
+        print(undefined);
     }
 
     /** Observe Super while this registered tile owns the hover.
@@ -2281,7 +2367,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             }
             const [, , modifiers] = global.get_pointer();
             const superMask = Clutter.ModifierType.MOD4_MASK | Clutter.ModifierType.SUPER_MASK;
-            const held = cell.hover && !this.menu.isOpen && Boolean(modifiers & superMask);
+            const held = this._taskHoverPointerActive() && !this.menu.isOpen && Boolean(modifiers & superMask);
             if (preview.held !== held)
                 this._syncTaskPrompt(preview, held);
             return GLib.SOURCE_CONTINUE;
@@ -2325,7 +2411,7 @@ class AccModelStatusButton extends PanelMenu.Button {
                 try {
                     const [, stdout] = process.communicate_utf8_finish(result);
                     if (process.get_successful() && this._taskPromptPreview === preview &&
-                        preview.request === request && preview.cell.hover) {
+                        preview.request === request && this._taskHoverPointerActive()) {
                         const text = taskPromptExcerpt(JSON.parse(stdout).prompts);
                         if (text.trim())
                             this._showTaskPrompt(preview, text);
@@ -2416,7 +2502,7 @@ class AccModelStatusButton extends PanelMenu.Button {
     _publishTaskHotkeyTarget() {
         print(`this=${this}`);
         const agent = this._taskHoverAgent;
-        const active = this._taskHoverCell?.hover && !this._taskRename &&
+        const active = this._taskHoverPointerActive() && !this._taskRename &&
             !this._taskConfirmation && !this.menu.isOpen && this._taskHoverSessionId;
         const target = active && agent?.tmux_name ? {
             session_id: this._taskHoverSessionId,
@@ -2461,6 +2547,15 @@ class AccModelStatusButton extends PanelMenu.Button {
      * Returns: undefined.
      */
     _hideTaskHover() {
+        // Cleanup stays print-free: the journal must not stringify off-stage actors.
+        if (this._taskHoverLeaveId) {
+            GLib.source_remove(this._taskHoverLeaveId);
+            this._taskHoverLeaveId = null;
+        }
+        if (this._taskHoverClickId) {
+            global.stage.disconnect(this._taskHoverClickId);
+            this._taskHoverClickId = null;
+        }
         if (this._taskPromptPreview) {
             const preview = this._taskPromptPreview;
             this._taskPromptPreview = null;
@@ -2539,7 +2634,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         if (actions.size) {
             const signal = global.display.connect('accelerator-activated', (_display, selected) => {
                 const operation = actions.get(selected);
-                if (!operation || !this._taskHoverCell?.hover || this._taskRename || this._taskConfirmation)
+                if (!operation || !this._taskHoverPointerActive() || this._taskRename || this._taskConfirmation)
                     return;
                 if (operation === 'review') {
                     const identity = this._taskHoverAgent.note_id || this._taskHoverAgent.tmux_name;
@@ -2626,7 +2721,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             });
         }
         this._endTaskRename();
-        if (!this._taskHoverCell?.hover)
+        if (!this._taskHoverPointerActive())
             this._hideTaskHover();
         else
             this._publishTaskHotkeyTarget();
