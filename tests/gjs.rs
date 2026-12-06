@@ -769,7 +769,9 @@ fn codex_failover_click_tiles() {
     assert!(source.contains("track_hover = false"));
     assert!(source.contains("acs-tile"));
     assert!(source.contains("Gio.Subprocess.new(argv"));
-    assert!(source.contains("Gio.SubprocessFlags.STDERR_SILENCE"));
+    assert!(source.contains(
+        "Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE"
+    ));
     assert!(source.contains("proc.communicate_utf8_async("));
     assert!(source.contains("applyFailoverRecords("));
     assert!(source.contains("this.render(this._codexStatus)"));

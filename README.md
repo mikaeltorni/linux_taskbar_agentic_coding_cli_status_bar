@@ -576,9 +576,11 @@ The panel reads each account's usage from the local poller's snapshot. All
 footer instance numbers use a 13.75 px monospace font.
 
 **Ctrl+left-click** an instance on the taskbar to hide it temporarily. Its
-task keeps running while it is hidden. Click the workspace label area, such as
-**W2** or **W4**, to show that workspace's hidden instances in a popup above
-the bar. The target includes the padding around the label across the full
+task keeps running while it is hidden, and its CLI window is minimized at the
+same time. Hidden instances are also minimized when the system starts, so a
+saved hidden task never opens as a visible window after a reboot. Click the
+workspace label area, such as **W2** or **W4**, to show that workspace's
+hidden instances in a popup above the bar. The target includes the padding around the label across the full
 taskbar height. Click the same area again to close the popup, or click another
 workspace label with hidden tasks to switch to its popup.
 

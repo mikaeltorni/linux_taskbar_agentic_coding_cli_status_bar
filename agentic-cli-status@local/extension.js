@@ -1358,9 +1358,10 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     print(`self=${this}, instanceId=${instanceId}, all=${all}`);
     const argv = codexFailoverClickArgv(codexFailoverPollerPath(), instanceId, all);
     try {
-      // stdout is read asynchronously: the helper releases ACC's registry
-      // lock before printing, so the click never blocks a session launch.
-      const proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDERR_SILENCE);
+      // stdout is piped and read asynchronously: the helper releases ACC's
+      // registry lock before printing, so the click never blocks a launch.
+      const proc = Gio.Subprocess.new(argv,
+        Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
       proc.communicate_utf8_async(null, null, (source, res) => {
         try {
           const [ok, stdout] = source.communicate_utf8_finish(res);
