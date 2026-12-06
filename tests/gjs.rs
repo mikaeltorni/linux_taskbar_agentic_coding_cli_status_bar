@@ -237,6 +237,7 @@ fn agentic_results() -> Option<Value> {
         "failoverTagText",
         "failoverTargetMarkup",
         "hoveredTileSelect",
+        "applyFailoverRecords",
         "codexInstanceIdAtX",
         "codexFailoverClickArgv",
         "codexForecastPrefixMarkup",
@@ -724,6 +725,11 @@ fn codex_failover_click_tiles() {
             "all"
         ])
     );
+    assert_eq!(js["records_apply_tag"], "VB1");
+    assert!(js["records_apply_off"].is_null());
+    assert_eq!(js["records_apply_int"], 2);
+    assert_eq!(js["records_ignore_garbage"], 2);
+    assert_eq!(js["records_apply_single_account"], "VB1");
     assert!(js["forecast_prefix_on"].as_str().unwrap().contains(">26%<"));
     assert_eq!(js["forecast_prefix_off"], "");
     assert_eq!(js["forecast_prefix_empty"], "");
@@ -763,10 +769,10 @@ fn codex_failover_click_tiles() {
     assert!(source.contains("track_hover = false"));
     assert!(source.contains("acs-tile"));
     assert!(source.contains("Gio.Subprocess.new(argv"));
-    assert!(
-        source.contains("Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE")
-    );
-    assert!(source.contains("proc.wait_check_async("));
+    assert!(source.contains("Gio.SubprocessFlags.STDERR_SILENCE"));
+    assert!(source.contains("proc.communicate_utf8_async("));
+    assert!(source.contains("applyFailoverRecords("));
+    assert!(source.contains("this.render(this._codexStatus)"));
     println!("None");
 }
 
