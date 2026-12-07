@@ -827,7 +827,7 @@ fn cx_priority_tile_rendering() {
     assert_eq!(result["cleared"], serde_json::json!(["acs-segment acs-tile", "acs-segment acs-tile"]));
     let css =
         fs::read_to_string(repo_root().join("agentic-cli-status@local/stylesheet.css")).unwrap();
-    assert!(css.contains(".acs-tile.acs-cx-priority {\n  border-bottom-color: #38d6c6;"));
+    assert!(css.contains(".acs-tile.acs-cx-priority {\n  box-shadow: inset 0 -2px 0 #38d6c6;"));
     println!("None");
 }
 
