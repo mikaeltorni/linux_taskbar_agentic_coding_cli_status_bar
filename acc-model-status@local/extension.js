@@ -2355,7 +2355,7 @@ class AccModelStatusButton extends PanelMenu.Button {
     }
 
     /**
-     * Update tasks and menus while preserving the hovered panel allocation.
+     * Update tasks and menus while preserving the panel allocation during hover and confirmation.
      * Parameters: this - model-status button whose panel and menu are refreshed.
      * Returns: undefined.
      */
@@ -2388,10 +2388,10 @@ class AccModelStatusButton extends PanelMenu.Button {
             print(undefined);
             return;
         }
-        const hovering = Boolean(payload?.providers.length) && [...(this._panelProgressBars?.values() || [])]
-            .some(bar => bar.get_parent().hover);
+        const retainPanel = Boolean(this._taskConfirmation) || (Boolean(payload?.providers.length) &&
+            [...(this._panelProgressBars?.values() || [])].some(bar => bar.get_parent().hover));
         this._taskRows.clear();
-        if (!hovering) {
+        if (!retainPanel) {
             if (this._panelProgress) {
                 // Detaching a hovered subtree clears its highlight, even if reattached.
                 for (const child of this._box.get_children()) {
@@ -2410,7 +2410,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             this._renderHarnessRates(payload);
 
         if (!payload || payload.providers.length === 0) {
-            if (!hovering) {
+            if (!retainPanel) {
                 this._renderPanelHarnessRates(payload, stale);
                 this._renderTotalCount(payload, stale);
             }
@@ -2423,7 +2423,7 @@ class AccModelStatusButton extends PanelMenu.Button {
 
         // Completion counts belong to workspace headings in the drop-down.
         const attention = workspaceAttentionCounts(payload);
-        if (!hovering) {
+        if (!retainPanel) {
             // Token counter(s) first, merged running total on their right.
             this._renderPanelHarnessRates(payload, stale);
             this._renderTotalCount(payload, stale);
@@ -3077,7 +3077,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Cancel an armed task and disconnect its stage input handler.
+    /** Dismiss an armed confirmation, release its input grab and refresh the panel.
      * Parameters: this - status button owning the confirmation.
      * Returns: undefined.
      */
@@ -3096,6 +3096,8 @@ class AccModelStatusButton extends PanelMenu.Button {
         pending?.popup.destroy();
         if (pending && this._recoveryClickId && !Meta.is_wayland_compositor())
             this._watchRecoveryX11Clicks();
+        if (pending)
+            this._queueRefresh();
         print(undefined);
     }
 
@@ -3975,7 +3977,7 @@ class AccModelStatusButton extends PanelMenu.Button {
 
 // Install the callback before GObject invokes _init; class fields initialize too late.
 /**
- * Refresh progress bars, runtime clocks and running forecasts while retaining stable actors.
+ * Refresh task progress and clocks, retaining the panel layout during hover and confirmation.
  * Parameters: this - status button with independent Harbor entries; payload - scoped agent snapshot or null;
  * stale - whether ACC metadata is old; fresh Harbor entries retain their own liveness;
  * forceLayout - whether an explicit visibility gesture requested an immediate rebuild.
@@ -4055,10 +4057,14 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
         group.entries.map(entry => [entry.key, entry.agent.windowSequence, monitorSortValue(entry.agent.monitor), hidden.has(entry.key),
             effectiveQuestions.has(entry.key)])])]);
     const layoutChanged = key !== this._panelProgressKey;
-    // Keep the tiles in place until the pointer leaves. A new task, workspace
-    // move, or renumbering can otherwise put another actor under the same click.
-    this._panelLayoutDeferred = layoutChanged && displayedEntries.length > 0 && !forceLayout && !searching &&
+    // A confirmation owns its anchor even when the pointer has moved into the popup.
+    // Keep it while the selected session is still present in the panel.
+    const confirmation = this._taskConfirmation;
+    const confirming = confirmation && displayedEntries.some(({agent}) =>
+        agent.session_id === confirmation.agent.session_id);
+    const hovering = displayedEntries.length > 0 && !searching &&
         [...this._panelProgressBars.values()].some(bar => bar.get_parent().hover);
+    this._panelLayoutDeferred = layoutChanged && !forceLayout && (confirming || hovering);
     if (layoutChanged && !this._panelLayoutDeferred) {
         this._hideTaskHover();
         this._destroyPanelRecoveryPopup();
