@@ -618,9 +618,12 @@ brings back any questions that still need an answer.
 To finish a task, hold **Left Alt** and **left-click** its instance tile
 on the taskbar or in the workspace recovery popup. A confirmation appears
 above it. Click **Close and mark Done** or press **Enter** to move the task
-to Done and close its CLI window. Click **Cancel**, press **Escape**, or
-click outside to dismiss the confirmation. **§+0** remains available from
-the focused terminal through Phrase Automation.
+to Done and close its CLI window. The workspace recovery popup stays open
+so you can finish another hidden task. After the last one closes, it shows
+**No hidden tasks** until you click outside. Click **Cancel** or press
+**Escape** to dismiss the confirmation. Clicking away from the taskbar and
+both popups dismisses them. **§+0** remains available from the focused
+terminal through Phrase Automation.
 
 This uses Phrase Automation's existing focused-task completion service: a
 private timestamped notes backup, the move to Done, and cleanup of the exact
