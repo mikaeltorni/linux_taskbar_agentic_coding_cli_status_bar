@@ -3059,10 +3059,12 @@ class AccModelStatusButton extends PanelMenu.Button {
      * Returns: undefined.
      */
     _confirmTaskCompletion() {
+        print(`this=${this}`);
         const agent = this._taskConfirmation?.agent;
         this._hideTaskConfirmation();
         if (agent)
             this._completeAgent(agent);
+        print(undefined);
     }
 
     /** Delegate the selected session to pa's authoritative ownership and completion service.
