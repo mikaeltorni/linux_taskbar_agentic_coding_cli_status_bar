@@ -1184,6 +1184,7 @@ fn rate_history_peak_average_colors_chips() {
         extract_function(&source, "recordRateSamples"),
         extract_function(&source, "peakWindowAverage"),
         extract_function(&source, "rateChipColor"),
+        extract_function(&source, "hslHex"),
         extract_function(&source, "paintChipMarkup"),
         extract_function(&source, "readRateHistory"),
         extract_function(&source, "saveRateHistory"),
@@ -1222,7 +1223,7 @@ recordRateSamples(history, {harnessRates: rows}, now + 40_000);
 const pruned = history.get('api');
 saveRateHistory(file, history);
 const parsed = JSON.parse(saved);
-const chip = paintChipMarkup('64/s & <x>', 'hsl(120, 90%, 60%)');
+const chip = paintChipMarkup('64/s & <x>', hslHex(120, 90, 60));
 emit(JSON.stringify({loaded: loaded.get('api'), count, peak, peakSteady,
     peakColor, belowPeakColor, zeroColor, idleSamples, chip, pruned: pruned.length, prunedFirst: pruned[0].t,
     savedKinds: parsed.map(row => row[0]), savedSamples: parsed[0][1].length}));
@@ -1231,15 +1232,15 @@ emit(JSON.stringify({loaded: loaded.get('api'), count, peak, peakSteady,
     assert_eq!(result["loaded"], serde_json::json!([{"t": 1, "rate": 10}]));
     assert_eq!(result["count"], 15, "15s window keeps the recent samples");
     assert_eq!(result["peakSteady"], 50.0, "steady rate: peak moving average equals the rate");
-    assert_eq!(result["peakColor"], "hsl(120, 90%, 60%)", "at the peak the chip is green");
+    assert_eq!(result["peakColor"], "#3df53d", "at the peak the chip is green");
     let peak = result["peak"].as_f64().unwrap();
     assert!(peak > 50.0 && peak < 500.0, "peak is the moving average, spikes diluted: {peak}");
-    assert_eq!(result["zeroColor"], "hsl(0, 90%, 60%)", "rate 0 is red");
+    assert_eq!(result["zeroColor"], "#f53d3d", "rate 0 is red");
     let below = result["belowPeakColor"].as_str().unwrap().to_string();
-    let hue: f64 = below.strip_prefix("hsl(").unwrap().split(',').next().unwrap().parse().unwrap();
-    assert!(hue > 0.0 && hue < 120.0, "below the peak the chip is between red and green: {below}");
+    assert!(below.starts_with('#') && below != "#f53d3d" && below != "#3df53d",
+        "below the peak the chip is a hex color between red and green: {below}");
     assert_eq!(result["idleSamples"], 1, "a 0 tok/s sample is recorded for idle harnesses");
-    assert_eq!(result["chip"], "<span foreground=\"hsl(120, 90%, 60%)\">64/s &amp; &lt;x&gt;</span>",
+    assert_eq!(result["chip"], "<span foreground=\"#3df53d\">64/s &amp; &lt;x&gt;</span>",
         "chip markup escapes text and paints the measured color");
     assert_eq!(result["pruned"], 1, "samples older than 15s are pruned");
     assert_eq!(result["prunedFirst"], 140_000);
