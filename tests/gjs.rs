@@ -1126,8 +1126,13 @@ fn panel_shows_only_rate_chips_and_merged_total() {
         "rate chips are text-only, no provider icon"
     );
     assert!(
-        rates.contains("rateChipColor") && rates.contains("set_style"),
-        "rate chip color comes from the measured peak, not a static grey"
+        rates.contains("rateChipColor") && rates.contains("clutter_text.set_markup")
+            && rates.contains("paintChipMarkup"),
+        "rate chip is painted with Pango markup from the measured peak (CSS color is forced white in the panel)"
+    );
+    assert!(
+        total.contains("paintChipMarkup") && total.contains("CHIP_TOTAL_COLOR"),
+        "merged total chip is painted with Pango markup in the accent color"
     );
     assert!(
         !rates.contains("ams-idle") && !total.contains("ams-idle"),
@@ -1179,6 +1184,7 @@ fn rate_history_peak_average_colors_chips() {
         extract_function(&source, "recordRateSamples"),
         extract_function(&source, "peakWindowAverage"),
         extract_function(&source, "rateChipColor"),
+        extract_function(&source, "paintChipMarkup"),
         extract_function(&source, "readRateHistory"),
         extract_function(&source, "saveRateHistory"),
     ];
@@ -1186,7 +1192,8 @@ fn rate_history_peak_average_colors_chips() {
         &snippets,
         r#"
 const emit = print; print = value => {};
-const GLib = {mkdir_with_parents: () => {}, file_set_contents: (path, text) => { saved = text; }, chmod: () => {}};
+const GLib = {mkdir_with_parents: () => {}, file_set_contents: (path, text) => { saved = text; }, chmod: () => {},
+    markup_escape_text: text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')};
 let saved = null;
 const file = {query_exists: () => true, load_contents: () => [true, new TextEncoder().encode(JSON.stringify([['api', [{t: 1, rate: 10}]]]))],
     get_parent: () => ({get_path: () => '/tmp'}), get_path: () => '/tmp/rate.json'};
@@ -1215,8 +1222,9 @@ recordRateSamples(history, {harnessRates: rows}, now + 40_000);
 const pruned = history.get('api');
 saveRateHistory(file, history);
 const parsed = JSON.parse(saved);
+const chip = paintChipMarkup('64/s & <x>', 'hsl(120, 90%, 60%)');
 emit(JSON.stringify({loaded: loaded.get('api'), count, peak, peakSteady,
-    peakColor, belowPeakColor, zeroColor, idleSamples, pruned: pruned.length, prunedFirst: pruned[0].t,
+    peakColor, belowPeakColor, zeroColor, idleSamples, chip, pruned: pruned.length, prunedFirst: pruned[0].t,
     savedKinds: parsed.map(row => row[0]), savedSamples: parsed[0][1].length}));
 "#,
     );
@@ -1231,6 +1239,8 @@ emit(JSON.stringify({loaded: loaded.get('api'), count, peak, peakSteady,
     let hue: f64 = below.strip_prefix("hsl(").unwrap().split(',').next().unwrap().parse().unwrap();
     assert!(hue > 0.0 && hue < 120.0, "below the peak the chip is between red and green: {below}");
     assert_eq!(result["idleSamples"], 1, "a 0 tok/s sample is recorded for idle harnesses");
+    assert_eq!(result["chip"], "<span foreground=\"hsl(120, 90%, 60%)\">64/s &amp; &lt;x&gt;</span>",
+        "chip markup escapes text and paints the measured color");
     assert_eq!(result["pruned"], 1, "samples older than 15s are pruned");
     assert_eq!(result["prunedFirst"], 140_000);
     assert_eq!(result["savedKinds"], serde_json::json!(["api"]), "empty kinds are pruned from the saved file");
