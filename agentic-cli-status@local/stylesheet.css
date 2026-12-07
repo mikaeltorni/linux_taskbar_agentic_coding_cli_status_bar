@@ -25,6 +25,14 @@
 
 /* A hovered Codex instance tile is the selected click target: only that
    tile highlights (the button itself does not track hover). */
+.acs-tile {
+  border-bottom: 2px solid transparent;
+}
+
+.acs-tile.acs-cx-priority {
+  border-bottom-color: #38d6c6;
+}
+
 .acs-tile:hover {
   background-color: rgba(255, 255, 255, 0.14);
   border-radius: 6px;

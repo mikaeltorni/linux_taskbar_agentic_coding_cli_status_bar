@@ -778,6 +778,58 @@ fn codex_failover_click_tiles() {
     println!("None");
 }
 
+/// Verify only the saved CX account is underlined by the real tile renderer.
+/// Parameters: none.
+/// Returns: None after the renderer and stylesheet assertions pass.
+#[test]
+fn cx_priority_tile_rendering() {
+    println!("parameters=none");
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let method = extract_method(
+        &source.replace("\n  _renderCodexTiles(", "\n    _renderCodexTiles("),
+        "_renderCodexTiles",
+    );
+    let probe = format!(
+        r#"
+        const NEUTRAL_COLOR = '#999';
+        const Clutter = {{ActorAlign: {{CENTER: 1}}}};
+        const St = {{Label: class {{
+          constructor(options) {{ Object.assign(this, options); }}
+          connect() {{}}
+          clutter_text = {{set_markup() {{}}}};
+        }}}};
+        const codexForecastPrefixMarkup = () => '';
+        const codexInstanceTileMarkup = () => '';
+        let savedPriority = '2';
+        const readCodexPriority = () => savedPriority;
+        class Button {{ {method} }}
+        const button = new Button();
+        button._segments = new Map([['codex', {{remove_all_children() {{}}, add_child() {{}}}}]]);
+        button._codexTiles = new Map();
+        const snapshot = {{selected: 1, instances: [{{id: 1}}, {{id: 2}}]}};
+        button._renderCodexTiles(snapshot, null, 0, false);
+        const first = [...button._codexTiles.values()].map(tile => tile.style_class);
+        savedPriority = '1';
+        button._renderCodexTiles(snapshot, null, 0, false);
+        const second = [...button._codexTiles.values()].map(tile => tile.style_class);
+        savedPriority = '';
+        button._renderCodexTiles(snapshot, null, 0, false);
+        const cleared = [...button._codexTiles.values()].map(tile => tile.style_class);
+        print(JSON.stringify({{first, second, cleared}}));
+    "#
+    );
+    let result = run_gjs(&[], &probe);
+    assert_eq!(result["first"], serde_json::json!(["acs-segment acs-tile", "acs-segment acs-tile acs-cx-priority"]));
+    assert_eq!(result["second"], serde_json::json!(["acs-segment acs-tile acs-cx-priority", "acs-segment acs-tile"]));
+    assert_eq!(result["cleared"], serde_json::json!(["acs-segment acs-tile", "acs-segment acs-tile"]));
+    let css =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/stylesheet.css")).unwrap();
+    assert!(css.contains(".acs-tile.acs-cx-priority {\n  border-bottom-color: #38d6c6;"));
+    println!("None");
+}
+
+
 /// Exercise the stage-level click handler with mocked stage, event and tiles.
 /// Parameters: none.
 /// Returns: None after every routing assertion passes.
@@ -792,7 +844,7 @@ fn codex_failover_panel_click_routing() {
         .map(|name| extract_function(&source, name))
         .collect::<Vec<_>>()
         .join("\n");
-    let constants = ["MOD1_MASK"]
+    let constants = ["MOD1_MASK", "SHIFT_MASK"]
         .iter()
         .map(|name| extract_constant(&source, name))
         .collect::<Vec<_>>()
@@ -815,6 +867,8 @@ fn codex_failover_panel_click_routing() {
         const tile2 = {{get_transformed_position: () => [1330, 4290], get_width: () => 110}};
         button._codexTiles = new Map([['1', tile1], ['2', tile2]]);
         button.menu = {{toggles: 0, toggle() {{ this.toggles++; }}}};
+        const priority = [];
+        button._runCodexPriorityClick = id => priority.push(id);
         const calls = [];
         button._runCodexFailoverClick = (id, all) => calls.push([id, all]);
         const mkEvent = (button_, state, x) => ({{
@@ -826,6 +880,9 @@ fn codex_failover_panel_click_routing() {
         assertEq(button.handlePanelClick(mkEvent(1, 0, 1350)), true, 'plain click consumed');
         // Alt+left-click on the first tile -> all-instances mode.
         assertEq(button.handlePanelClick(mkEvent(1, 8, 1210)), true, 'alt click consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 1, 1210)), true, 'shift first tile consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 1, 1350)), true, 'shift second tile consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 1, 1325)), true, 'shift separator consumed');
         // Shift+Alt+left-click on the second tile -> still all-instances mode.
         assertEq(button.handlePanelClick(mkEvent(1, 9, 1350)), true, 'shift+alt click consumed');
         // Left-click outside every tile falls back to the selected instance.
@@ -858,7 +915,7 @@ fn codex_failover_panel_click_routing() {
         assertEq(button.handlePanelClick(mkEvent(3, 0, 1350)), true, 'hidden codex right click consumed');
         assertEq(button.menu.toggles, 2, 'right click still opens the menu');
         function assertEq(a, b, msg) {{ if (a !== b) throw Error(msg + ': ' + a + ' != ' + b); }}
-        print(JSON.stringify({{calls, toggles: button.menu.toggles}}));
+        print(JSON.stringify({{calls, priority, toggles: button.menu.toggles}}));
     "#
     );
     let result = run_gjs(&[], &probe);
@@ -866,6 +923,7 @@ fn codex_failover_panel_click_routing() {
         result["calls"],
         serde_json::json!([["2", false], ["1", true], ["2", true], [2, false], ["2", false], ["2", false]])
     );
+    assert_eq!(result["priority"], serde_json::json!(["1", "2"]));
     assert_eq!(result["toggles"], serde_json::json!(2));
     println!("None");
 }

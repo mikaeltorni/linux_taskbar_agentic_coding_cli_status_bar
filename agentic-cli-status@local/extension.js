@@ -28,7 +28,8 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 //     menu opened by right-click; each Codex instance is its own tile —
 //     hovering a tile selects only that instance, left-click cycles the
 //     selected tile's failover target, Alt+left-click applies it to every
-//     instance, via the poller's codex-failover-click subcommand.
+//     instance, via the poller's codex-failover-click subcommand. Shift-click
+//     sets or clears the routing priority through Agent Command Center.
 //   - AgenticCliStatusExtension  Lifecycle: enable/disable, file monitor, timer.
 
 // Fallback-timer bounds mirror the poller's poll_interval_seconds validation
@@ -92,6 +93,7 @@ const ACTIVE_LOG_LEVEL = LOG_LEVELS.info;
 // Alt (Mod1) + left-click applies it to every instance. Right-click opens the
 // details menu; plain left-click never does.
 const MOD1_MASK = 8;
+const SHIFT_MASK = 1;
 // The installed poller binary carries the failover-click subcommand; it
 // persists the target through Agent Command Center's own registry.
 const POLLER_BIN = 'agentic-cli-status';
@@ -122,6 +124,30 @@ function statusFilePath() {
   const stateHome = GLib.getenv('XDG_STATE_HOME') ||
     GLib.build_filenamev([GLib.get_home_dir(), '.local', 'state']);
   return GLib.build_filenamev([stateHome, 'agentic-cli-status', 'status.json']);
+}
+
+/**
+ * Read the routing preference published by Agent Command Center.
+ * Parameters: none.
+ * Returns: the preferred account id as text, or an empty string.
+ */
+function readCodexPriority() {
+  printerr('parameters=none');
+  const root = GLib.getenv('CODEX_AGENT_TRACKER_STATE_DIR')?.trim() ||
+    GLib.getenv('AGENT_COMMAND_CENTER_STATE_DIR')?.trim() ||
+    GLib.build_filenamev([GLib.get_home_dir(), '.local', 'state', 'codex-agent-tracker']);
+  let priority = '';
+  try {
+    const path = GLib.build_filenamev([root, 'codex-priority']);
+    const [ok, bytes] = Gio.File.new_for_path(path).load_contents(null);
+    const id = ok ? new TextDecoder().decode(bytes).trim() : '';
+    if (/^[1-9][0-9]*$/.test(id))
+      priority = id;
+  } catch (_error) {
+    // An Agent Command Center installation or saved preference is optional.
+  }
+  printerr(priority);
+  return priority;
 }
 
 /**
@@ -1291,6 +1317,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
      * failover target of the clicked (or hover-selected) Codex instance
      * through the available accounts (mirroring the CLI-side banner's
      * left-click) and Alt+left-click applies the change to every instance.
+     * Shift+left-click toggles the priority on the exact clicked CX tile.
      * Called from the stage's captured-event handler (a vfunc_event override
      * on this PanelMenu.Button subclass is not reliably invoked by this Shell
      * build), so every left/right press on the button is consumed before the
@@ -1302,11 +1329,15 @@ class AgenticCliStatusButton extends PanelMenu.Button {
      */
     handlePanelClick(event) {
       print(`self=${this}, event=${event}`);
-      if (event.type() !== Clutter.EventType.BUTTON_PRESS)
+      if (event.type() !== Clutter.EventType.BUTTON_PRESS) {
+        print(false);
         return false;
+      }
       const button = event.get_button();
-      if (button !== 1 && button !== 3)
+      if (button !== 1 && button !== 3) {
+        print(false);
         return false;
+      }
       // Only clicks that land on this button (or one of its tiles) count.
       let actor = global.stage.get_event_actor(event);
       while (actor && actor !== this)
@@ -1317,8 +1348,10 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         const [bx, by] = this.get_transformed_position();
         const [ex, ey] = event.get_coords();
         if (ex < bx || ex >= bx + this.get_width() ||
-            ey < by || ey >= by + this.get_height())
+            ey < by || ey >= by + this.get_height()) {
+          print(false);
           return false;
+        }
       }
       if (button === 3) {
         // Right-click opens the details menu; left-click never does.
@@ -1340,6 +1373,12 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         return {id, x: tx, width: label.get_width()};
       });
       let instanceId = codexInstanceIdAtX(tiles, x);
+      if (!all && (state & SHIFT_MASK) !== 0) {
+        if (instanceId != null)
+          this._runCodexPriorityClick(instanceId);
+        print(true);
+        return true;
+      }
       if (instanceId == null)
         instanceId = this._hoveredInstanceId;
       if (instanceId == null)
@@ -1348,6 +1387,32 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       print(true);
       return true;
     }
+
+  /** Toggle priority through the installed ACC command and repaint on success.
+   * Parameters: self - button instance; instanceId - exact clicked instance id.
+   * Returns: None.
+   */
+  _runCodexPriorityClick(instanceId) {
+    print(`self=${this}, instanceId=${instanceId}`);
+    const acc = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'agent-command-center']);
+    const value = String(instanceId);
+    const operand = readCodexPriority() === value ? 'clear' : value;
+    try {
+      const proc = Gio.Subprocess.new([acc, 'cx', 'instance', 'priority', operand],
+        Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+      proc.wait_check_async(null, (source, result) => {
+        try {
+          source.wait_check_finish(result);
+          this.render(this._codexStatus);
+        } catch (error) {
+          log('warn', `could not update CX priority: ${error}`);
+        }
+      });
+    } catch (error) {
+      log('warn', `could not launch Agent Command Center: ${error}`);
+    }
+    print(null);
+  }
 
   /** Spawn the failover helper for one taskbar click (fire and forget).
    * Parameters: self - button instance; instanceId - clicked instance id;
@@ -1407,6 +1472,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       ? snapshot.instances
       : [snapshot];
     const count = instances.length;
+    const priority = readCodexPriority();
     instances.forEach((instance, index) => {
       if (index > 0 || prefix) {
         const sepLabel = new St.Label({
@@ -1421,7 +1487,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         y_align: Clutter.ActorAlign.CENTER,
         reactive: true,
         track_hover: true,
-        style_class: instance?.stale ? 'acs-segment acs-tile acs-stale' : 'acs-segment acs-tile',
+        style_class: 'acs-segment acs-tile' + (instance?.stale ? ' acs-stale' : '') +
+          (id === priority ? ' acs-cx-priority' : ''),
       });
       label.connect('notify::hover', () => {
         this._hoveredInstanceId = hoveredTileSelect(this._hoveredInstanceId, id, label.hover);
