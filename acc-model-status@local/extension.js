@@ -45,6 +45,8 @@ const UNREAD_FILENAME = 'model-status-unread.json';
 const RATE_HISTORY_FILENAME = 'model-status-rate-history.json';
 /** Sliding window over which the tok/s peak average is measured. */
 const RATE_WINDOW_MS = 15_000;
+/** Panel accent color for the merged running total (matches ``.ams-box``). */
+const CHIP_TOTAL_COLOR = '#ffb454';
 /** Saved taskbar visibility choices for tracked instances. */
 const HIDDEN_PANEL_FILENAME = 'model-status-hidden-instances.json';
 const PANEL_SLOT_PREFIX = 'panel-slot:';
@@ -449,6 +451,22 @@ function rateChipColor(rate, samples) {
     const color = `hsl(${Math.round(fraction * 120)}, 90%, 60%)`;
     print(color);
     return color;
+}
+
+/**
+ * Pango markup painting one chip in the given color. Panel labels ignore CSS
+ * ``color`` (the panel theme forces white), so chip colors must be painted as
+ * text markup, like the sibling agentic-cli-status indicator does.
+ *
+ * @param {string} text - chip text to paint.
+ * @param {string} color - foreground color (hex or hsl).
+ * @returns {string} markup with one colored span.
+ */
+function paintChipMarkup(text, color) {
+    print(`text=${text} color=${color}`);
+    const markup = `<span foreground="${color}">${GLib.markup_escape_text(String(text), -1)}</span>`;
+    print(markup);
+    return markup;
 }
 
 /** Identify panel keys that are safe to remember after a restart.
@@ -3258,7 +3276,7 @@ class AccModelStatusButton extends PanelMenu.Button {
                 style_class: 'ams-rate',
                 y_align: Clutter.ActorAlign.CENTER,
             });
-            label.set_style(`color: ${rateChipColor(perSecond, samples)};`);
+            label.clutter_text.set_markup(paintChipMarkup(rateText, rateChipColor(perSecond, samples)));
             segment.add_child(label);
             this._box.add_child(segment);
             drawn += 1;
@@ -3296,6 +3314,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             style_class: 'ams-count',
             y_align: Clutter.ActorAlign.CENTER,
         });
+        label.clutter_text.set_markup(paintChipMarkup(`${total}`, CHIP_TOTAL_COLOR));
         segment.add_child(label);
         this._box.add_child(segment);
         print(label.text);
