@@ -790,9 +790,11 @@ fn cx_priority_tile_rendering() {
         &source.replace("\n  _renderCodexTiles(", "\n    _renderCodexTiles("),
         "_renderCodexTiles",
     );
+    let panel_divider = extract_constant(&source, "PANEL_DIVIDER");
     let probe = format!(
         r#"
         const NEUTRAL_COLOR = '#999';
+        {panel_divider}
         const Clutter = {{ActorAlign: {{CENTER: 1}}}};
         const St = {{Label: class {{
           constructor(options) {{ Object.assign(this, options); }}
@@ -826,6 +828,88 @@ fn cx_priority_tile_rendering() {
     let css =
         fs::read_to_string(repo_root().join("agentic-cli-status@local/stylesheet.css")).unwrap();
     assert!(css.contains(".acs-tile.acs-cx-priority {\n  border-bottom-color: #38d6c6;"));
+    println!("None");
+}
+
+
+/// Render the screenshot's visible tiles and compare their compact dividers.
+/// Parameters: none.
+/// Returns: None after the visible panel sequences match.
+#[test]
+fn usage_panel_separates_visible_forecast_accounts_and_providers() {
+    println!("parameters=none");
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let render = extract_method(&source, "render");
+    let render_tiles = extract_method(
+        &source.replace("\n  _renderCodexTiles(", "\n    _renderCodexTiles("),
+        "_renderCodexTiles",
+    );
+    let panel_divider = extract_constant(&source, "PANEL_DIVIDER");
+    let probe = format!(
+        r#"
+        const NEUTRAL_COLOR = '#999';
+        {panel_divider}
+        const CLI_TAGS = [['codex', 'CX'], ['claude_code', 'CC'], ['vibe', 'VB']];
+        const Clutter = {{ActorAlign: {{CENTER: 1}}}};
+        const GLib = {{get_real_time: () => 2000000000}};
+        const Label = class {{
+          constructor(options) {{ Object.assign(this, options); }}
+          connect() {{}}
+          clutter_text = {{set_markup: value => {{ this.markup = value; }}}};
+        }};
+        const St = {{Label}};
+        const codexForecastPrefixMarkup = forecast => forecast?.enabled ? '22%-40%' : '';
+        const codexInstanceTileMarkup = instance => 'CX' + instance.id;
+        const flashCodexInstanceChunk = markup => markup;
+        const codexInstanceTitle = instance => 'Codex ' + instance.id;
+        const readCodexPriority = () => '';
+        const statusIsCurrent = status => !!status;
+        const hasVerifiedUsage = snapshot => snapshot?.available;
+        const verifiedCodexSnapshot = snapshot => hasVerifiedUsage(snapshot) ? snapshot : null;
+        const updateCodexWindowTracking = () => {{}};
+        const segmentMarkup = (tag, snapshot) => tag + ' ' + snapshot.left;
+        class Button {{ {render} {render_tiles} }}
+        const button = new Button();
+        button._codexTracking = new Map();
+        button._codexTiles = new Map();
+        button._syncCodexFlash = () => {{}};
+        button._appendForecastSection = () => {{}};
+        button._appendMenuSection = () => {{}};
+        button.menu = {{removeAll: () => {{}}, isEmpty: () => true}};
+        const children = [];
+        button._segments = new Map([
+          ['codex', {{remove_all_children: () => {{children.length = 0;}}, add_child: x => children.push(x)}}],
+          ['claude_code', new Label()], ['vibe', new Label()],
+        ]);
+        const accounts = {{available: true, instances: [{{id: 1}}, {{id: 2}}]}};
+        const status = (codex, forecast, claude, vibe) => ({{
+          codex_reset_forecast: {{enabled: forecast}},
+          clis: {{codex, claude_code: {{available: claude, left: 50}}, vibe: {{available: vibe, left: 84}}}},
+        }});
+        const draw = value => {{
+          button.render(value);
+          return [...button._segments.entries()].flatMap(([id, actor]) =>
+            !actor.visible ? [] : id === 'codex' ? children.map(tile => tile.markup) : [actor.markup])
+            .join('').replace(/<[^>]*>/g, '').trim();
+        }};
+        print(JSON.stringify([
+          draw(status(accounts, true, false, true)),
+          draw(status(accounts, false, false, false)),
+          draw(status(null, true, false, true)),
+          draw(status(null, false, true, true)),
+        ]));
+        "#
+    );
+    assert_eq!(
+        run_gjs(&[], &probe),
+        serde_json::json!([
+            "22%-40% | CX1 | CX2 | VB 84",
+            "CX1 | CX2",
+            "VB 84",
+            "CC 50 | VB 84"
+        ])
+    );
     println!("None");
 }
 
@@ -3175,9 +3259,12 @@ fn status_panel_hides_providers_without_verified_usage() {
         extract_function(&source, "verifiedCodexSnapshot"),
         extract_function(&source, "statusIsCurrent")
     );
+    let panel_divider = extract_constant(&source, "PANEL_DIVIDER");
     let probe = format!(
         r#"
         {availability}
+        const NEUTRAL_COLOR = '#999';
+        {panel_divider}
         const GLib = {{get_real_time: () => 2000000000}};
         const CLI_TAGS = [['codex', 'CX'], ['claude_code', 'CC'], ['grok', 'G']];
         const DEFAULT_CLI_ENABLED = {{codex: true, claude_code: true, grok: true}};

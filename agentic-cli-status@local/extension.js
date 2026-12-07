@@ -79,6 +79,7 @@ const INSTANCE_TAG_FIRST_RGB = [0x7e, 0xc8, 0xff];
 const INSTANCE_TAG_LAST_RGB = [0xa8, 0x56, 0xe8];
 const EMPTY_COLOR = '#ff0000';
 const NEUTRAL_COLOR = '#9a9996';
+const PANEL_DIVIDER = `<span foreground="${NEUTRAL_COLOR}"> | </span>`;
 // ClutterText ignores `foreground` on the first glyph (mutter#1324). A hair
 // space before the first colored span makes 24h the second glyph so it paints.
 const CLUTTER_MARKUP_PREFIX = '\u200A';
@@ -1459,14 +1460,13 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     const box = this._segments.get('codex');
     box.remove_all_children();
     this._codexTiles.clear();
-    const separator = `<span foreground="${NEUTRAL_COLOR}"> | </span>`;
     const prefix = codexForecastPrefixMarkup(forecast);
     if (prefix) {
       const forecastLabel = new St.Label({
         y_align: Clutter.ActorAlign.CENTER,
         style_class: 'acs-segment',
       });
-      forecastLabel.clutter_text.set_markup(`${prefix}${separator}`);
+      forecastLabel.clutter_text.set_markup(prefix);
       box.add_child(forecastLabel);
     }
     const instances = Array.isArray(snapshot?.instances) && snapshot.instances.length
@@ -1480,7 +1480,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
           y_align: Clutter.ActorAlign.CENTER,
           style_class: 'acs-segment',
         });
-        sepLabel.clutter_text.set_markup(separator);
+        sepLabel.clutter_text.set_markup(PANEL_DIVIDER);
         box.add_child(sepLabel);
       }
       const id = String(instance?.id ?? snapshot?.selected ?? 1);
@@ -1540,6 +1540,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       cursor: 'Cursor',
       vibe: 'Mistral Vibe',
     };
+    let hasVisibleSegment = false;
     for (const [cliId, tag] of CLI_TAGS) {
       const snapshot = cliId === 'codex' ? codexSnapshot : status.clis?.[cliId];
       const label = this._segments.get(cliId);
@@ -1555,11 +1556,12 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         const markup = cliId === 'cursor'
           ? cursorBarMarkup(tag, snapshot)
           : segmentMarkup(tag, snapshot);
-        label.clutter_text.set_markup(markup);
+        label.clutter_text.set_markup(hasVisibleSegment ? PANEL_DIVIDER + markup : markup);
         label.style_class = snapshot.stale
           ? 'acs-segment acs-stale'
           : 'acs-segment';
       }
+      hasVisibleSegment = true;
       if (cliId === 'codex' && Array.isArray(snapshot.instances) &&
           snapshot.instances.length > 0) {
         for (const instance of snapshot.instances) {
