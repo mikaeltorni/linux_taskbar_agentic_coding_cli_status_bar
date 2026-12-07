@@ -3306,8 +3306,8 @@ class AccModelStatusButton extends PanelMenu.Button {
             const segment = new St.BoxLayout({
                 style_class: `ams-segment${stale ? ' ams-stale' : ''}`,
             });
+            // No `text` in the constructor: St.Label would re-apply it and wipe the markup.
             const label = new St.Label({
-                text: rateText,
                 style_class: 'ams-rate',
                 y_align: Clutter.ActorAlign.CENTER,
             });
@@ -3344,15 +3344,15 @@ class AccModelStatusButton extends PanelMenu.Button {
         const segment = new St.BoxLayout({
             style_class: `ams-segment${stale ? ' ams-stale' : ''}`,
         });
+        // No `text` in the constructor: St.Label would re-apply it and wipe the markup.
         const label = new St.Label({
-            text: `${total}`,
             style_class: 'ams-count',
             y_align: Clutter.ActorAlign.CENTER,
         });
         label.clutter_text.set_markup(paintChipMarkup(`${total}`, CHIP_TOTAL_COLOR));
         segment.add_child(label);
         this._box.add_child(segment);
-        print(label.text);
+        print(total);
         return label;
     }
 
