@@ -420,12 +420,39 @@ function peakWindowAverage(samples) {
 }
 
 /**
+ * Convert an hsl() color to the ``#rrggbb`` form Pango markup accepts
+ * (``foreground`` rejects ``hsl(...)`` and the chip would stay white).
+ *
+ * @param {number} h - hue in degrees (0-360).
+ * @param {number} s - saturation percent (0-100).
+ * @param {number} l - lightness percent (0-100).
+ * @returns {string} hex color like ``#3df53d``.
+ */
+function hslHex(h, s, l) {
+    print(`h=${h} s=${s} l=${l}`);
+    const c = (1 - Math.abs(2 * l / 100 - 1)) * s / 100;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l / 100 - c / 2;
+    let rgb;
+    if (h < 60) rgb = [c, x, 0];
+    else if (h < 120) rgb = [x, c, 0];
+    else if (h < 180) rgb = [0, c, x];
+    else if (h < 240) rgb = [0, x, c];
+    else if (h < 300) rgb = [x, 0, c];
+    else rgb = [c, 0, x];
+    const channel = v => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+    const hex = `#${channel(rgb[0])}${channel(rgb[1])}${channel(rgb[2])}`;
+    print(hex);
+    return hex;
+}
+
+/**
  * Color for one tok/s chip: red when the rate is 0, green when the moving
  * average reaches its 15s peak, and a gradient in between.
  *
  * @param {number} rate - current tokens per second.
  * @param {Array<{t: number, rate: number}>} samples - pruned samples for the harness.
- * @returns {string} an hsl() color from red (hue 0) to green (hue 120).
+ * @returns {string} a ``#rrggbb`` color from red (hue 0) to green (hue 120).
  */
 function rateChipColor(rate, samples) {
     print(`rate=${rate} samples=${samples?.length}`);
@@ -448,7 +475,7 @@ function rateChipColor(rate, samples) {
         const moving = count > 0 ? sum / count : rate;
         fraction = Math.min(1, Math.max(0, moving / peak));
     }
-    const color = `hsl(${Math.round(fraction * 120)}, 90%, 60%)`;
+    const color = hslHex(Math.round(fraction * 120), 90, 60);
     print(color);
     return color;
 }

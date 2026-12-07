@@ -273,7 +273,7 @@ const rateLabel = rateSegment.get_children().at(-1);
 check(rateDrawn === 1 && rateSegment.get_children().length === 1 &&
     rateLabel.text === '64/s' && rateLabel.style_class === 'ams-rate',
     'rate chips are text-only tok/s labels without provider icons');
-check(rateLabel.clutter_text.markup === '<span foreground="hsl(120, 90%, 60%)">64/s</span>',
+check(rateLabel.clutter_text.markup === '<span foreground="#3df53d">64/s</span>',
     `rate chip is painted via Pango markup from its measured peak: ${rateLabel.clutter_text.markup}`);
 check(button._box.get_children().every(child => child.get_children().every(grand => !grand.gicon)),
     'no provider logo is rendered in the panel bar');
@@ -292,6 +292,6 @@ check(button._box.get_children().length === 2,
 button._rateHistory.set('api', [{t: 1, rate: 0}, {t: 2, rate: 0}]);
 button._renderPanelHarnessRates({harnessRates: [{kind: 'api', tokens_per_second: 0, tokens_per_minute: 30}]}, false);
 const zeroLabel = button._box.get_children().at(-1).get_children().at(-1);
-check(zeroLabel.text === '1/s' && zeroLabel.clutter_text.markup.includes('foreground="hsl(0, 90%, 60%)"'),
+check(zeroLabel.text === '1/s' && zeroLabel.clutter_text.markup.includes('foreground="#f53d3d"'),
     `a zero tok/s rate is painted red: ${zeroLabel.clutter_text.markup}`);
 print('PASS: panel bar shows only the color-coded token counter and the merged running total, hidden when zero.');
