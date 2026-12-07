@@ -2181,13 +2181,18 @@ print(JSON.stringify({width, hidden: !widgets.track.visible, glow: item.styles.i
 }
 
 #[test]
+/// Render measured investigation and the remaining taskbar workflow phases.
+/// Parameters: none.
+/// Returns: unit after asserting segment colors, gaps and bounds.
 fn model_status_segmented_task_background() {
+    println!("parameters=none");
     let source =
         fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
     let js = run_gjs(
         &[extract_function(&source, "taskProgressRectangles")],
         r#"
 const agent = {workflow: {segments: [
+    {phase: 'Investigate', status: 'complete'},
     {phase: 'Plan', status: 'complete'}, {phase: 'Establish worktree', status: 'complete'},
     {phase: 'Write code', status: 'complete'}, {phase: 'Write code', status: 'complete'},
     {phase: 'Write code', status: 'in_progress'}, {phase: 'Write code', status: 'pending'},
@@ -2205,14 +2210,15 @@ const invalid = [{}, {workflow: {segments: 'bad'}},
     {workflow: {segments: [null]}}, {workflow: {segments: [{phase: 'unknown', status: 'complete'}]}},
     {workflow: {segments: [{phase: 'Plan', status: 'bad'}]}}];
 print(JSON.stringify({colors: rects.map(r => r.color), gaps, bounded,
-    edge: rects[6].x + rects[6].width, skipped, many: many.length, invalid: invalid.map(a => taskProgressRectangles(a, 280))}));
+    edge: rects.at(-1)?.x + rects.at(-1)?.width, skipped, many: many.length, invalid: invalid.map(a => taskProgressRectangles(a, 280))}));
 "#,
     );
     assert_eq!(
         js,
-        serde_json::json!({"colors": ["92, 168, 255", "174, 129, 255", "55, 211, 190", "55, 211, 190", "255, 198, 79", "48, 52, 64", "48, 52, 64"],
-        "gaps": [7,7,2,2,2,7], "bounded": true, "edge": 280, "skipped": "72, 77, 89", "many": 20, "invalid": [[],[],[],[],[]]})
+        serde_json::json!({"colors": ["151, 196, 111", "92, 168, 255", "174, 129, 255", "55, 211, 190", "55, 211, 190", "255, 198, 79", "48, 52, 64", "48, 52, 64"],
+        "gaps": [7,7,7,2,2,2,7], "bounded": true, "edge": 280, "skipped": "72, 77, 89", "many": 20, "invalid": [[],[],[],[],[]]})
     );
+    println!("{:?}", ());
 }
 
 #[test]

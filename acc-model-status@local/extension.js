@@ -1874,15 +1874,22 @@ function buildPanelMonitorSeparator() {
     return area;
 }
 
-/** Lay out measured phase/action blocks with the terminal overlay's palette. */
+/**
+ * Lay out measured phase and action blocks with the terminal overlay's palette.
+ * Parameters: agent - published agent status; width - available progress pixels.
+ * Returns: positioned and colored rectangles for the workflow track.
+ */
 function taskProgressRectangles(agent, width) {
-    const phases = ['Plan', 'Establish worktree', 'Write code', 'Write documentation'];
-    const palette = ['92, 168, 255', '174, 129, 255', '55, 211, 190', '238, 171, 87'];
+    print(`agent=${agent} width=${width}`);
+    const phases = ['Investigate', 'Plan', 'Establish worktree', 'Write code', 'Write documentation'];
+    const palette = ['151, 196, 111', '92, 168, 255', '174, 129, 255', '55, 211, 190', '238, 171, 87'];
     const segments = agent.workflow?.segments;
     if (!Array.isArray(segments) || !segments.length || !Number.isFinite(width) || width <= 0 ||
         segments.some(s => !s || !phases.includes(s.phase) ||
-            !['complete', 'in_progress', 'pending', 'skipped'].includes(s.status)))
+            !['complete', 'in_progress', 'pending', 'skipped'].includes(s.status))) {
+        print([]);
         return [];
+    }
     width = Math.floor(width);
     let gaps = segments.slice(1).map((s, i) => s.phase === segments[i].phase ? 2 : 7);
     const count = segments.length;
@@ -1903,6 +1910,7 @@ function taskProgressRectangles(agent, width) {
             rects.push({x, width: right - x, color});
         inset += gaps[i] || 0;
     });
+    print(JSON.stringify(rects));
     return rects;
 }
 
