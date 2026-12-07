@@ -13,7 +13,7 @@ class Actor {
         print(`this=${this} options=${JSON.stringify(options)}`);
         Object.assign(this, options);
         this.children = [];
-        this.clutter_text = {markup: null, set_markup(markup) { this.markup = markup; }};
+        this.clutter_text = {markup: null, set_markup: markup => { this.clutter_text.markup = markup; this.text = String(markup).replace(/<[^>]*>/g, ''); }};
         this.signals = {};
         this.actor = this;
         this.bin = {set_child: child => this.children.push(child), get_child: () => this.children[0]};
