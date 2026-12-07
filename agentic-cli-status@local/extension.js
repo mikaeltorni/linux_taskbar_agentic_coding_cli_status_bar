@@ -1302,11 +1302,15 @@ class AgenticCliStatusButton extends PanelMenu.Button {
      */
     handlePanelClick(event) {
       print(`self=${this}, event=${event}`);
-      if (event.type() !== Clutter.EventType.BUTTON_PRESS)
+      if (event.type() !== Clutter.EventType.BUTTON_PRESS) {
+        print(false);
         return false;
+      }
       const button = event.get_button();
-      if (button !== 1 && button !== 3)
+      if (button !== 1 && button !== 3) {
+        print(false);
         return false;
+      }
       // Only clicks that land on this button (or one of its tiles) count.
       let actor = global.stage.get_event_actor(event);
       while (actor && actor !== this)
@@ -1317,8 +1321,10 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         const [bx, by] = this.get_transformed_position();
         const [ex, ey] = event.get_coords();
         if (ex < bx || ex >= bx + this.get_width() ||
-            ey < by || ey >= by + this.get_height())
+            ey < by || ey >= by + this.get_height()) {
+          print(false);
           return false;
+        }
       }
       if (button === 3) {
         // Right-click opens the details menu; left-click never does.
