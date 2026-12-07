@@ -3004,6 +3004,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         actions.add_child(confirm);
         content.add_child(actions);
         const popup = new BoxPointer.BoxPointer(St.Side.BOTTOM, {reactive: true});
+        popup.reactive = true;
         popup.add_style_class_name('popup-menu-boxpointer');
         popup.add_style_class_name('ams-task-hover');
         popup.bin.set_child(content);
@@ -3031,6 +3032,9 @@ class AccModelStatusButton extends PanelMenu.Button {
         popup.open(BoxPointer.PopupAnimation.NONE);
         // Give the popup keyboard input and recognize clicks outside it.
         this._taskConfirmationGrab = Main.pushModal(global.stage, {actionMode: Shell.ActionMode.NORMAL});
+        // The modal stage receives every press. Drop the parallel X11 stream so
+        // a delayed copy of the press cannot dismiss recovery after confirmation.
+        this._stopRecoveryX11Clicks();
         print(undefined);
     }
 
@@ -3051,18 +3055,24 @@ class AccModelStatusButton extends PanelMenu.Button {
         const pending = this._taskConfirmation;
         this._taskConfirmation = null;
         pending?.popup.destroy();
+        if (pending && this._recoveryClickId && !Meta.is_wayland_compositor())
+            this._watchRecoveryX11Clicks();
         print(undefined);
     }
 
-    /** Consume the selected task confirmation once before invoking completion.
+    /** Consume the selected task confirmation once, preserving its recovery popup.
      * Parameters: this - status button owning the confirmation.
      * Returns: undefined.
      */
     _confirmTaskCompletion() {
-        const agent = this._taskConfirmation?.agent;
+        print(`this=${this}`);
+        const pending = this._taskConfirmation;
+        if (pending && this._panelRecoveryPopup?.contains(pending.cell))
+            this._keepEmptyRecovery = true;
         this._hideTaskConfirmation();
-        if (agent)
-            this._completeAgent(agent);
+        if (pending)
+            this._completeAgent(pending.agent);
+        print(undefined);
     }
 
     /** Delegate the selected session to pa's authoritative ownership and completion service.
@@ -3571,6 +3581,7 @@ class AccModelStatusButton extends PanelMenu.Button {
      */
     _togglePanelRecovery(workspace) {
         print(`this=${this} workspace=${workspace}`);
+        this._keepEmptyRecovery = false;
         this._recoveryWorkspace = this._recoveryWorkspace === workspace ? null : workspace;
         this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
         print(undefined);
@@ -3601,7 +3612,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             global.stage.disconnect(this._recoveryClickId);
         this._recoveryClickId = global.stage.connect('captured-event', (_stage, event) =>
             this._onRecoveryStageEvent(_stage, event));
-        if (!Meta.is_wayland_compositor())
+        if (!this._taskConfirmation && !Meta.is_wayland_compositor())
             this._watchRecoveryX11Clicks();
         print(undefined);
     }
@@ -3639,6 +3650,18 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
+    /** Stop the passive X11 click listener and invalidate its queued reads.
+     * Parameters: this - status button owning the listener.
+     * Returns: undefined.
+     */
+    _stopRecoveryX11Clicks() {
+        print(`this=${this}`);
+        const process = this._recoveryX11Clicks;
+        this._recoveryX11Clicks = null;
+        process?.force_exit();
+        print(undefined);
+    }
+
     /** Dismiss the recovery or question box on any click outside it, keeping the click live.
      * Clicks inside the box or on the taskbar itself (labels toggle, cells act) keep it open.
      * Parameters: this - status button; stage - global stage; event - captured input event.
@@ -3652,19 +3675,23 @@ class AccModelStatusButton extends PanelMenu.Button {
         return Clutter.EVENT_PROPAGATE;
     }
 
-    /** Apply outside-click dismissal to a target picked by either input path.
+    /** Dismiss recovery when a click lands outside the popup, taskbar and confirmation.
      * Parameters: this - status button; target - actor under the pointer, if any.
      * Returns: undefined.
      */
     _dismissRecoveryOutside(target) {
         print(`this=${this} target=${target}`);
         const popup = this._panelRecoveryPopup || this._panelQuestionPopup;
-        const inside = target && (popup?.contains(target) || this._panelProgress?.contains(target));
+        const confirmation = this._taskConfirmation?.popup;
+        const inside = target && (popup?.contains(target) || this._panelProgress?.contains(target) ||
+            target === confirmation || confirmation?.contains(target));
         if (popup && !inside) {
-            if (this._panelRecoveryPopup)
+            if (this._panelRecoveryPopup) {
+                this._keepEmptyRecovery = false;
                 this._recoveryWorkspace = null;
-            else
+            } else {
                 this._questionPopupHiddenFor = this._questionPopupQuestionsKey;
+            }
             // Rebuild so the popup's tracked cells are released with it.
             this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
         }
@@ -3677,9 +3704,7 @@ class AccModelStatusButton extends PanelMenu.Button {
      */
     _destroyPanelRecoveryPopup() {
         print(`this=${this}`);
-        const process = this._recoveryX11Clicks;
-        this._recoveryX11Clicks = null;
-        process?.force_exit();
+        this._stopRecoveryX11Clicks();
         if (this._recoveryClickId) {
             global.stage.disconnect(this._recoveryClickId);
             this._recoveryClickId = null;
@@ -3956,9 +3981,14 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
         if (count > 0)
             hiddenCounts.set(group.workspace, count);
     }
-    if (!searching && !hiddenCounts.has(this._recoveryWorkspace))
+    if (!searching && !this._keepEmptyRecovery && !hiddenCounts.has(this._recoveryWorkspace))
         this._recoveryWorkspace = null;
     const recoveryWorkspace = searching ? null : this._recoveryWorkspace;
+    if (recoveryWorkspace != null && !groups.some(group => group.workspace === recoveryWorkspace)) {
+        // Keep the workspace label as the popup's anchor after its last task closes.
+        groups.push({workspace: recoveryWorkspace, entries: []});
+        groups.sort((left, right) => workspaceSortValue(left.workspace) - workspaceSortValue(right.workspace));
+    }
     if (this._searchStatus) {
         this._searchMatches = groups.flatMap(group => group.entries)
             .filter(entry => !hidden.has(entry.key) && Number.isInteger(entry.agent.windowSequence));
@@ -4022,6 +4052,8 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
                     style_class: 'popup-menu-content ams-panel-recovery',
                     vertical: true,
                 }) : null;
+            if (recoveryBox && !hiddenCounts.has(group.workspace))
+                recoveryBox.add_child(new St.Label({text: 'No hidden tasks', reactive: false}));
             let previousMonitor = null;
             for (const entry of group.entries) {
                 const hiddenTask = hidden.has(entry.key);
