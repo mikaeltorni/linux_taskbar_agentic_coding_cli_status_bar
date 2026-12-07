@@ -6,7 +6,7 @@ Claude Code, Grok CLI, the opt-in OpenCode Go and OpenRouter, and the opt-in
 Cursor spending-page scrape, plus the tmux debug console), and their installer
 integration. Keep agentic CLI rate-limit monitoring in this repo; the CLIs
 themselves are installed by `linux_codex_claude_code_setup`, and the in-TUI
-status-bar rendering (statusline segments) stays in `claude_code_status_bar`.
+status-bar rendering (statusline segments) stays in `linux_coding_agents_status_bar`.
 
 Monitoring must never consume plan limits: collectors only read data the CLIs
 already store locally (Codex session rollouts, Grok billing logs), the Codex
@@ -46,7 +46,7 @@ artifacts that need to survive teardown.
 ## ACC taskbar hover and console shortcuts
 
 Keep the hovered tile as the common target for the inline rename, committed
-review, Super prompt preview, and Phrase Automation's console function keys.
+review, Super prompt preview, and Linux Keyboard Workflows's console function keys.
 The preview reads `agent-command-center prompt-history --session-id ID --json`
 on demand and keeps full text and line breaks. Put the first and latest prompts
 and the intervening count above the ordinary status details. Preserve wheel
@@ -55,9 +55,9 @@ the tile and the preview box. Clicks on the box or its tile keep it open (so
 Ctrl/Alt tile interactions stay visible); any other click anywhere else on the
 system dismisses it.
 
-The extension owns its F2/F3 bindings. Phrase Automation owns its console
+The extension owns its F2/F3 bindings. Linux Keyboard Workflows owns its console
 key map and receives the same hovered identity through its local input
 socket. When changing a shortcut, update the owner and exercise the real
-hover dispatch in `tests/task_hover.js` and the Phrase Automation router
+hover dispatch in `tests/task_hover.js` and the Linux Keyboard Workflows router
 checks. Include duplicate titles, hover cleanup, and a focused window
 different from the hovered target when checking session-scoped actions.

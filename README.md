@@ -10,7 +10,7 @@ Codex, Claude Code, Grok, OpenCode Go, and Mistral Vibe monitors use their match
 
 Linux Taskbar Agentic Coding CLI Status Bar is a GNOME panel rate-limit monitor that shows usage and reset times for developers running Codex, Claude Code, and Grok CLI.
 
-Use the GNOME panel to see usage and reset times across coding sessions. For fields inside one terminal, see the [Claude Code and Codex status lines](https://github.com/mikaeltorni/claude_code_status_bar).
+Use the GNOME panel to see usage and reset times across coding sessions. For fields inside one terminal, see the [Claude Code and Codex status lines](https://github.com/mikaeltorni/linux_coding_agents_status_bar).
 
 [Installation guide](#installation) · [MT Stack project guide](https://github.com/mikaeltorni/mt_stack#related-linux-setup-projects) · [FAQ](#frequently-asked-questions) · [MIT License](LICENSE.md)
 
@@ -578,7 +578,7 @@ prompt, then release **Super** to collapse the card.
 
 The hovered tile is the target of the console keys, both with and without
 **Super** held. **F2** renames the task, and **Shift+F2** starts a blank title.
-**F3** opens committed-change review. With Phrase Automation running, **F4**
+**F3** opens committed-change review. With Linux Keyboard Workflows running, **F4**
 opens review or completion, **F5** confirms a handoff copy, **F6** opens the
 transfer picker, **F8** opens the conversation history, **F9** opens the Codex
 account picker, and **F10** binds the agent directory. **F11** and **F12**
@@ -635,16 +635,16 @@ recovery popup stays open so you can finish another hidden task. After the
 last one closes, it shows **No hidden tasks** until you click outside. Click **Cancel** or press
 **Escape** to dismiss the confirmation. Clicking away from the taskbar and
 both popups dismisses them. **§+0** remains available from the focused
-terminal through Phrase Automation.
+terminal through Linux Keyboard Workflows.
 
-This uses Phrase Automation's existing focused-task completion service: a
+This uses Linux Keyboard Workflows's existing focused-task completion service: a
 private timestamped notes backup, the move to Done, and cleanup of the exact
 registered ACC tmux session and its Kitty window. The installed `pa` command
 must support `mark-in-progress-done --close-session SESSION_ID`. The taskbar
-passes only the selected registered session ID; Phrase Automation resolves and
+passes only the selected registered session ID; Linux Keyboard Workflows resolves and
 validates the note association. The panel's display note ID is not used as a
 completion ownership check. Sessions without
-saved note-link fields use Phrase Automation's existing recovery matcher: the
+saved note-link fields use Linux Keyboard Workflows's existing recovery matcher: the
 full launch prompt, tagged project and saved task title must identify one
 in-progress task. Missing or ambiguous ownership is rejected with a desktop
 error showing the native failure reason; other tasks stay open. Ordinary
@@ -680,7 +680,7 @@ Rows without a current published window ID follow numbered rows. A full-width gr
 line, aligned with the standard separators and with minimal vertical spacing,
 marks each monitor change within that ID order; single-monitor workspaces
 have no internal separator. Each row starts with the compact project
-label from Phrase Automation's project catalog (for example `INS`), followed by
+label from Linux Keyboard Workflows's project catalog (for example `INS`), followed by
 the harness's symbolic icon instead of a repeated provider name. Codex rows
 place their `CX1`, `CX2`, … account name immediately to the right
 of that icon, using the same blue-to-purple identity color as the main
@@ -851,7 +851,7 @@ the payload stops being refreshed.
 In the Agent Command Center menu, a Codex row queued for auto-continue shows
 ACC's negative reset countdown (such as `-1:22`) in yellow-green. The menu
 updates the clock locally from `queued_reset_at`, including for terminals with
-no Phrase Automation note. The same wait shows `-HH:MM` above that instance's
+no Linux Keyboard Workflows note. The same wait shows `-HH:MM` above that instance's
 taskbar bar. `RATE` is only for an instance still waiting to start. A finished
 plan, a completion timestamp, or a visible completion footer is marked `DONE`
 instead, including while the account remains rate-limited.
