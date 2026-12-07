@@ -30,7 +30,7 @@
 }
 
 .acs-tile.acs-cx-priority {
-  border-bottom-color: #38d6c6;
+  box-shadow: inset 0 -2px 0 #38d6c6;
 }
 
 .acs-tile:hover {
