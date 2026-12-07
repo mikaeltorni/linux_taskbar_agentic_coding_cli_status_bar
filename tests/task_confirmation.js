@@ -273,16 +273,16 @@ const rateLabel = rateSegment.get_children().at(-1);
 check(rateDrawn === 1 && rateSegment.get_children().length === 1 &&
     rateLabel.text === '64/s' && rateLabel.style_class === 'ams-rate',
     'rate chips are text-only tok/s labels without provider icons');
-check(rateLabel.clutter_text.markup === '<span foreground="#3df53d">64/s</span>',
-    `rate chip is painted via Pango markup from its measured peak: ${rateLabel.clutter_text.markup}`);
+check(rateSegment.style === 'color: #3df53d;',
+    `rate chip segment is colored inline from its measured peak: ${rateSegment.style}`);
 check(button._box.get_children().every(child => child.get_children().every(grand => !grand.gicon)),
     'no provider logo is rendered in the panel bar');
 const totalLabel = button._renderTotalCount({totalRunning: 4, providers: [{running: 2}, {running: 2}]}, false);
 const totalSegment = button._box.get_children().at(-1);
 check(totalSegment !== rateSegment && totalSegment.get_children()[0] === totalLabel &&
     totalLabel.text === '4' && totalLabel.style_class === 'ams-count' &&
-    totalLabel.clutter_text.markup === '<span foreground="#ffb454">4</span>',
-    'merged running total renders as its own segment right of the token counter, painted in the accent color');
+    totalSegment.style === 'color: #ffb454;',
+    'merged running total renders as its own segment right of the token counter, colored inline in the accent');
 check(button._renderTotalCount({totalRunning: 0, providers: [{running: 0}]}, false) === null &&
     button._box.get_children().length === 2,
     'nothing is drawn for the total when no agent is running');
@@ -292,6 +292,6 @@ check(button._box.get_children().length === 2,
 button._rateHistory.set('api', [{t: 1, rate: 0}, {t: 2, rate: 0}]);
 button._renderPanelHarnessRates({harnessRates: [{kind: 'api', tokens_per_second: 0, tokens_per_minute: 30}]}, false);
 const zeroLabel = button._box.get_children().at(-1).get_children().at(-1);
-check(zeroLabel.text === '1/s' && zeroLabel.clutter_text.markup.includes('foreground="#f53d3d"'),
-    `a zero tok/s rate is painted red: ${zeroLabel.clutter_text.markup}`);
+check(zeroLabel.text === '1/s' && zeroLabel.parent.style === 'color: #f53d3d;',
+    `a zero tok/s rate is painted red on its segment: ${zeroLabel.parent.style}`);
 print('PASS: panel bar shows only the color-coded token counter and the merged running total, hidden when zero.');

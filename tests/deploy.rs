@@ -495,13 +495,12 @@ fn panel_shows_only_rate_chips_and_merged_total() {
         "rate chips are text-only, no provider icon"
     );
     assert!(
-        rates.contains("rateChipColor") && rates.contains("clutter_text.set_markup")
-            && rates.contains("paintChipMarkup"),
-        "rate chip is painted with Pango markup from the measured peak (CSS color is forced white in the panel)"
+        rates.contains("rateChipColor") && rates.contains("segment.set_style"),
+        "rate chip segment is colored inline from the measured peak (hex)"
     );
     assert!(
-        total.contains("paintChipMarkup") && total.contains("CHIP_TOTAL_COLOR"),
-        "merged total chip is painted with Pango markup in the accent color"
+        total.contains("segment.set_style") && total.contains("CHIP_TOTAL_COLOR"),
+        "merged total chip segment is colored inline in the accent color"
     );
     assert!(
         !rates.contains("ams-idle") && !total.contains("ams-idle"),
