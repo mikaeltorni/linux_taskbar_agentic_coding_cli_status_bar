@@ -103,6 +103,16 @@ the persisted destination when the rate limit is hit. A plain left-click
 never opens the details menu; that is the right-click's job. If the Shell
 reports no event actor for a click, the handler falls back to the button's
 own on-screen box, so clicks on the indicator always land.
+
+**Shift+left-click** a CX tile to set its ACC routing priority. A teal
+line under that tile marks the preferred account. Shift-click the preferred
+tile again to clear it. This preference guides bare CX launches and
+quota-blocked CX sessions when account resets are within five minutes.
+From the terminal, `acc cx instance priority` prints the current id (0 when
+unset), `acc cx instance priority 2` selects CX2, and
+`acc cx instance priority clear` clears it. These controls use the installed
+Agent Command Center.
+
 Codex's manual-reset allowance is refreshed independently for each account
 through the installed CLI's read-only `account/rateLimits/read` metadata request
 normally once a minute. At a known five-hour or weekly reset, the poller reads
