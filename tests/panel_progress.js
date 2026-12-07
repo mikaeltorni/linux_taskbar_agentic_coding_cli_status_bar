@@ -156,13 +156,13 @@ class SearchEntry extends Actor {
     set_text = text => { this.text = text; this.clutter_text['text-changed']?.(this.clutter_text); };
 }
 const St = {Side: {BOTTOM: 3}, Icon: Actor, BoxLayout: Actor, DrawingArea: Actor, Label: Actor,
-    Widget: Actor, Entry: SearchEntry};
+    Widget: Actor, Button: Actor, Entry: SearchEntry};
 const Clutter = {ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8},
     ActorAlign: {CENTER: 0, FILL: 1, END: 2, START: 3}, BinLayout: class {}, FixedLayout: class {},
     GrabState: {KEYBOARD: 1}, EventType: {KEY_PRESS: 1, BUTTON_PRESS: 2},
     KEY_Escape: 27, KEY_Return: 13, KEY_Up: 38, KEY_Down: 40, EVENT_STOP: 1, EVENT_PROPAGATE: 0};
 const snippets = ['phaseColor', 'agentPhaseBadgeText', 'sessionContextPresentation', 'buildTaskProgressLayer',
-    'updateTaskProgress', 'instanceTagColor', 'codexInstanceLabel', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelAgentAwaitingAnswer', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
+    'updateTaskProgress', 'completionCommand', 'instanceTagColor', 'codexInstanceLabel', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelAgentAwaitingAnswer', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
     'workspaceSortValue', 'windowDisplaySortValue', 'monitorSortValue', 'compareWorkspaceEntries', 'groupWorkspaceEntries',
     'paintPanelWorkspaceSeparator', 'buildPanelWorkspaceSeparator', 'taskEstimateText',
     ...(source.includes('function buildPanelTaskCell(') ? ['panelAgentEstimateText', 'panelInstanceNumbers', 'buildPanelTaskCell'] : []),
@@ -218,6 +218,8 @@ ${snippets.join('\n')}
     class Destroyer extends St.BoxLayout { _closeSearch = () => {}; _hideTaskConfirmation = () => {}; ${declaration('_hideTaskHover', true)} ${declaration('destroy', true)} }
     return {agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
         Destroyer, paintPanelWorkspaceSeparator,
+        confirmation: {${['_showTaskConfirmation', '_hideTaskConfirmation', '_confirmTaskCompletion', '_queueRefresh']
+            .map(name => declaration(name, true)).join(',')}},
         updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_minimizeHiddenTaskWindow', '_minimizeHiddenTaskWindows', '_togglePanelRecovery', '_showPanelRecovery', '_onRecoveryStageEvent', '_dismissRecoveryOutside', '_destroyPanelRecoveryPopup', '_stopRecoveryX11Clicks', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
             '_toggleSearch', '_openSearch', '_closeSearch', '_moveSearchSelection', '_activateSearchSelection',
             ...(source.includes('\n    _updatePanelTaskEstimate(') ? ['_updatePanelTaskEstimate'] : []),
@@ -1434,6 +1436,54 @@ for (const open of [true, false, true, false]) {
     check(steadyCell.hover && (steadyCell.stageDetachments || 0) === initialDetachments,
         'opening or dismissing details never detaches the hovered instance');
 }
+// A background launch can change the panel layout while the pointer is over the confirmation.
+Object.assign(button, owners.confirmation);
+const completedFromPanel = [];
+button._completeAgent = agent => completedFromPanel.push(agent.session_id);
+const altClick = {
+    get_button: () => 1,
+    get_state: () => Clutter.ModifierType.MOD1_MASK,
+};
+const launchedAgent = {...selectionAgents[0], session_id: 'new-session', windowSequence: 24, workspace: 1};
+const afterLaunch = {providers: [{kind: 'codex', running: 2, agents: [...selectionAgents, launchedAgent]}]};
+const confirmationCell = selectionCell('select-a');
+check(confirmationCell['button-press-event'](confirmationCell, altClick) === Clutter.EVENT_STOP,
+    'Alt-click opens the task completion confirmation');
+const launchConfirmation = button._taskConfirmation?.popup;
+check(launchConfirmation?.group === confirmationCell, 'confirmation is anchored to the original session tile');
+confirmationCell.hover = false;
+confirmationCell['notify::hover']();
+launchConfirmation.hover = true;
+snapshot = afterLaunch;
+button._refresh();
+check(button._taskConfirmation?.popup === launchConfirmation && !launchConfirmation.destroyed &&
+    selectionCell('select-a') === confirmationCell,
+    'spawning a session while the pointer is on the confirmation preserves the popup and its anchor');
+check(steadyStrip.visible && !button._panelProgressBars.has('new-session'),
+    'the panel defers the tile insertion while the user is confirming');
+const doneButton = launchConfirmation.children[0].children.at(-1).children.find(child => child.label === 'Close and mark Done');
+doneButton.clicked();
+check(launchConfirmation.destroyed && completedFromPanel.join() === 'select-a',
+    'clicking Done still completes the original selected session exactly once');
+const deferredRefresh = timers.get(button._refreshId);
+check(deferredRefresh?.delay === 120, 'dismissing the confirmation schedules the deferred layout refresh');
+timers.delete(button._refreshId);
+deferredRefresh();
+check(button._panelProgressBars.has('new-session') && button._box.children[1].text === '2',
+    'the deferred refresh shows the new session and running count after dismissal');
+const removalCell = selectionCell('select-a');
+removalCell['button-press-event'](removalCell, altClick);
+const removedConfirmation = button._taskConfirmation?.popup;
+check(removedConfirmation?.group === removalCell, 'a second confirmation opens on the rebuilt tile');
+snapshot = {providers: [{kind: 'codex', agents: [launchedAgent]}]};
+button._refresh();
+check(removedConfirmation.destroyed && !button._taskConfirmation && completedFromPanel.length === 1,
+    'removing the selected session closes its confirmation without completing another task');
+const removalRefresh = timers.get(button._refreshId);
+timers.delete(button._refreshId);
+removalRefresh();
+print('PASS: new sessions preserve the armed confirmation and appear after dismissal.');
+
 snapshot = {providers: []};
 button.menu.isOpen = false;
 button._refresh();
