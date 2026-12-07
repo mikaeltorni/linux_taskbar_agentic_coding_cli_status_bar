@@ -104,9 +104,9 @@ never opens the details menu; that is the right-click's job. If the Shell
 reports no event actor for a click, the handler falls back to the button's
 own on-screen box, so clicks on the indicator always land.
 
-**Shift+left-click** a CX tile to set its ACC routing priority. A teal
-line under that tile marks the preferred account. Shift-click the preferred
-tile again to clear it. This preference guides bare CX launches and
+**Ctrl+left-click** a CX tile to set its ACC routing priority. A teal
+line under that tile marks the preferred account. Ctrl-click the preferred
+tile again to clear it. Shift-click is also supported. This preference guides bare CX launches and
 quota-blocked CX sessions when account resets are within five minutes.
 From the terminal, `acc cx instance priority` prints the current id (0 when
 unset), `acc cx instance priority 2` selects CX2, and
