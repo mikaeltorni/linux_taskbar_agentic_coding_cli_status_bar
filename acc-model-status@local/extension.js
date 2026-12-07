@@ -480,21 +480,7 @@ function rateChipColor(rate, samples) {
     return color;
 }
 
-/**
- * Pango markup painting one chip in the given color. Panel labels ignore CSS
- * ``color`` (the panel theme forces white), so chip colors must be painted as
- * text markup, like the sibling agentic-cli-status indicator does.
- *
- * @param {string} text - chip text to paint.
- * @param {string} color - foreground color (hex or hsl).
- * @returns {string} markup with one colored span.
- */
-function paintChipMarkup(text, color) {
-    print(`text=${text} color=${color}`);
-    const markup = `<span foreground="${color}">${GLib.markup_escape_text(String(text), -1)}</span>`;
-    print(markup);
-    return markup;
-}
+
 
 /** Identify panel keys that are safe to remember after a restart.
  * Parameters: key - a published task identity or a generated panel slot.
@@ -3295,16 +3281,17 @@ class AccModelStatusButton extends PanelMenu.Button {
                 continue;
             const perSecond = Number(row.tokens_per_second) || 0;
             const samples = this._rateHistory.get(String(row.kind || '')) || [];
+            // Color the segment itself: panel labels follow the segment's CSS
+            // color, which is the mechanism that renders in this panel button.
             const segment = new St.BoxLayout({
                 style_class: `ams-segment${stale ? ' ams-stale' : ''}`,
             });
-            // No `text` in the constructor: St.Label would re-apply it and wipe the markup.
-            const label = new St.Label({
+            segment.set_style(`color: ${rateChipColor(perSecond, samples)};`);
+            segment.add_child(new St.Label({
+                text: rateText,
                 style_class: 'ams-rate',
                 y_align: Clutter.ActorAlign.CENTER,
-            });
-            label.clutter_text.set_markup(paintChipMarkup(rateText, rateChipColor(perSecond, samples)));
-            segment.add_child(label);
+            }));
             this._box.add_child(segment);
             drawn += 1;
         }
@@ -3336,12 +3323,12 @@ class AccModelStatusButton extends PanelMenu.Button {
         const segment = new St.BoxLayout({
             style_class: `ams-segment${stale ? ' ams-stale' : ''}`,
         });
-        // No `text` in the constructor: St.Label would re-apply it and wipe the markup.
+        segment.set_style(`color: ${CHIP_TOTAL_COLOR};`);
         const label = new St.Label({
+            text: `${total}`,
             style_class: 'ams-count',
             y_align: Clutter.ActorAlign.CENTER,
         });
-        label.clutter_text.set_markup(paintChipMarkup(`${total}`, CHIP_TOTAL_COLOR));
         segment.add_child(label);
         this._box.add_child(segment);
         print(total);

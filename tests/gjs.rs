@@ -1126,13 +1126,12 @@ fn panel_shows_only_rate_chips_and_merged_total() {
         "rate chips are text-only, no provider icon"
     );
     assert!(
-        rates.contains("rateChipColor") && rates.contains("clutter_text.set_markup")
-            && rates.contains("paintChipMarkup"),
-        "rate chip is painted with Pango markup from the measured peak (CSS color is forced white in the panel)"
+        rates.contains("rateChipColor") && rates.contains("segment.set_style"),
+        "rate chip segment is colored inline from the measured peak (hex)"
     );
     assert!(
-        total.contains("paintChipMarkup") && total.contains("CHIP_TOTAL_COLOR"),
-        "merged total chip is painted with Pango markup in the accent color"
+        total.contains("segment.set_style") && total.contains("CHIP_TOTAL_COLOR"),
+        "merged total chip segment is colored inline in the accent color"
     );
     assert!(
         !rates.contains("ams-idle") && !total.contains("ams-idle"),
@@ -1185,7 +1184,6 @@ fn rate_history_peak_average_colors_chips() {
         extract_function(&source, "peakWindowAverage"),
         extract_function(&source, "rateChipColor"),
         extract_function(&source, "hslHex"),
-        extract_function(&source, "paintChipMarkup"),
         extract_function(&source, "readRateHistory"),
         extract_function(&source, "saveRateHistory"),
     ];
@@ -1223,9 +1221,8 @@ recordRateSamples(history, {harnessRates: rows}, now + 40_000);
 const pruned = history.get('api');
 saveRateHistory(file, history);
 const parsed = JSON.parse(saved);
-const chip = paintChipMarkup('64/s & <x>', hslHex(120, 90, 60));
 emit(JSON.stringify({loaded: loaded.get('api'), count, peak, peakSteady,
-    peakColor, belowPeakColor, zeroColor, idleSamples, chip, pruned: pruned.length, prunedFirst: pruned[0].t,
+    peakColor, belowPeakColor, zeroColor, idleSamples, pruned: pruned.length, prunedFirst: pruned[0].t,
     savedKinds: parsed.map(row => row[0]), savedSamples: parsed[0][1].length}));
 "#,
     );
@@ -1240,8 +1237,6 @@ emit(JSON.stringify({loaded: loaded.get('api'), count, peak, peakSteady,
     assert!(below.starts_with('#') && below != "#f53d3d" && below != "#3df53d",
         "below the peak the chip is a hex color between red and green: {below}");
     assert_eq!(result["idleSamples"], 1, "a 0 tok/s sample is recorded for idle harnesses");
-    assert_eq!(result["chip"], "<span foreground=\"#3df53d\">64/s &amp; &lt;x&gt;</span>",
-        "chip markup escapes text and paints the measured color");
     assert_eq!(result["pruned"], 1, "samples older than 15s are pruned");
     assert_eq!(result["prunedFirst"], 140_000);
     assert_eq!(result["savedKinds"], serde_json::json!(["api"]), "empty kinds are pruned from the saved file");
