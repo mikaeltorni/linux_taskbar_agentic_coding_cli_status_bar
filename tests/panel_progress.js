@@ -218,7 +218,7 @@ ${snippets.join('\n')}
     class Destroyer extends St.BoxLayout { _closeSearch = () => {}; _hideTaskConfirmation = () => {}; ${declaration('_hideTaskHover', true)} ${declaration('destroy', true)} }
     return {agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
         Destroyer, paintPanelWorkspaceSeparator,
-        updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_minimizeHiddenTaskWindow', '_minimizeHiddenTaskWindows', '_togglePanelRecovery', '_showPanelRecovery', '_onRecoveryStageEvent', '_dismissRecoveryOutside', '_destroyPanelRecoveryPopup', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
+        updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_minimizeHiddenTaskWindow', '_minimizeHiddenTaskWindows', '_togglePanelRecovery', '_showPanelRecovery', '_onRecoveryStageEvent', '_dismissRecoveryOutside', '_destroyPanelRecoveryPopup', '_stopRecoveryX11Clicks', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
             '_toggleSearch', '_openSearch', '_closeSearch', '_moveSearchSelection', '_activateSearchSelection',
             ...(source.includes('\n    _updatePanelTaskEstimate(') ? ['_updatePanelTaskEstimate'] : []),
             ...(source.includes('\n    _renderWorkspaceAttention(') ? ['_renderWorkspaceAttention'] : [])].map(name => declaration(name, true)).join(',')}}};`);

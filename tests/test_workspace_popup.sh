@@ -38,6 +38,9 @@ export default class TestStatusExtension extends StatusExtension {
             const group = this._button._panelProgress?.get_first_child();
             const tile = group?.get_first_child();
             const popup = this._button._panelRecoveryPopup;
+            const actions = this._button._taskConfirmation?.popup.bin.get_child().get_last_child();
+            const first = this._button._panelProgressBars.get('hidden-fixture')?.get_parent();
+            const second = this._button._panelProgressBars.get('hidden-second')?.get_parent();
             const center = actor => {
                 if (!actor?.mapped)
                     return '';
@@ -46,7 +49,10 @@ export default class TestStatusExtension extends StatusExtension {
                 return `${Math.floor(x + width / 2)} ${Math.floor(y + height / 2)}`;
             };
             GLib.file_set_contents(`${GLib.getenv('TMPDIR')}/geometry`,
-                `${tile?.reactive ? center(tile) : ''}\n${center(popup)}\n`);
+                [tile?.reactive ? center(tile) : '', center(popup),
+                    first && popup?.contains(first) ? center(first) : '',
+                    second && popup?.contains(second) ? center(second) : '',
+                    center(actions?.get_last_child()), center(actions?.get_first_child())].join('\n') + '\n');
             return GLib.SOURCE_CONTINUE;
         });
         print(undefined);
@@ -71,6 +77,8 @@ const {GLib, Gtk} = imports.gi;
 Gtk.init(null);
 const hidden = new Gtk.Window({title: 'hidden-fixture', default_width: 150, default_height: 100});
 hidden.show_all();
+const second = new Gtk.Window({title: 'hidden-second', default_width: 150, default_height: 100});
+second.show_all();
 const outside = new Gtk.Window({title: 'outside-fixture', default_width: 250, default_height: 180});
 const button = new Gtk.Button({label: 'Record click'});
 button.connect('clicked', () => GLib.file_set_contents(`${GLib.getenv('TMPDIR')}/clicked`, 'yes'));
@@ -79,9 +87,22 @@ outside.show_all();
 Gtk.main();
 GJS
 
-printf '%s\n' '["hidden-fixture"]' > "$CODEX_AGENT_TRACKER_STATE_DIR/model-status-hidden-instances.json"
-printf '{"updated_at":"%s","providers":[{"kind":"codex","agents":[{"session_id":"hidden-fixture","title":"Hidden task for outside click","phase":"DONE"}]}]}\n' \
+printf '%s\n' '["hidden-fixture","hidden-second"]' > "$CODEX_AGENT_TRACKER_STATE_DIR/model-status-hidden-instances.json"
+printf '{"updated_at":"%s","providers":[{"kind":"codex","agents":[{"session_id":"hidden-fixture","title":"hidden-fixture","phase":"DONE"},{"session_id":"hidden-second","title":"hidden-second","phase":"DONE"}]}]}\n' \
   "$(date -u +%FT%TZ)" > "$CODEX_AGENT_TRACKER_STATE_DIR/model_status_bar.json"
+mkdir "$TMPDIR/bin"
+cat > "$TMPDIR/bin/pa" <<'BASH'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# == 3 && $1 == mark-in-progress-done && $2 == --close-session ]]
+case "$3" in hidden-fixture|hidden-second) ;; *) exit 1 ;; esac
+state="$CODEX_AGENT_TRACKER_STATE_DIR/model_status_bar.json"
+jq --arg session "$3" '.providers[0].agents |= map(select(.session_id != $session))' "$state" > "$state.next"
+mv "$state.next" "$state"
+printf '%s\n' "$3" >> "$TMPDIR/completed"
+BASH
+chmod +x "$TMPDIR/bin/pa"
+export PATH="$TMPDIR/bin:$PATH"
 gsettings set org.gnome.shell enabled-extensions "['acc-model-status@local']"
 gsettings set org.gnome.shell disable-user-extensions false
 gsettings set org.gnome.desktop.interface enable-animations false
@@ -111,6 +132,8 @@ wait_for() {
   if ((result)); then
     printf '%s\n' "$description" >&2
     cat "$TMPDIR/client.log" >&2
+    nl -ba "$TMPDIR/geometry" >&2
+    rg "target=|codexInstanceCount=|confirmed-close" "$TMPDIR/shell.log" | tail -25 >&2 || true
     gnome-extensions info acc-model-status@local >&2 || true
     awk '/JS ERROR|CRITICAL|Error:/{print substr($0,1,300)}' "$TMPDIR/shell.log" | tail -15 >&2
   fi
@@ -135,6 +158,39 @@ wait_for 'Application click left the workspace popup open' sed -n '2{/[0-9]/q1;q
 
 xdotool mousemove --sync "$label_x" "$label_y" sleep .1 click 1
 wait_for 'Workspace label did not reopen the popup' sed -n '2{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
-xdotool mousemove 10 5 click 1
+xdotool mousemove --sync 400 10 sleep .1 click 1
 wait_for 'A click on unrelated Shell chrome left the popup open' sed -n '2{/[0-9]/q1;q0;}' "$TMPDIR/geometry"
-printf '%s\n' 'Workspace popup dismissed outside presses on X11 and preserved inside and application clicks.'
+
+xdotool mousemove --sync "$label_x" "$label_y" click 1
+wait_for 'First hidden task tile did not appear' sed -n '3{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
+read -r task_x task_y < <(sed -n '3p' "$TMPDIR/geometry")
+xdotool mousemove --sync "$task_x" "$task_y" sleep .1 keydown Alt_L click 1 keyup Alt_L
+wait_for 'Alt-click did not open completion from the Hidden popup' sed -n '5{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
+read -r confirm_x confirm_y < <(sed -n '5p' "$TMPDIR/geometry")
+xdotool mousemove --sync "$confirm_x" "$confirm_y" sleep .1 click 1
+wait_for 'The confirmation click did not complete the exact hidden task' grep -sxq hidden-fixture "$TMPDIR/completed"
+wait_for 'Completing one task dismissed the Hidden popup' sed -n '4{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
+wait_for 'The completed task remained in the Hidden popup' sed -n '3{/[0-9]/q1;q0;}' "$TMPDIR/geometry"
+
+read -r task_x task_y < <(sed -n '4p' "$TMPDIR/geometry")
+xdotool mousemove --sync "$task_x" "$task_y" sleep .1 keydown Alt_L click 1 keyup Alt_L
+wait_for 'The remaining task could not be selected' sed -n '6{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
+read -r cancel_x cancel_y < <(sed -n '6p' "$TMPDIR/geometry")
+xdotool mousemove --sync "$cancel_x" "$cancel_y" sleep .1 click 1
+wait_for 'Cancel did not dismiss its confirmation' sed -n '5{/[0-9]/q1;q0;}' "$TMPDIR/geometry"
+test "$(cat "$TMPDIR/completed")" = hidden-fixture
+wait_for 'Cancel dismissed the Hidden popup' sed -n '4{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
+
+read -r task_x task_y < <(sed -n '4p' "$TMPDIR/geometry")
+xdotool mousemove --sync "$task_x" "$task_y" sleep .1 keydown Alt_L click 1 keyup Alt_L
+wait_for 'The remaining task could not be confirmed after Cancel' sed -n '5{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
+xdotool key Return
+wait_for 'Enter did not complete the remaining hidden task' grep -sxq hidden-second "$TMPDIR/completed"
+test "$(cat "$TMPDIR/completed")" = $'hidden-fixture\nhidden-second'
+wait_for 'The last completed task remained in the Hidden popup' sed -n '4{/[0-9]/q1;q0;}' "$TMPDIR/geometry"
+wait_for 'Completing the last task dismissed the Hidden popup' sed -n '2{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
+rm "$TMPDIR/clicked"
+xdotool mousemove --sync --window "$outside_id" 120 90 sleep .1 click 1
+wait_for 'Outside click after completion did not reach the application' test -s "$TMPDIR/clicked"
+wait_for 'Outside click after completion did not dismiss the Hidden popup' sed -n '2{/[0-9]/q1;q0;}' "$TMPDIR/geometry"
+printf '%s\n' 'Hidden popup stayed open through confirmation, cancellation and refresh, then dismissed on outside click.'
