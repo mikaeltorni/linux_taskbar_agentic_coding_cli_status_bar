@@ -844,7 +844,7 @@ fn codex_failover_panel_click_routing() {
         .map(|name| extract_function(&source, name))
         .collect::<Vec<_>>()
         .join("\n");
-    let constants = ["MOD1_MASK", "SHIFT_MASK"]
+    let constants = ["MOD1_MASK", "SHIFT_MASK", "CONTROL_MASK"]
         .iter()
         .map(|name| extract_constant(&source, name))
         .collect::<Vec<_>>()
@@ -883,6 +883,9 @@ fn codex_failover_panel_click_routing() {
         assertEq(button.handlePanelClick(mkEvent(1, 1, 1210)), true, 'shift first tile consumed');
         assertEq(button.handlePanelClick(mkEvent(1, 1, 1350)), true, 'shift second tile consumed');
         assertEq(button.handlePanelClick(mkEvent(1, 1, 1325)), true, 'shift separator consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 4, 1210)), true, 'Ctrl first tile consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 4, 1350)), true, 'Ctrl second tile consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 4, 1325)), true, 'Ctrl separator consumed');
         // Shift+Alt+left-click on the second tile -> still all-instances mode.
         assertEq(button.handlePanelClick(mkEvent(1, 9, 1350)), true, 'shift+alt click consumed');
         // Left-click outside every tile falls back to the selected instance.
@@ -923,7 +926,7 @@ fn codex_failover_panel_click_routing() {
         result["calls"],
         serde_json::json!([["2", false], ["1", true], ["2", true], [2, false], ["2", false], ["2", false]])
     );
-    assert_eq!(result["priority"], serde_json::json!(["1", "2"]));
+    assert_eq!(result["priority"], serde_json::json!(["1", "2", "1", "2"]));
     assert_eq!(result["toggles"], serde_json::json!(2));
     println!("None");
 }

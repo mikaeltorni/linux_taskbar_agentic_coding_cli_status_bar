@@ -28,7 +28,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 //     menu opened by right-click; each Codex instance is its own tile —
 //     hovering a tile selects only that instance, left-click cycles the
 //     selected tile's failover target, Alt+left-click applies it to every
-//     instance, via the poller's codex-failover-click subcommand. Shift-click
+//     instance, via the poller's codex-failover-click subcommand. Ctrl-click
 //     sets or clears the routing priority through Agent Command Center.
 //   - AgenticCliStatusExtension  Lifecycle: enable/disable, file monitor, timer.
 
@@ -94,6 +94,7 @@ const ACTIVE_LOG_LEVEL = LOG_LEVELS.info;
 // details menu; plain left-click never does.
 const MOD1_MASK = 8;
 const SHIFT_MASK = 1;
+const CONTROL_MASK = 4;
 // The installed poller binary carries the failover-click subcommand; it
 // persists the target through Agent Command Center's own registry.
 const POLLER_BIN = 'agentic-cli-status';
@@ -1317,7 +1318,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
      * failover target of the clicked (or hover-selected) Codex instance
      * through the available accounts (mirroring the CLI-side banner's
      * left-click) and Alt+left-click applies the change to every instance.
-     * Shift+left-click toggles the priority on the exact clicked CX tile.
+     * Ctrl+left-click or Shift+left-click toggles the clicked CX tile’s priority.
      * Called from the stage's captured-event handler (a vfunc_event override
      * on this PanelMenu.Button subclass is not reliably invoked by this Shell
      * build), so every left/right press on the button is consumed before the
@@ -1373,7 +1374,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         return {id, x: tx, width: label.get_width()};
       });
       let instanceId = codexInstanceIdAtX(tiles, x);
-      if (!all && (state & SHIFT_MASK) !== 0) {
+      if (!all && (state & (CONTROL_MASK | SHIFT_MASK)) !== 0) {
         if (instanceId != null)
           this._runCodexPriorityClick(instanceId);
         print(true);
