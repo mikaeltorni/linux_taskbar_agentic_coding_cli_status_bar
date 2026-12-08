@@ -1220,17 +1220,26 @@ function codexInstanceTitle(instance) {
 }
 
 /**
- * Format an epoch reset time for the details menu in the local timezone.
- *
- * @param {?number} epoch - Reset time in epoch seconds.
- * @param {?string} label - Window label; monthly windows use a calendar date.
- * @returns {string} Localized "resets …" suffix, or an empty string.
+ * Format the reset deadline, with a live countdown for Antigravity.
+ * Parameters: epoch - reset Unix time; label - window label;
+ *   now - current Unix time for live countdowns, or null for a fixed deadline.
+ * Returns: local reset details or an empty string when no reset is known.
  */
-function resetsText(epoch, label) {
-  if (!epoch)
-    return '';
-  const reset = label === 'month' ? resetDate(epoch) : resetClock(epoch);
-  return ` — resets ${reset}`;
+function resetsText(epoch, label, now = null) {
+  print(`epoch=${epoch}, label=${label}, now=${now}`);
+  let result = '';
+  if (epoch && now !== null && epoch > now) {
+    const rounded = Math.round(epoch / 60) * 60;
+    const date = GLib.DateTime.new_from_unix_local(rounded).format('%a %d %b %H:%M');
+    const days = Math.floor((epoch - now) / 86400);
+    const remaining = resetCountdown(epoch - days * 86400, now);
+    result = ` — resets in ${days ? `${days}d ` : ''}${remaining} (${date})`;
+  } else if (epoch && now === null) {
+    const reset = label === 'month' ? resetDate(epoch) : resetClock(epoch);
+    result = ` — resets ${reset}`;
+  }
+  print(result);
+  return result;
 }
 
 /** Describe a current, measured Codex window projection.
@@ -1699,7 +1708,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       const monthLike = window.label === 'month' ||
         window.label === 'cursor_models' || window.label === 'other_models';
       const reset = resetPassed(window, nowEpoch)
-        ? '' : resetsText(window.resets_at, monthLike ? 'month' : window.label);
+        ? '' : resetsText(window.resets_at, monthLike ? 'month' : window.label,
+          name === 'Google Antigravity' ? nowEpoch : null);
       const title = name === 'Cursor'
         ? cursorWindowLabel(window.label)
         : codexWindowTitle(window);
