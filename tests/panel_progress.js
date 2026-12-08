@@ -174,7 +174,7 @@ const snippets = ['phaseColor', 'agentPhaseBadgeText', 'sessionContextPresentati
     ...((source.includes('function panelAgentRuntimeText(') || source.includes('const panelAgentRuntimeText = (')) ? ['formatPanelRunDuration', 'panelAgentRuntimeText'] : []),
     ...((source.includes('function panelAgentRuntimeColor(') || source.includes('const panelAgentRuntimeColor = (')) ? ['panelAgentRuntimeColor'] : []),
     'panelCompletionAgeText', 'isPersistentPanelTaskKey', 'readHiddenPanelTasks', 'saveHiddenPanelTasks',
-    ...(source.includes('function panelEntryKey(') ? ['panelEntryKey', 'findWindowBySequence', 'panelTaskWindowSequence'] : []),
+    ...(source.includes('function panelEntryKey(') ? ['panelEntryKey', 'hiddenStartupSessionId', 'findWindowBySequence', 'panelTaskWindowSequence'] : []),
     'agentSearchHaystack', 'parseAgentSearchQuery', 'filterAgentEntriesForQuery',
     ...(source.includes('function panelWorkspaceColor(') ? ['panelWorkspaceColor'] : []),
     ...(source.includes('function buildPanelMonitorSeparator(') ? ['paintPanelMonitorSeparator', 'buildPanelMonitorSeparator'] : [])]
@@ -217,10 +217,10 @@ ${snippets.join('\n')}
         recordRateSamples, saveRateHistory} = services;
     class Destroyer extends St.BoxLayout { _closeSearch = () => {}; _hideTaskConfirmation = () => {}; ${declaration('_hideTaskHover', true)} ${declaration('destroy', true)} }
     return {agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
-        Destroyer, paintPanelWorkspaceSeparator,
+        Destroyer, paintPanelWorkspaceSeparator, focus: {${declaration('_focusAgent', true)}},
         confirmation: {${['_showTaskConfirmation', '_hideTaskConfirmation', '_confirmTaskCompletion', '_queueRefresh']
             .map(name => declaration(name, true)).join(',')}},
-        updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_minimizeHiddenTaskWindow', '_minimizeHiddenTaskWindows', '_togglePanelRecovery', '_showPanelRecovery', '_onRecoveryStageEvent', '_dismissRecoveryOutside', '_destroyPanelRecoveryPopup', '_stopRecoveryX11Clicks', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
+        updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_setTaskWindowHidden', '_minimizeHiddenTaskWindows', '_togglePanelRecovery', '_showPanelRecovery', '_onRecoveryStageEvent', '_dismissRecoveryOutside', '_destroyPanelRecoveryPopup', '_stopRecoveryX11Clicks', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
             '_toggleSearch', '_openSearch', '_closeSearch', '_moveSearchSelection', '_activateSearchSelection',
             ...(source.includes('\n    _updatePanelTaskEstimate(') ? ['_updatePanelTaskEstimate'] : []),
             ...(source.includes('\n    _renderWorkspaceAttention(') ? ['_renderWorkspaceAttention'] : [])].map(name => declaration(name, true)).join(',')}}};`);
@@ -1971,10 +1971,24 @@ print('PASS: hiding and restoration survive panel restarts with late ACC data.')
 
 // Hidden tasks minimize their CLI window at system start and on every hide gesture.
 const minimizedSequences = [];
-const mockWindowActor = sequence => ({meta_window: {
-    get_stable_sequence: () => sequence,
-    minimize: () => minimizedSequences.push(sequence),
-}});
+const restoredSequences = [];
+const mockWindowActor = (sequence, instance = '') => {
+    const window = {
+        minimized: false,
+        get_stable_sequence: () => sequence,
+        get_workspace: () => true,
+        get_wm_class_instance: () => instance,
+        minimize: () => {
+            window.minimized = true;
+            minimizedSequences.push(sequence);
+        },
+        unminimize: () => {
+            window.minimized = false;
+            restoredSequences.push(sequence);
+        },
+    };
+    return {meta_window: window};
+};
 const minimizeDir = StateGLib.dir_make_tmp('acc-panel-minimize-XXXXXX');
 const minimizeStateFile = Gio.File.new_for_path(`${minimizeDir}/tracker/model-status-hidden-instances.json`);
 const startMinimizePanel = () => Object.assign({
@@ -1985,22 +1999,35 @@ try {
     // Startup: the persisted hidden instance's window is minimized on first sight only.
     StateGLib.mkdir_with_parents(minimizeStateFile.get_parent().get_path(), 0o700);
     StateGLib.file_set_contents(minimizeStateFile.get_path(), JSON.stringify(['start-hidden']));
-    currentWindows = [mockWindowActor(101), mockWindowActor(102)];
+    currentWindows = [mockWindowActor(101, 'acc-hidden-startup:start-hidden'), mockWindowActor(102)];
     minimizedSequences.length = 0;
     const startTasks = [
         {session_id: 'start-hidden', windowSequence: 101, workspace: 2, phase: 'RUNNING', run_active: true},
         {session_id: 'start-visible', windowSequence: 102, workspace: 2, phase: 'RUNNING', run_active: true},
     ];
     const startPanel = startMinimizePanel();
+    startPanel._updatePanelProgress(null, false);
+    check(minimizedSequences.join() === '101', 'the login window stays hidden before ACC publishes a task row');
     startPanel._updatePanelProgress({providers: [{kind: 'codex', agents: startTasks}]}, false);
     check(minimizedSequences.join() === '101',
         'startup refresh minimizes only the persisted hidden task window');
+    check(currentWindows[0].meta_window._accTaskbarHidden === true &&
+        currentWindows[1].meta_window._accTaskbarHidden !== true,
+        'the restarted panel protects the exact hidden window from tiling');
     startPanel._updatePanelProgress({providers: [{kind: 'codex', agents: startTasks}]}, false);
     check(minimizedSequences.join() === '101', 'later refreshes do not re-minimize the same window');
+    owners.focus._focusAgent.call(startPanel, 101);
+    check(currentWindows[0].meta_window.minimized, 'ordinary taskbar activation leaves the hidden terminal minimized');
+    const startWorkspace = workspaceTarget(startPanel, 2);
+    startWorkspace['button-press-event'](startWorkspace, leftClick);
+    pressTaskCtrl(startPanel, 'start-hidden');
+    check(restoredSequences.join() === '101' && currentWindows[0].meta_window._accTaskbarHidden === false,
+        'Ctrl-click in the recovery menu releases the same terminal for tiling and opens it');
+    pressTaskCtrl(startPanel, 'start-hidden');
     currentWindows = [mockWindowActor(103)];
     startPanel._updatePanelProgress({providers: [{kind: 'codex', agents: [
         {...startTasks[0], windowSequence: 103}]}]}, false);
-    check(minimizedSequences.join() === '101,103',
+    check(minimizedSequences.join() === '101,101,103',
         'a hidden task whose window appears after start is minimized on first sight');
     startPanel._panelProgress.destroy();
 
@@ -2021,8 +2048,11 @@ try {
     check(minimizedSequences.join() === '201', 'hiding a task minimizes its CLI window at the same time');
     runtimePanel._updatePanelProgress({providers: [{kind: 'codex', agents: runtimeTasks}]}, false);
     check(minimizedSequences.join() === '201', 'the refresh after hiding does not minimize twice');
+    currentWindows[0].meta_window.minimized = false;
+    runtimePanel._updatePanelProgress({providers: [{kind: 'codex', agents: runtimeTasks}]}, false);
+    check(minimizedSequences.join() === '201,201', 'a hidden task is minimized again if it was raised');
     runtimePanel._setPanelTaskHidden('rt-a', false);
-    minimizedSequences.length = 0; // the user restored the window manually meanwhile
+    minimizedSequences.length = 0;
     runtimePanel._setPanelTaskHidden('rt-a', true);
     check(minimizedSequences.join() === '201', 're-hiding minimizes the window again after it was restored');
     check(runtimePanel._hiddenPanelTasks.has('rt-a'), 'the task stays hidden after re-hiding');

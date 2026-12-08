@@ -43,10 +43,11 @@ const NativePanelButton = GObject.registerClass(class HarborNativeParent extends
         print(undefined);
     }
 });
-const Panel = new Function('GObject', 'PanelMenu', 'Extension', 'St', 'Main', 'file', `${source};
+const Panel = new Function('GObject', 'PanelMenu', 'Extension', 'St', 'Main', 'file', 'global', `${source};
     payloadFile = () => file; readUnreadStates = () => new Map(); readRateHistory = () => new Map(); return AccModelStatusButton;`)(
     GObject, {Button: NativePanelButton}, class {}, {BoxLayout: Actor},
-    {panel: {menuManager: {_grabParams: {actionMode: 1}}}}, {get_parent: () => ({get_child: () => null})});
+    {panel: {menuManager: {_grabParams: {actionMode: 1}}}}, {get_parent: () => ({get_child: () => null})},
+    {get_window_actors: () => []});
 Panel.prototype._startWatching = () => {};
 Panel.prototype._startWindowWatching = () => {};
 Panel.prototype._syncPanelPulseTimer = () => {};

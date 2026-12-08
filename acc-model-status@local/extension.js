@@ -549,6 +549,20 @@ function panelEntryKey(provider, agent, index) {
 }
 
 /**
+ * Read the exact ACC session identity carried by a hidden login terminal.
+ * Parameters: window - possible Meta.Window.
+ * Returns: the ACC identity, or an empty string for other windows.
+ */
+function hiddenStartupSessionId(window) {
+    print(`window=${window}`);
+    const prefix = 'acc-hidden-startup:';
+    const instance = window?.get_wm_class_instance?.() ?? '';
+    const result = instance.startsWith(prefix) ? instance.slice(prefix.length) : '';
+    print(result);
+    return result;
+}
+
+/**
  * Find the live Shell window bound to a stable sequence.
  * Parameters: sequence - stable Shell window sequence of a task row.
  * Returns: the matching Meta.Window, or null when no live window matches.
@@ -1105,12 +1119,21 @@ function scopePayloadToWindows(payload, windows, renames, outline = new Map()) {
 
     const selected = new Map();
     const reservedWindows = new Set();
+    // Match startup windows by the exact identity supplied by ACC at launch.
+    for (const window of windows) {
+        if (!window.startupSessionId)
+            continue;
+        reservedWindows.add(window);
+        const agent = candidates.find(candidate => candidate.agent.session_id === window.startupSessionId)?.agent;
+        if (agent && !selected.has(agent))
+            selected.set(agent, window);
+    }
     // Window title notifications can precede the matching tracker snapshot, or
     // vice versa. Reserve the same open window before trying title matches.
     for (const [sessionId, rename] of renames ?? []) {
         const window = windows.find(current => current.sequence === rename.sequence);
         const agent = candidates.find(candidate => candidate.agent.session_id === sessionId)?.agent;
-        if (!window || !agent || rename.expiresAt <= Date.now()) {
+        if (!window || !agent || reservedWindows.has(window) || selected.has(agent) || rename.expiresAt <= Date.now()) {
             renames.delete(sessionId);
             continue;
         }
@@ -2289,7 +2312,7 @@ class AccModelStatusButton extends PanelMenu.Button {
                 workspace = activeWorkspaceNumber;
             const description = win.get_description();
             const x11Id = /^0x[0-9a-f]+$/i.test(description) ? Number(description) : null;
-            windows.push({title, monitor, workspace, current, x11Id,
+            windows.push({title, monitor, workspace, current, x11Id, startupSessionId: hiddenStartupSessionId(win),
                 focused: win === focusedWindow, sequence: win.get_stable_sequence()});
         }
         print(windows);
@@ -3569,51 +3592,50 @@ class AccModelStatusButton extends PanelMenu.Button {
             nextHidden.add(key);
         else
             nextHidden.delete(key);
-        if (hidden) {
-            // Every hide gesture minimizes the task's CLI window at the same time.
-            const sequence = panelTaskWindowSequence(this._panelProgressPayload, key);
-            if (Number.isInteger(sequence)) {
-                this._minimizedHiddenSequences = this._minimizedHiddenSequences || new Set();
-                this._minimizedHiddenSequences.add(sequence);
-                this._minimizeHiddenTaskWindow(sequence);
-            }
-        }
         if (!this._hiddenPanelFile || !isPersistentPanelTaskKey(key) ||
             saveHiddenPanelTasks(this._hiddenPanelFile, nextHidden)) {
             this._hiddenPanelTasks = nextHidden;
+            const sequence = panelTaskWindowSequence(this._panelProgressPayload, key) ??
+                this._panelProgressBars.get(key)?._amsAgent.windowSequence;
+            const window = findWindowBySequence(sequence);
+            if (window) {
+                this._setTaskWindowHidden(window, hidden);
+                if (!hidden)
+                    window.unminimize();
+            }
             this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
         }
         print(undefined);
     }
 
-    /** Minimize the CLI window bound to a hidden task when it is still open.
-     * Parameters: this - status button; sequence - stable Shell sequence of the hidden task's window.
-     * Returns: whether a live window was minimized.
+    /** Apply the explicit taskbar hide state to the window and the tiler.
+     * Parameters: this - status button; window - live Meta.Window; hidden - saved visibility choice.
+     * Returns: undefined after updating the window.
      */
-    _minimizeHiddenTaskWindow(sequence) {
-        print(`this=${this} sequence=${sequence}`);
-        const window = findWindowBySequence(sequence);
-        const minimized = Boolean(window);
-        if (window)
+    _setTaskWindowHidden(window, hidden) {
+        print(`this=${this} window=${window} hidden=${hidden}`);
+        window._accTaskbarHidden = hidden;
+        if (hidden && !window.minimized)
             window.minimize();
-        print(minimized);
-        return minimized;
+        print(undefined);
     }
 
-    /** Minimize each hidden task's CLI window the first time its window appears this session.
-     * Parameters: this - status button; entries - current panel entries; hidden - active hidden key set.
-     * Returns: undefined after minimizing every newly seen hidden-task window.
+    /** Keep hidden windows minimized, including startup windows without published task rows yet.
+     * Parameters: this - status button; entries - current panel entries; hidden - saved hidden keys.
+     * Returns: undefined after syncing window protection.
      */
     _minimizeHiddenTaskWindows(entries, hidden) {
-        print(`this=${this} entries=${JSON.stringify((entries || []).map(entry => entry.key))} hidden=${JSON.stringify([...hidden])}`);
-        this._minimizedHiddenSequences = this._minimizedHiddenSequences || new Set();
-        for (const entry of entries || []) {
-            const sequence = entry.agent?.windowSequence;
-            if (hidden.has(entry.key) && Number.isInteger(sequence) &&
-                !this._minimizedHiddenSequences.has(sequence)) {
-                this._minimizedHiddenSequences.add(sequence);
-                this._minimizeHiddenTaskWindow(sequence);
-            }
+        print(`this=${this} entries=${JSON.stringify(entries.map(entry => entry.key))} hidden=${JSON.stringify([...hidden])}`);
+        const hiddenSequences = new Set(entries.filter(entry => hidden.has(entry.key))
+            .map(entry => entry.agent?.windowSequence).filter(Number.isInteger));
+        for (const {meta_window: window} of global.get_window_actors()) {
+            if (!window)
+                continue;
+            const startupId = hiddenStartupSessionId(window);
+            if (startupId)
+                this._setTaskWindowHidden(window, hidden.has(startupId));
+            else if (window._accTaskbarHidden || hiddenSequences.has(window.get_stable_sequence()))
+                this._setTaskWindowHidden(window, true);
         }
         print(undefined);
     }
@@ -3766,7 +3788,7 @@ class AccModelStatusButton extends PanelMenu.Button {
     _focusAgent(sequence) {
         print(`this=${this} sequence=${sequence}`);
         const window = findWindowBySequence(sequence);
-        if (window?.get_workspace()) {
+        if (window?.get_workspace() && !(window._accTaskbarHidden ?? Boolean(hiddenStartupSessionId(window)))) {
             this.menu.close();
             Main.activateWindow(window);
             const {x, y, width, height} = window.get_frame_rect();
@@ -3990,7 +4012,6 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
     if (!this._panelProgress) {
         this._hiddenPanelFile = this._file?.get_parent().get_child(HIDDEN_PANEL_FILENAME);
         this._hiddenPanelTasks = readHiddenPanelTasks(this._hiddenPanelFile);
-        this._minimizedHiddenSequences = new Set();
         this._panelProgress = new St.BoxLayout({style_class: 'ams-panel-progress'});
         this._panelProgress.connect('destroy', () => this._destroyPanelRecoveryPopup());
         this._panelProgressBars = new Map();
@@ -4011,9 +4032,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
     const searching = Boolean(this._searchTokens?.length);
     // Hidden sessions can appear as ordinary search results without changing recovery state.
     const hidden = searching ? new Set() : this._hiddenPanelTasks;
-    // Hidden tasks minimize their CLI window the first time the window is seen
-    // this session, which also covers windows restored after system start.
-    this._minimizeHiddenTaskWindows(entries, hidden);
+    this._minimizeHiddenTaskWindows(entries, this._hiddenPanelTasks);
     const displayedEntries = searching
         ? filterAgentEntriesForQuery(entries, this._searchTokens)
         : entries;
@@ -4042,7 +4061,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
     const questions = new Set();
     if (!searching && !stale && recoveryWorkspace === null) {
         for (const {agent, key} of entries) {
-            if (panelAgentAwaitingAnswer(agent))
+            if (!hidden.has(key) && panelAgentAwaitingAnswer(agent))
                 questions.add(key);
         }
     }
