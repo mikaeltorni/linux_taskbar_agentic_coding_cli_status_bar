@@ -3719,3 +3719,47 @@ fn status_panel_refreshes_at_projection_expiry() {
     );
     println!("None");
 }
+
+/// Check live countdowns and calendar dates through the Antigravity menu.
+/// Parameters: none.
+/// Returns: None.
+#[test]
+fn antigravity_menu_updates_reset_countdown() {
+    println!("parameters=none");
+    let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let method = extract_method(
+        &source.replace("\n  _appendMenuSection(", "\n    _appendMenuSection("),
+        "_appendMenuSection",
+    );
+    let probe = format!(r#"
+        const {{ GLib: native }} = imports.gi;
+        let now = 1796772600;
+        const GLib = {{ get_real_time:()=>now*1000000, markup_escape_text:s=>s, DateTime:native.DateTime }};
+        const PopupMenu = {{PopupMenuItem: class {{ constructor() {{ this.label={{clutter_text:{{set_markup:s=>lines.push(s)}}}}; }} }} }};
+        const cliSectionHeading = n=>n, creditDetailText = ()=>'', percentLeft = ()=>80,
+          resetPassed = (w, now)=>w.resets_at <= now, codexWindowTitle = w=>w.label,
+          percentColor = ()=>'green';
+        let lines=[]; class Button {{ {method} }}
+        const button=new Button(); button.menu={{addMenuItem:()=>{{}}}};
+        const windows = [
+          {{label:'5h', resets_at:now+7200}}, {{label:'week', resets_at:1797386400}},
+          {{label:'Claude/GPT 5h', resets_at:now+7200}}, {{label:'Claude/GPT week', resets_at:1797386400}},
+        ];
+        for (const advance of [0, 60, 7140]) {{
+          now += advance;
+          button._appendMenuSection('Google Antigravity', {{windows}});
+        }}
+        print(JSON.stringify(lines));
+    "#);
+    let helpers = ["resetClock", "resetDate", "resetCountdown", "resetsText"].map(|name| extract_function(&source, name));
+    let result = run_gjs(&helpers, &probe);
+    for index in [0, 2] {
+        assert!(result[index].as_str().unwrap().contains("2h00m"));
+        assert!(result[index + 4].as_str().unwrap().contains("1h59m"));
+        assert!(!result[index + 8].as_str().unwrap().contains("resets"));
+    }
+    for index in [1, 3] {
+        assert!(result[index].as_str().unwrap().contains("16 Dec"));
+    }
+    println!("None");
+}
