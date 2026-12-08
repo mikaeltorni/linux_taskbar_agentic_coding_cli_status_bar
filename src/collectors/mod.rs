@@ -37,3 +37,6 @@ pub use util::{tail_lines, to_epoch, to_percent, TAIL_READ_BYTES};
 
 pub mod vibe;
 pub use vibe::collect_vibe;
+
+pub mod antigravity;
+pub use antigravity::collect_antigravity;

@@ -1077,3 +1077,35 @@ acs_detect_vibe() {
   printf '%s\n' "$status" >&2
   return "$status"
 }
+# Enable the Antigravity usage monitor.
+# Parameters: none.
+# Returns: config write status.
+acs_install_antigravity() {
+  printf 'parameters=none\n' >&2
+  local status=0
+  _acs_enable_cli antigravity || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
+}
+
+# Disable the Antigravity usage monitor.
+# Parameters: none.
+# Returns: config write status.
+acs_uninstall_antigravity() {
+  printf 'parameters=none\n' >&2
+  local status=0
+  _acs_disable_cli antigravity || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
+}
+
+# Check whether Antigravity usage monitoring is enabled.
+# Parameters: none.
+# Returns: monitor detection status.
+acs_detect_antigravity() {
+  printf 'parameters=none\n' >&2
+  local status=0
+  _acs_detect_cli antigravity || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
+}
