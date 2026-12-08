@@ -28,6 +28,7 @@ pub const CLI_IDS: &[&str] = &[
     "openrouter",
     "cursor",
     "vibe",
+    "antigravity",
 ];
 
 pub const DEFAULT_POLL_INTERVAL_SECONDS: i64 = 5;
@@ -136,6 +137,7 @@ pub fn default_config() -> Value {
                 "model_slug": OPENROUTER_MODEL_SLUG_DEFAULT,
                 "daily_limit": OPENROUTER_DAILY_LIMIT_DEFAULT,
             },
+            "antigravity": {"enabled": true, "source": "headless", "stale_after_seconds": 300},
             "vibe": {
                 "enabled": false,
                 "source": "headless",
@@ -300,7 +302,7 @@ pub fn load_config(path: Option<&Path>) -> Value {
         let default_cli = defaults["clis"][cli_id].clone();
         {
             let cli = cli_object(&mut config, cli_id);
-            if matches!(*cli_id, "openrouter" | "cursor" | "vibe") {
+            if matches!(*cli_id, "openrouter" | "cursor" | "vibe" | "antigravity") {
                 if cli.get("source").and_then(Value::as_str) != Some("headless") {
                     logging::warn(format!(
                         "cli {cli_id} only supports headless collection; forcing headless"
@@ -602,11 +604,11 @@ mod tests {
         let _sandbox = Sandbox::new();
         let cfg = load_config(None);
         assert_eq!(cfg["poll_interval_seconds"], json!(5));
-        let default_on = ["codex"];
+        let default_on = ["codex", "antigravity"];
         for cli in CLI_IDS {
             let enabled = cfg["clis"][cli]["enabled"].as_bool().unwrap();
             assert_eq!(enabled, default_on.contains(cli), "{cli}");
-            let expected_source = if matches!(*cli, "openrouter" | "cursor" | "vibe") {
+            let expected_source = if matches!(*cli, "openrouter" | "cursor" | "vibe" | "antigravity") {
                 "headless"
             } else {
                 "auto"

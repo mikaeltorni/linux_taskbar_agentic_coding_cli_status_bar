@@ -15,7 +15,7 @@ use crate::collectors::openrouter::OpenRouterFetch;
 use crate::collectors::{
     codex_home_authenticated, codex_status_send_failed, collect_claude, collect_codex_accounts,
     collect_codex_reset_forecast, collect_cursor, collect_grok, collect_opencode_go,
-    collect_openrouter, collect_vibe, load_codex_account_registry, parse_pane, selected_codex_home,
+    collect_antigravity, collect_openrouter, collect_vibe, load_codex_account_registry, parse_pane, selected_codex_home,
 };
 use crate::config::{
     load_config, slash_command, state_dir, CLI_IDS, CODEX_RESET_FORECAST_STALE_AFTER_SECONDS,
@@ -33,7 +33,7 @@ pub const STATUS_FILE_NAME: &str = "status.json";
 pub const PANE_DIR_NAME: &str = "panes";
 pub const TMUX_REFRESH_MIN_INTERVAL_SECONDS: f64 = 60.0;
 pub const REMOTE_HEADLESS_CLI_IDS: &[&str] =
-    &["claude_code", "opencode_go", "openrouter", "cursor", "vibe"];
+    &["claude_code", "opencode_go", "openrouter", "cursor", "vibe", "antigravity"];
 
 /// Job id used to run the Codex reset forecast through the same background
 /// worker as the remote CLI collectors. It is not a CLI, so it is kept out of
@@ -47,6 +47,7 @@ pub const REMOTE_HEADLESS_JOB_IDS: &[&str] = &[
     "openrouter",
     "cursor",
     "vibe",
+    "antigravity",
     CODEX_RESET_FORECAST_JOB_ID,
 ];
 
@@ -417,6 +418,7 @@ fn collect_headless(
             cli_config.get("daily_limit").and_then(Value::as_i64),
             hooks.openrouter_fetch.clone(),
         ),
+        "antigravity" => collect_antigravity(home, last, now),
         "vibe" => collect_vibe(home, last, now),
         "cursor" => collect_cursor(
             home,
@@ -828,7 +830,7 @@ fn collect_cli(
     // instance ACC has selected, so once `caN` moves the selection the previous
     // tick describes a *different* ChatGPT login and must not be carried onto
     // the new one.
-    let account_last = if cli_id == "vibe" {
+    let account_last = if matches!(cli_id, "vibe" | "antigravity") {
         None
     } else {
         codex_same_account_last(cli_id, &snapshot, last)
@@ -2312,6 +2314,30 @@ mod tests {
             on_disk["clis"]["codex"]["windows"][0]["used_percent"],
             json!(57.0)
         );
+        println!("()");
+    }
+
+    #[test]
+    fn poll_once_publishes_antigravity_quota() {
+        // Read account quota through the managed CLI and publish both Gemini windows.
+        // Parameters: none.
+        // Returns: () after checking the public snapshot.
+        println!("parameters=none");
+        use std::os::unix::fs::PermissionsExt;
+        let sandbox = Sandbox::new();
+        configure(false);
+        let path = sandbox.home.join(".local/share/linux_codex_claude_code_setup/antigravity/agy");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, r#"#!/bin/sh
+[ "$*" = "usage --json" ] || exit 1
+printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"gemini-5h","remaining_fraction":0.75,"reset_time":"2026-12-09T03:24:06Z"},{"id":"gemini-weekly","remaining_fraction":0.5}]}]}}}'
+"#).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let status = poll_once(Some(&sandbox.home), None, Some(NOW), None, None, &PollHooks::default());
+        let provider = &status["clis"]["antigravity"];
+        assert_eq!(provider["windows"][0]["used_percent"], json!(25.0));
+        assert_eq!(provider["windows"][1]["label"], json!("week"));
+        assert_eq!(provider["windows"][1]["used_percent"], json!(50.0));
         println!("()");
     }
 

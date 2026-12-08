@@ -50,6 +50,7 @@ const CLI_TAGS = [
   ['openrouter', 'OR'],
   ['cursor', 'CRS'],
   ['vibe', 'VB'],
+  ['antigravity', 'AG'],
 ];
 
 // Poller-side default enablement, mirroring `default_config()` in src/config.rs.
@@ -64,6 +65,7 @@ const DEFAULT_CLI_ENABLED = {
   openrouter: false,
   cursor: false,
   vibe: false,
+  antigravity: true,
 };
 
 // Percent-LEFT gradient stops. Every rendered percentage gets its own
@@ -1539,6 +1541,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       openrouter: 'OpenRouter',
       cursor: 'Cursor',
       vibe: 'Mistral Vibe',
+      antigravity: 'Google Antigravity',
     };
     let hasVisibleSegment = false;
     for (const [cliId, tag] of CLI_TAGS) {
