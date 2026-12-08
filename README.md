@@ -26,8 +26,9 @@ bash install.sh --uninstall antigravity_monitor
 ```
 
 The `AG` segment appears after a successful account quota read. It shows
-remaining Gemini and Claude/GPT allowances. The poller calls the installed
-`agy usage --json` command at most once per minute without making a model request.
+remaining Gemini and Claude/GPT allowances. The details menu shows a live
+countdown and the local calendar date for each known reset. The poller calls
+the installed `agy usage --json` command at most once per minute without making a model request.
 
 ## Inspect the installer components
 
