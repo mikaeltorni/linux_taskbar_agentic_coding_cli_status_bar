@@ -14,6 +14,21 @@ Use the GNOME panel to see usage and reset times across coding sessions. For fie
 
 [Installation guide](#installation) · [MT Stack project guide](https://github.com/mikaeltorni/mt_stack#related-linux-setup-projects) · [FAQ](#frequently-asked-questions) · [MIT License](LICENSE.md)
 
+## Google Antigravity quota
+
+Install the managed Antigravity CLI with the
+[`antigravity_cli` component](https://github.com/mikaeltorni/linux_codex_claude_code_setup)
+and sign in through Antigravity. To enable or remove the usage segment explicitly:
+
+```bash
+bash install.sh --select antigravity_monitor,startup_service
+bash install.sh --uninstall antigravity_monitor
+```
+
+The `AG` segment appears after a successful account quota read. It shows
+remaining Gemini and Claude/GPT allowances. The poller calls the installed
+`agy usage --json` command at most once per minute without making a model request.
+
 ## Inspect the installer components
 
 On Ubuntu, list the installer components and their defaults before choosing what to install.
