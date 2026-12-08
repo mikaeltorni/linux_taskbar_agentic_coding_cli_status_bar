@@ -3581,7 +3581,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         return item;
     }
 
-    /** Save a task's panel visibility change before repainting the latest snapshot.
+    /** Save an explicit taskbar hide or restore and apply it to the terminal.
      * Parameters: this - status button; key - selected task key; hidden - whether the task belongs in recovery.
      * Returns: undefined.
      */
@@ -3599,32 +3599,22 @@ class AccModelStatusButton extends PanelMenu.Button {
                 this._panelProgressBars.get(key)?._amsAgent.windowSequence;
             const window = findWindowBySequence(sequence);
             if (window) {
-                this._setTaskWindowHidden(window, hidden);
+                window._accTaskbarHidden = hidden;
                 if (!hidden)
                     window.unminimize();
+                else if (!window.minimized)
+                    window.minimize();
             }
             this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
         }
         print(undefined);
     }
 
-    /** Apply the explicit taskbar hide state to the window and the tiler.
-     * Parameters: this - status button; window - live Meta.Window; hidden - saved visibility choice.
-     * Returns: undefined after updating the window.
-     */
-    _setTaskWindowHidden(window, hidden) {
-        print(`this=${this} window=${window} hidden=${hidden}`);
-        window._accTaskbarHidden = hidden;
-        if (hidden && !window.minimized)
-            window.minimize();
-        print(undefined);
-    }
-
-    /** Keep hidden windows minimized, including startup windows without published task rows yet.
+    /** Keep automatic tiling exclusion in sync, including login windows awaiting task rows.
      * Parameters: this - status button; entries - current panel entries; hidden - saved hidden keys.
      * Returns: undefined after syncing window protection.
      */
-    _minimizeHiddenTaskWindows(entries, hidden) {
+    _syncHiddenTaskWindows(entries, hidden) {
         print(`this=${this} entries=${JSON.stringify(entries.map(entry => entry.key))} hidden=${JSON.stringify([...hidden])}`);
         const hiddenSequences = new Set(entries.filter(entry => hidden.has(entry.key))
             .map(entry => entry.agent?.windowSequence).filter(Number.isInteger));
@@ -3633,9 +3623,9 @@ class AccModelStatusButton extends PanelMenu.Button {
                 continue;
             const startupId = hiddenStartupSessionId(window);
             if (startupId)
-                this._setTaskWindowHidden(window, hidden.has(startupId));
-            else if (window._accTaskbarHidden || hiddenSequences.has(window.get_stable_sequence()))
-                this._setTaskWindowHidden(window, true);
+                window._accTaskbarHidden = hidden.has(startupId);
+            else if (hiddenSequences.has(window.get_stable_sequence()))
+                window._accTaskbarHidden = true;
         }
         print(undefined);
     }
@@ -3781,20 +3771,25 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Focus the displayed GNOME window and center the pointer on its current frame.
-     * Parameters: this - status button; sequence - stable Shell sequence bound to the selected tile or row.
-     * Returns: undefined after activating the matching live window, if it still exists.
+    /** Focus the selected window or minimize it when clicked again in the hidden tasks menu.
+     * Parameters: this - status button; sequence - stable Shell sequence of the selected window;
+     * toggleMinimized - whether a focused window should minimize on this click.
+     * Returns: undefined after handling the matching live window, if available.
      */
-    _focusAgent(sequence) {
-        print(`this=${this} sequence=${sequence}`);
+    _focusAgent(sequence, toggleMinimized = false) {
+        print(`this=${this} sequence=${sequence} toggleMinimized=${toggleMinimized}`);
         const window = findWindowBySequence(sequence);
-        if (window?.get_workspace() && !(window._accTaskbarHidden ?? Boolean(hiddenStartupSessionId(window)))) {
+        if (window?.get_workspace()) {
             this.menu.close();
-            Main.activateWindow(window);
-            const {x, y, width, height} = window.get_frame_rect();
-            if (width > 0 && height > 0)
-                Clutter.get_default_backend().get_default_seat()?.warp_pointer(
-                    x + Math.floor(width / 2), y + Math.floor(height / 2));
+            if (toggleMinimized && !window.minimized && window === global.display.focus_window) {
+                window.minimize();
+            } else {
+                Main.activateWindow(window);
+                const {x, y, width, height} = window.get_frame_rect();
+                if (width > 0 && height > 0)
+                    Clutter.get_default_backend().get_default_seat()?.warp_pointer(
+                        x + Math.floor(width / 2), y + Math.floor(height / 2));
+            }
         }
         print(undefined);
     }
@@ -4032,7 +4027,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
     const searching = Boolean(this._searchTokens?.length);
     // Hidden sessions can appear as ordinary search results without changing recovery state.
     const hidden = searching ? new Set() : this._hiddenPanelTasks;
-    this._minimizeHiddenTaskWindows(entries, this._hiddenPanelTasks);
+    this._syncHiddenTaskWindows(entries, this._hiddenPanelTasks);
     const displayedEntries = searching
         ? filterAgentEntriesForQuery(entries, this._searchTokens)
         : entries;
@@ -4136,7 +4131,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
                 const cell = buildPanelTaskCell(entry.agent, sequence => {
                     if (this._searchPopup)
                         this._closeSearch();
-                    this._focusAgent(sequence);
+                    this._focusAgent(sequence, hiddenTask);
                 }, (asking || searching) ? null : () => this._setPanelTaskHidden(entry.key, !hiddenTask), asking || hiddenTask,
                     (targetCell, agent, provider, count) => this._showTaskConfirmation(targetCell, agent, provider, count));
                 const bar = cell._amsBar;

@@ -46,6 +46,8 @@ export default class TestStatusExtension extends StatusExtension {
                     return '';
                 const [x, y] = actor.get_transformed_position();
                 const [width, height] = actor.get_transformed_size();
+                if (width <= 0 || height <= 0)
+                    return '';
                 return `${Math.floor(x + width / 2)} ${Math.floor(y + height / 2)}`;
             };
             GLib.file_set_contents(`${GLib.getenv('TMPDIR')}/geometry`,
@@ -75,8 +77,6 @@ cat > "$TMPDIR/client.js" <<'GJS'
 imports.gi.versions.Gtk = '3.0';
 const {GLib, Gtk} = imports.gi;
 Gtk.init(null);
-const hidden = new Gtk.Window({title: 'hidden-fixture', default_width: 150, default_height: 100});
-hidden.show_all();
 const second = new Gtk.Window({title: 'hidden-second', default_width: 150, default_height: 100});
 second.show_all();
 const outside = new Gtk.Window({title: 'outside-fixture', default_width: 250, default_height: 180});
@@ -113,6 +113,9 @@ for ((attempt = 0; attempt < 100; attempt++)); do
   sleep .05
 done
 gjs "$TMPDIR/client.js" > "$TMPDIR/client.log" 2>&1 &
+# Match ACC's login launch flags on a real Kitty window.
+kitty --config NONE --override linux_display_server=x11 --title hidden-fixture \
+  --start-as=minimized --name acc-hidden-startup:hidden-fixture sleep 300 > "$TMPDIR/kitty.log" 2>&1 &
 
 # Wait for observable state and print targeted diagnostics if it never appears.
 # Parameters: $1 - failure description; remaining arguments - polling command.
@@ -132,6 +135,7 @@ wait_for() {
   if ((result)); then
     printf '%s\n' "$description" >&2
     cat "$TMPDIR/client.log" >&2
+    cat "$TMPDIR/kitty.log" >&2
     nl -ba "$TMPDIR/geometry" >&2
     rg "target=|codexInstanceCount=|confirmed-close" "$TMPDIR/shell.log" | tail -25 >&2 || true
     gnome-extensions info acc-model-status@local >&2 || true
@@ -164,7 +168,20 @@ wait_for 'A click on unrelated Shell chrome left the popup open' sed -n '2{/[0-9
 xdotool mousemove --sync "$label_x" "$label_y" click 1
 wait_for 'First hidden task tile did not appear' sed -n '3{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
 read -r task_x task_y < <(sed -n '3p' "$TMPDIR/geometry")
-xdotool mousemove --sync "$task_x" "$task_y" sleep .1 keydown Alt_L click 1 keyup Alt_L
+hidden_id="$(xdotool search --classname '^acc-hidden-startup:hidden-fixture$')"
+wait_for 'The login terminal did not start minimized' bash -c \
+  'xprop -id "$1" WM_STATE | grep -q Iconic' _ "$hidden_id"
+xdotool mousemove --sync "$task_x" "$task_y" sleep .1 click 1
+wait_for 'Plain click did not focus the hidden login terminal' bash -c \
+  '[[ $(xdotool getactivewindow) = "$1" ]]' _ "$hidden_id"
+touch "$CODEX_AGENT_TRACKER_STATE_DIR/model_status_bar.json"
+sleep 1
+test "$(xdotool getactivewindow)" = "$hidden_id"
+test -n "$(sed -n '3p' "$TMPDIR/geometry")"
+xdotool mousemove --sync "$task_x" "$task_y" sleep .1 click 1
+wait_for 'Clicking the focused hidden terminal did not minimize it' bash -c \
+  'xprop -id "$1" WM_STATE | grep -q Iconic' _ "$hidden_id"
+xdotool mousemove "$task_x" "$task_y" sleep .1 keydown Alt_L click 1 keyup Alt_L
 wait_for 'Alt-click did not open completion from the Hidden popup' sed -n '5{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
 read -r confirm_x confirm_y < <(sed -n '5p' "$TMPDIR/geometry")
 xdotool mousemove --sync "$confirm_x" "$confirm_y" sleep .1 click 1
@@ -172,6 +189,8 @@ wait_for 'The confirmation click did not complete the exact hidden task' grep -s
 wait_for 'Completing one task dismissed the Hidden popup' sed -n '4{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
 wait_for 'The completed task remained in the Hidden popup' sed -n '3{/[0-9]/q1;q0;}' "$TMPDIR/geometry"
 
+# Let the rebuilt one-row popup finish layout before reading its new coordinates.
+sleep .2
 read -r task_x task_y < <(sed -n '4p' "$TMPDIR/geometry")
 xdotool mousemove --sync "$task_x" "$task_y" sleep .1 keydown Alt_L click 1 keyup Alt_L
 wait_for 'The remaining task could not be selected' sed -n '6{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
@@ -193,4 +212,4 @@ rm "$TMPDIR/clicked"
 xdotool mousemove --sync --window "$outside_id" 120 90 sleep .1 click 1
 wait_for 'Outside click after completion did not reach the application' test -s "$TMPDIR/clicked"
 wait_for 'Outside click after completion did not dismiss the Hidden popup' sed -n '2{/[0-9]/q1;q0;}' "$TMPDIR/geometry"
-printf '%s\n' 'Hidden popup stayed open through confirmation, cancellation and refresh, then dismissed on outside click.'
+printf '%s\n' 'Hidden login terminal opened, stayed open through refresh and minimized on the next click. Popup confirmation and dismissal passed.'
