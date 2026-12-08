@@ -611,7 +611,7 @@ footer instance numbers use a 13.75 px monospace font.
 **Ctrl+left-click** an instance on the taskbar to hide it temporarily. Its
 task keeps running while it is hidden, and its CLI window is minimized at the
 same time. When ACC restores a hidden task at login, its terminal starts
-minimized and stays out of the automatic tiling grid. Click the
+minimized. Hidden tasks stay out of automatic tiling. Click the
 workspace label area, such as **W2** or **W4**, to show that workspace's
 hidden instances in a popup above the bar. The target includes the padding around the label across the full
 taskbar height. Click the same area again to close the popup, or click another
@@ -627,14 +627,16 @@ instance number (for example, **VA2**), and Codex uses its account number (for
 example, **CX2**). On X11, the outline's window ID keeps same-title sessions
 bound to their own terminals when you change focus.
 
-**Ctrl+left-click** a task tile in the popup to show its terminal and put it
-back on the bar. The
-workspace label stays available when its last instance is hidden. A small
-teal number above the label shows how many instances are hidden in that
-workspace. It disappears when the count reaches zero. For tracked instances,
+**Left-click** a task tile in the popup to open or focus its terminal while
+keeping the tile in the popup. The terminal stays open through taskbar
+refreshes. Click the tile again while its terminal is focused to minimize it.
+**Ctrl+left-click** the tile to show its terminal and put the tile back on the
+main bar. The workspace label stays available when its last instance is hidden.
+A small teal number above the label shows how many instances are hidden in
+that workspace. It disappears when the count reaches zero. For tracked instances,
 hiding and restoring are saved across GNOME restarts and reboots. A hidden
-instance stays hidden when you reopen the same session, and its count appears
-on the workspace where it opens. Tasks without a stable identity can be
+instance's tile stays hidden when you reopen the same session, and its count
+appears on the workspace where it opens. Tasks without a stable identity can be
 hidden for the current desktop session.
 
 When a visible tracked Vibe terminal asks a question, its tile flashes in the
