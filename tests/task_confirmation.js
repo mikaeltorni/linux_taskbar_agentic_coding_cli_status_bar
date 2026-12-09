@@ -262,19 +262,26 @@ for (const [kind, expected] of [['vibe', 'mistral.svg'], ['unknown', 'acc-provid
 }
 button._hideTaskHover();
 
-// The panel bar draws only text chips: tok/s on the left, merged total on the right.
+// The panel bar draws one unified text chip (tok/s summed across harnesses) on the left, merged total on the right.
 button._box = new Actor();
 button._rateHistory = new Map();
 const rateDrawn = button._renderPanelHarnessRates(
     {harnessRates: [{kind: 'api', tokens_per_second: 64, tokens_per_minute: 900},
-        {kind: 'codex', tokens_per_second: 0, tokens_per_minute: 0}]}, false);
+        {kind: 'codex', tokens_per_second: 24, tokens_per_minute: 300},
+        {kind: 'grok', tokens_per_second: 0, tokens_per_minute: 0}]}, false);
 const rateSegment = button._box.get_children().at(-1);
 const rateLabel = rateSegment.get_children().at(-1);
-check(rateDrawn === 1 && rateSegment.get_children().length === 1 &&
-    rateLabel.text === '64/s' && rateLabel.style_class === 'ams-rate',
-    'rate chips are text-only tok/s labels without provider icons');
+check(rateDrawn === 1 && button._box.get_children().length === 1 &&
+    rateSegment.get_children().length === 1 &&
+    rateLabel.text === '88/s' && rateLabel.style_class === 'ams-rate',
+    'one unified chip sums all active harnesses (64+24=88), text-only without provider icons');
 check(rateSegment.style === 'color: #3df53d;',
-    `rate chip segment is colored inline from its measured peak: ${rateSegment.style}`);
+    `unified chip segment is colored inline from the combined measured peak: ${rateSegment.style}`);
+const beforeIdle = button._box.get_children().length;
+check(button._renderPanelHarnessRates(
+    {harnessRates: [{kind: 'api', tokens_per_second: 0, tokens_per_minute: 0}]}, false) === 0 &&
+    button._box.get_children().length === beforeIdle,
+    'no token chip is drawn when every harness is idle');
 check(button._box.get_children().every(child => child.get_children().every(grand => !grand.gicon)),
     'no provider logo is rendered in the panel bar');
 const totalLabel = button._renderTotalCount({totalRunning: 4, providers: [{running: 2}, {running: 2}]}, false);
@@ -288,10 +295,12 @@ check(button._renderTotalCount({totalRunning: 0, providers: [{running: 0}]}, fal
     'nothing is drawn for the total when no agent is running');
 check(button._box.get_children().length === 2,
     'no provider segments or placeholder icons accumulate in the bar');
-// A zero rate chip turns red; the persisted samples drive the peak color over time.
+// A zero unified rate chip turns red; the persisted per-harness samples combine into one series.
 button._rateHistory.set('api', [{t: 1, rate: 0}, {t: 2, rate: 0}]);
-button._renderPanelHarnessRates({harnessRates: [{kind: 'api', tokens_per_second: 0, tokens_per_minute: 30}]}, false);
+button._rateHistory.set('codex', [{t: 2, rate: 0}]);
+button._renderPanelHarnessRates({harnessRates: [{kind: 'api', tokens_per_second: 0, tokens_per_minute: 30},
+    {kind: 'codex', tokens_per_second: 0, tokens_per_minute: 30}]}, false);
 const zeroLabel = button._box.get_children().at(-1).get_children().at(-1);
 check(zeroLabel.text === '1/s' && zeroLabel.parent.style === 'color: #f53d3d;',
-    `a zero tok/s rate is painted red on its segment: ${zeroLabel.parent.style}`);
-print('PASS: panel bar shows only the color-coded token counter and the merged running total, hidden when zero.');
+    `a zero unified tok/s rate is painted red on its segment: ${zeroLabel.parent.style}`);
+print('PASS: panel bar shows one unified color-coded token counter and the merged running total, hidden when zero.');

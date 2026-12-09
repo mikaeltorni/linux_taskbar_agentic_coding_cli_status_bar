@@ -520,13 +520,15 @@ on a clean installation. System-wide retention and recovery commands belong to
 README when recovering an already oversized `/var/log/syslog`.
 
 A second, independent taskbar extension (`acc-model-status@local`) shows no
-provider logos in the panel: only the compact tok/s counter of each active
-harness (`12/s` or `131k/s`, or the last-minute average when the 1-second
-window is 0) on the left, and a single merged total of agents **currently
+provider logos in the panel: only ONE compact tok/s counter unified across all
+active harnesses (`90/s` or `131k/s`, or the summed last-minute average when
+the 1-second window is 0) on the left — the drop-down menu keeps the
+per-harness breakdown — and a single merged total of agents **currently
 running in open terminal windows** on its right. When nothing is running, the
 total is omitted and the bar stays empty. Each tok/s sample is measured over
 time and persisted to the tracker state directory
-(`model-status-rate-history.json`, 15-second window per harness); the counter
+(`model-status-rate-history.json`, 15-second window per harness, combined into
+one series for the unified counter); the counter
 is colored red when the rate is 0 and green when the 15-second moving average
 reaches its peak, so a single unusual spike does not dominate the color. Each
 open agent also gets a **50px
@@ -695,7 +697,8 @@ and the existing menu shortcut.
 The drop-down
 starts with per-harness tok/s, tok/min, and tok/hour for those same active
 harnesses (aggregated by harness, not by numbered instance such as `ca1`/`ca2`;
-idle 0 tok/s rows and missing counters are omitted) and then lists those
+idle 0 tok/s rows and missing counters are omitted — the panel bar shows the
+single unified counter instead) and then lists those
 windows across every GNOME workspace. When a visible agent used
 two or more distinct linked Git worktrees, the panel count and that agent's
 menu origin show `·N` next to the worktree identity. Each workspace appears in
