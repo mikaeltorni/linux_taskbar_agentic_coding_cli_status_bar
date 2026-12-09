@@ -26,8 +26,9 @@ bash install.sh --uninstall antigravity_monitor
 ```
 
 The `AG` segment appears after a successful account quota read. It shows
-remaining Gemini and Claude/GPT allowances. The details menu shows a live
-countdown and the local calendar date for each known reset. The poller calls
+remaining Gemini and Claude/GPT allowances. The details menu formats each
+window's remaining percentage and local reset weekday and time in the same
+format as Codex account windows. The poller calls
 the installed `agy usage --json` command at most once per minute without making a model request.
 
 While an Antigravity session is running, the poller also estimates when each
@@ -337,13 +338,14 @@ Clicking or pressing Enter on a source row opens its public page in the
 desktop's default browser. Each source can be disabled with its
 `codex_reset_forecast.sites.<id>.enabled` setting.
 
-The taskbar menu shows a projected limit for a Codex account while ACC
-reports a running agent on that account and recent readings from the same
-reset window show rising usage. A newly started run needs its own readings.
-The projection disappears when the account goes idle, an updated reading shows
-flat usage, or the activity or usage data expires. The allowance and reset
-time are still visible. If the current rate would exhaust the allowance only
-after reset, the menu says “not expected before reset.”
+The poller publishes a projected limit in `status.json` for a Codex account
+while ACC reports a running agent on that account and recent readings from
+the same reset window show rising usage. A newly started run needs its own
+readings. The projection clears when the account goes idle, an updated
+reading shows flat usage, or the activity or usage data expires. The taskbar
+details menu shows only each window's remaining allowance and local reset
+time, omitting any `limit in` projection suffix; ACC's AFK dashboard and
+`agentic-cli-status --show` consume the published projection fields.
 
 The projection is history-based and adaptive: the poller retains a rolling
 `usage_history` of readings for the account's current reset window (up to 240
