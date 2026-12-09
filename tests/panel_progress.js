@@ -177,7 +177,7 @@ const snippets = ['phaseColor', 'agentPhaseBadgeText', 'sessionContextPresentati
     ...(source.includes('function panelLaunchWaitSeconds(') ? ['panelLaunchWaitSeconds'] : []),
     ...((source.includes('function panelAgentRuntimeText(') || source.includes('const panelAgentRuntimeText = (')) ? ['formatPanelRunDuration', 'panelAgentRuntimeText'] : []),
     ...((source.includes('function panelAgentRuntimeColor(') || source.includes('const panelAgentRuntimeColor = (')) ? ['panelAgentRuntimeColor'] : []),
-    'panelCompletionAgeText', 'isPersistentPanelTaskKey', 'readHiddenPanelTasks', 'saveHiddenPanelTasks',
+    'panelCompletionAgeText', 'panelAgentIdleAge', 'isPersistentPanelTaskKey', 'readHiddenPanelTasks', 'saveHiddenPanelTasks',
     ...(source.includes('function panelEntryKey(') ? ['panelEntryKey', 'hiddenStartupSessionId', 'findWindowBySequence', 'panelTaskWindowSequence'] : []),
     'agentSearchHaystack', 'parseAgentSearchQuery', 'filterAgentEntriesForQuery',
     ...(source.includes('function panelWorkspaceColor(') ? ['panelWorkspaceColor'] : []),
@@ -1684,6 +1684,45 @@ check([...button._panelProgressBars.values()].every(bar => !bar._amsRuntimeLabel
 button._updatePanelProgress(null, false);
 Date.now = savedDateNow;
 print('PASS: completion ages persist through acknowledgement, workspace changes and reload.');
+
+const idleVibe = {
+    session_id: 'idle-vibe', kind: 'vibe', workspace: 5, phase: 'DONE', run_active: false,
+    last_worked_at: '2026-12-09T16:03:37Z', ready_completed_at: '',
+    last_activity_at: '2026-12-09T21:13:45Z', workflow: {available: true, task_complete: true, fraction: 1},
+};
+const idleVibePayload = {providers: [{kind: 'vibe', agents: [idleVibe]}]};
+Date.now = () => Date.parse('2026-12-09T21:19:29Z');
+check(applyCompletionState(idleVibePayload, new Map()) === 0 && !idleVibe.unread_completion,
+    'restored Vibe activity without a confirmed finish stays acknowledged');
+button._updatePanelProgress(idleVibePayload, false);
+const idleVibeBar = button._panelProgressBars.get('idle-vibe');
+const idleVibeLabel = idleVibeBar._amsRuntimeLabel;
+check(idleVibeLabel.visible && idleVibeLabel.text === '5h ago' && !idleVibeBar._amsReady,
+    `idle Vibe should show 5h ago from last work after restart; got ${JSON.stringify(idleVibeLabel.text)}`);
+check(idleVibeLabel.style === 'color: #7d828c;' && timers.size === 1,
+    'last-worked age is neutral and uses the existing age timer');
+Date.now = () => Date.parse('2026-12-09T22:03:37Z');
+for (const tick of timers.values())
+    tick();
+check(idleVibeLabel.text === '6h ago', 'idle Vibe age continues ticking on the same actor');
+for (const [phase, worked, finish, taskComplete, expected] of [
+    ['DONE', '2026-12-09T16:03:37Z', 'invalid', true, '6h ago'],
+    ['DONE', '2026-12-09T16:03:37Z', '2026-12-09T21:43:37Z', true, '20m ago'],
+    ['DONE', '', '', true, ''],
+    ['DONE', 'invalid', '', true, ''],
+    ['DONE', '2026-12-09T22:05:00Z', '', true, ''],
+    ['DONE', '2026-12-09T16:03:37Z', '', false, ''],
+    ['STOPPED', '2026-12-09T16:03:37Z', '', true, ''],
+]) {
+    Object.assign(idleVibe, {phase, last_worked_at: worked, ready_completed_at: finish});
+    idleVibe.workflow.task_complete = taskComplete;
+    button._updatePanelProgress(idleVibePayload, false);
+    check(idleVibeLabel.text === expected && idleVibeLabel.visible === Boolean(expected),
+        `Vibe age for ${JSON.stringify([phase, worked, finish, taskComplete])} should be ${expected}`);
+}
+button._updatePanelProgress(null, false);
+Date.now = savedDateNow;
+print('PASS: a taskbar tile shows Vibe last-worked age without a confirmed finish.');
 
 // Harbor uses the actual existing workspace grouping and cell/fill owners.
 button._updatePanelProgress(null, false);

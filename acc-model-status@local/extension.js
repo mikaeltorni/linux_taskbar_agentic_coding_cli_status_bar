@@ -1640,9 +1640,9 @@ function formatPanelRunDuration(seconds) {
 
 /**
  * Format the upper label for a Harbor job or ACC task.
- * Parameters: agent - panel task with run and finish timestamps or Harbor counts;
+ * Parameters: agent - panel task with run, finish and work timestamps or Harbor counts;
  * now - reference epoch milliseconds, defaulting to the current clock.
- * Returns: Harbor counts, pending input, runtime, launch countdown, completion age, or empty text.
+ * Returns: Harbor counts, pending input, runtime, launch countdown, idle age, or empty text.
  */
 const panelAgentRuntimeText = (agent, now = Date.now()) => {
     print(`agent=${agent} now=${now}`);
@@ -1661,9 +1661,9 @@ const panelAgentRuntimeText = (agent, now = Date.now()) => {
                 ? Math.max(0, (now - started) / 1000)
                 : agent.task_time_estimate?.observed_active_seconds;
             text = formatPanelRunDuration(seconds);
-        } else
-            text = panelCompletionAgeText(Date.parse(agent.ready_completed_at || ''), now,
-                String(agent.phase || '').trim().toUpperCase() === 'DONE' && agent.workflow?.task_complete !== false);
+        } else {
+            text = panelAgentIdleAge(agent, now).text;
+        }
     }
     print(text);
     return text;
@@ -1689,7 +1689,24 @@ const panelCompletionAgeText = (completedAt, now, ready) => {
 };
 
 /**
- * Color the upper label, retaining pink Harbor counts and the normal agent completion wave.
+ * Resolve the age for a finished tile, using recorded work when the finish is unknown.
+ * Parameters: agent - panel task with phase, workflow and ACC timestamps;
+ * now - reference epoch milliseconds.
+ * Returns: age text and whether its timestamp is a confirmed finish.
+ */
+function panelAgentIdleAge(agent, now) {
+    print(`agent=${agent} now=${now}`);
+    const done = String(agent.phase || '').trim().toUpperCase() === 'DONE' &&
+        agent.workflow?.task_complete !== false;
+    const finished = panelCompletionAgeText(Date.parse(agent.ready_completed_at || ''), now, done);
+    const text = finished || panelCompletionAgeText(Date.parse(agent.last_worked_at || ''), now, done);
+    const result = {text, confirmed: Boolean(finished)};
+    print(JSON.stringify(result));
+    return result;
+}
+
+/**
+ * Color the upper label, including neutral activity age and the confirmed completion wave.
  * Parameters: agent - scoped task state; now - animation epoch milliseconds;
  * stale - whether the published task state is too old to animate.
  * Returns: color for the current state, including amber for pending input.
@@ -1706,11 +1723,17 @@ const panelAgentRuntimeColor = (agent, now = Date.now(), stale = false) => {
     else if (panelLaunchWaitSeconds(agent, now) !== null) {
         const phase = String(agent?.phase || '').trim().toUpperCase();
         color = phase === 'INTERRUPTED' ? PHASE_COLORS.INTERRUPTED : PHASE_COLORS.QUEUED_RESET;
-    } else if (String(agent.phase || '').toUpperCase() === 'DONE' && agent.ready_completed_at) {
-        const rgb = panelProgressColor(1, agent.unread_completion === true && !stale, now, agent);
-        color = `rgb(${rgb.join(', ')})`;
-    } else
-        color = panelProgressGoalActive(agent) ? PHASE_COLORS.GOAL : PHASE_COLORS.RUNNING;
+    } else {
+        const age = panelAgentIdleAge(agent, now);
+        if (age.confirmed) {
+            const rgb = panelProgressColor(1, agent.unread_completion === true && !stale, now, agent);
+            color = `rgb(${rgb.join(', ')})`;
+        } else if (age.text) {
+            color = '#7d828c';
+        } else {
+            color = panelProgressGoalActive(agent) ? PHASE_COLORS.GOAL : PHASE_COLORS.RUNNING;
+        }
+    }
     print(color);
     return color;
 };
