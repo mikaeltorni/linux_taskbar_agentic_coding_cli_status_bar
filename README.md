@@ -665,16 +665,18 @@ on the taskbar or in the workspace recovery popup. A confirmation appears
 above it. If another session starts while you are deciding, the confirmation
 stays attached to the selected task. The new session's tile appears after
 you dismiss the confirmation. Click **Close and mark Done** or press
-**Enter** to move the task to Done and close its CLI window. The workspace
+**Enter** to open the selected task’s review. Confirm completion in the
+review UI to move the task to Done and close its CLI window. The workspace
 recovery popup stays open so you can finish another hidden task. After the
 last one closes, it shows **No hidden tasks** until you click outside. Click **Cancel** or press
 **Escape** to dismiss the confirmation. Clicking away from the taskbar and
 both popups dismisses them. **§+0** remains available from the focused
 terminal through Linux Keyboard Workflows.
 
-This uses Linux Keyboard Workflows's existing focused-task completion service: a
-private timestamped notes backup, the move to Done, and cleanup of the exact
-registered ACC tmux session and its Kitty window. The installed `pa` command
+This uses the same review flow as **F4** in Linux Keyboard Workflows. A
+queued push with an earlier review blocker offers **F5** for ten seconds.
+F5 focuses the matching CLI when available and reviews the blocking patch.
+Only the initiating task can be closed from the resulting confirmation. The installed `pa` command
 must support `mark-in-progress-done --close-session SESSION_ID`. The taskbar
 passes only the selected registered session ID; Linux Keyboard Workflows resolves and
 validates the note association. The panel's display note ID is not used as a
