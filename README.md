@@ -766,6 +766,9 @@ recorded work in steady gray, as on a restored Mistral Vibe session. Unread
 highlighting requires a confirmed finish. The label stays blank if neither
 timestamp is valid.
 
+A DRAFT tile also shows the last-worked age in steady gray while the prompt
+is being edited. The lime draft bar continues to show workflow progress.
+
 The lower right shows the running agent's remaining estimate in 13.5px
 monospace text. The lower left shows the account number when multiple Codex
 accounts are registered. With one Codex account, the number is hidden, even
