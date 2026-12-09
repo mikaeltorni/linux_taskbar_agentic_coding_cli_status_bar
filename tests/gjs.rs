@@ -803,7 +803,7 @@ fn cx_priority_tile_rendering() {
         }}, Label: class {{
           constructor(options) {{ Object.assign(this, options); }}
           connect() {{}}
-          clutter_text = {{set_markup() {{}}}};
+          clutter_text = {{set_markup() {{}}, get_layout: () => ({{get_pixel_extents: () => [{{height: 10}}]}})}};
         }}}};
         const codexForecastPrefixMarkup = () => '';
         const codexInstanceTileMarkup = () => '';

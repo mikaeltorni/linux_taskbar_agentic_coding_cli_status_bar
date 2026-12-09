@@ -1546,8 +1546,10 @@ class AgenticCliStatusButton extends PanelMenu.Button {
           y_align: Clutter.ActorAlign.CENTER,
         });
         tile.add_child(label);
+        const [ink] = label.clutter_text.get_layout().get_pixel_extents();
         tile.add_child(new St.Widget({
           style_class: 'acs-cx-weekly-strike',
+          height: ink.height,
           x_expand: true,
           x_align: Clutter.ActorAlign.FILL,
           y_align: Clutter.ActorAlign.CENTER,
