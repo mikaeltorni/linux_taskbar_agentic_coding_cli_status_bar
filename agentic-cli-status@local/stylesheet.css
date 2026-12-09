@@ -41,3 +41,8 @@
 .acs-forecast-site-label {
   max-width: 34em;
 }
+
+.acs-cx-weekly-strike {
+  height: 1px;
+  background-color: rgba(255, 60, 60, 0.4);
+}

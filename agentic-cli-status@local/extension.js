@@ -131,6 +131,30 @@ function statusFilePath() {
 }
 
 /**
+ * Read the account restrictions published by Agent Command Center.
+ * Parameters: none.
+ * Returns: account IDs mapped to reset epochs or null for unknown deadlines.
+ */
+function readCodexWeeklyRestrictions() {
+  printerr('parameters=none');
+  const root = GLib.getenv('CODEX_AGENT_TRACKER_STATE_DIR')?.trim() ||
+    GLib.getenv('AGENT_COMMAND_CENTER_STATE_DIR')?.trim() ||
+    GLib.build_filenamev([GLib.get_home_dir(), '.local', 'state', 'codex-agent-tracker']);
+  let result = {};
+  try {
+    const path = GLib.build_filenamev([root, 'agent_status_snapshot.json']);
+    const [ok, bytes] = Gio.File.new_for_path(path).load_contents(null);
+    const restricted = ok ? JSON.parse(new TextDecoder().decode(bytes))?.codex_weekly_restricted : null;
+    if (restricted && typeof restricted === 'object')
+      result = restricted;
+  } catch (_error) {
+    // An Agent Command Center installation is optional.
+  }
+  printerr(JSON.stringify(result));
+  return result;
+}
+
+/**
  * Read the routing preference published by Agent Command Center.
  * Parameters: none.
  * Returns: the preferred account id as text, or an empty string.
@@ -1386,6 +1410,10 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         return {id, x: tx, width: label.get_width()};
       });
       let instanceId = codexInstanceIdAtX(tiles, x);
+      if (this._blockedCodexAccounts?.has(String(instanceId))) {
+        print(true);
+        return true;
+      }
       if (!all && (state & (CONTROL_MASK | SHIFT_MASK)) !== 0) {
         if (instanceId != null)
           this._runCodexPriorityClick(instanceId);
@@ -1396,7 +1424,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         instanceId = this._hoveredInstanceId;
       if (instanceId == null)
         instanceId = this._codexStatus?.clis?.codex?.selected ?? 1;
-      this._runCodexFailoverClick(instanceId, all);
+      if (all || !this._blockedCodexAccounts?.has(String(instanceId)))
+        this._runCodexFailoverClick(instanceId, all);
       print(true);
       return true;
     }
@@ -1495,12 +1524,13 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         box.add_child(sepLabel);
       }
       const id = String(instance?.id ?? snapshot?.selected ?? 1);
+      const blocked = this._blockedCodexAccounts?.has(id) ?? false;
       const label = new St.Label({
         y_align: Clutter.ActorAlign.CENTER,
-        reactive: true,
-        track_hover: true,
+        reactive: !blocked,
+        track_hover: !blocked,
         style_class: 'acs-segment acs-tile' + (instance?.stale ? ' acs-stale' : '') +
-          (id === priority ? ' acs-cx-priority' : ''),
+          (id === priority && !blocked ? ' acs-cx-priority' : ''),
       });
       label.connect('notify::hover', () => {
         this._hoveredInstanceId = hoveredTileSelect(this._hoveredInstanceId, id, label.hover);
@@ -1510,7 +1540,22 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         markup = flashCodexInstanceChunk(markup, instance, snapshot, nowEpoch, this._codexTracking);
       label.clutter_text.set_markup(markup);
       this._codexTiles.set(id, label);
-      box.add_child(label);
+      if (blocked) {
+        const tile = new St.Widget({
+          layout_manager: new Clutter.BinLayout(),
+          y_align: Clutter.ActorAlign.CENTER,
+        });
+        tile.add_child(label);
+        tile.add_child(new St.Widget({
+          style_class: 'acs-cx-weekly-strike',
+          x_expand: true,
+          x_align: Clutter.ActorAlign.FILL,
+          y_align: Clutter.ActorAlign.CENTER,
+        }));
+        box.add_child(tile);
+      } else {
+        box.add_child(label);
+      }
     });
     print(null);
   }
@@ -1518,16 +1563,23 @@ class AgenticCliStatusButton extends PanelMenu.Button {
   /**
    * Re-render the taskbar segments and the popup menu from a status object.
    *
-   * Parameters: self - button instance; status - parsed status or null.
+   * Parameters: self - button instance; status - parsed poller snapshot or null;
+   *   restrictions - account reset deadlines, or omitted to reuse the current snapshot.
    * Returns: None.
    */
-    render(status) {
-    print(`self=${this}, status=${JSON.stringify(status)}`);
-    status = statusIsCurrent(status, GLib.get_real_time() / 1000000) ? status : null;
+    render(status, restrictions = null) {
+    print(`self=${this}, status=${JSON.stringify(status)}, restrictions=${JSON.stringify(restrictions)}`);
+    const now = GLib.get_real_time() / 1000000;
+    this._codexWeeklyRestrictions = restrictions ?? this._codexWeeklyRestrictions;
+    this._blockedCodexAccounts = new Set(
+      Object.entries(this._codexWeeklyRestrictions ?? {})
+        .filter(([, reset]) => reset === null || (Number.isFinite(reset) && reset > now))
+        .map(([id]) => id));
+    status = statusIsCurrent(status, now) ? status : null;
     const codex = verifiedCodexSnapshot(status?.clis?.codex);
     this._codexStatus = status ? {...status, clis: {...status.clis, codex}} : null;
     const maxAge = Math.max(300, Number(status?.poll_interval_seconds || 5) * 3);
-    updateCodexWindowTracking(this._codexTracking, codex, GLib.get_real_time() / 1000000, maxAge);
+    updateCodexWindowTracking(this._codexTracking, codex, now, maxAge);
     this._syncCodexFlash();
     this.menu.removeAll();
     if (!status) {
@@ -1563,7 +1615,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       label.visible = true;
       if (cliId === 'codex') {
         this._renderCodexTiles(snapshot, status.codex_reset_forecast,
-          GLib.get_real_time() / 1000000, Math.floor(Date.now() / 1000) % 2 === 0);
+          now, Math.floor(Date.now() / 1000) % 2 === 0);
       } else {
         const markup = cliId === 'cursor'
           ? cursorBarMarkup(tag, snapshot)
@@ -1577,12 +1629,19 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       if (cliId === 'codex' && Array.isArray(snapshot.instances) &&
           snapshot.instances.length > 0) {
         for (const instance of snapshot.instances) {
+          if (this._blockedCodexAccounts.has(String(instance.id)))
+            continue;
           if (!this.menu.isEmpty())
             this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-          this._appendMenuSection(codexInstanceTitle(instance), instance);
+          const targetId = String(instance.failover_target ?? '').replace(/^CX/, '');
+          const choice = this._blockedCodexAccounts.has(targetId)
+            ? {...instance, failover_target: null} : instance;
+          this._appendMenuSection(codexInstanceTitle(choice), choice);
         }
         continue;
       }
+      if (cliId === 'codex' && this._blockedCodexAccounts.has(String(snapshot.selected ?? 1)))
+        continue;
       if (!this.menu.isEmpty())
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
       this._appendMenuSection(names[cliId], snapshot);
@@ -1801,7 +1860,7 @@ export default class AgenticCliStatusExtension extends Extension {
       log('debug', `status file unreadable: ${error}`);
     }
     try {
-      this._button.render(status);
+      this._button.render(status, readCodexWeeklyRestrictions());
     } catch (error) {
       log('error', `render failed: ${error}`);
     }
@@ -1827,6 +1886,10 @@ export default class AgenticCliStatusExtension extends Extension {
     }
     let delay = seconds * 1000;
     const now = GLib.get_real_time() / 1000000;
+    for (const reset of Object.values(this._button?._codexWeeklyRestrictions ?? {})) {
+      if (Number.isFinite(reset) && reset > now)
+        delay = Math.min(delay, Math.ceil((reset - now) * 1000));
+    }
     const codex = status?.clis?.codex;
     const instances = codex?.instances;
     const accounts = Array.isArray(instances) && instances.length > 0 ? instances : [codex];

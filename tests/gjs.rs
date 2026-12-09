@@ -592,7 +592,7 @@ fn gradient_and_segments() {
         !percent_markup.contains("forecastColor") && !percent_markup.contains("GRADIENT_"),
         "forecast digits must not define a forecast-specific gradient: {percent_markup}"
     );
-    let render_start = source.find("    render(status) {").unwrap();
+    let render_start = source.find("    render(").unwrap();
     let render_source = &source[render_start..];
     let forecast_menu_index = render_source
         .find("this._appendForecastSection(status.codex_reset_forecast)")
@@ -795,8 +795,12 @@ fn cx_priority_tile_rendering() {
         r#"
         const NEUTRAL_COLOR = '#999';
         {panel_divider}
-        const Clutter = {{ActorAlign: {{CENTER: 1}}}};
-        const St = {{Label: class {{
+        const Clutter = {{ActorAlign: {{CENTER: 1, FILL: 2}}, BinLayout: class {{}}}};
+        const St = {{Widget: class {{
+          children = [];
+          constructor(options) {{ Object.assign(this, options); }}
+          add_child = item => this.children.push(item);
+        }}, Label: class {{
           constructor(options) {{ Object.assign(this, options); }}
           connect() {{}}
           clutter_text = {{set_markup() {{}}}};
@@ -807,7 +811,9 @@ fn cx_priority_tile_rendering() {
         const readCodexPriority = () => savedPriority;
         class Button {{ {method} }}
         const button = new Button();
-        button._segments = new Map([['codex', {{remove_all_children() {{}}, add_child() {{}}}}]]);
+        let painted = [];
+        button._segments = new Map([['codex', {{remove_all_children: () => painted = [],
+          add_child: actor => painted.push(actor)}}]]);
         button._codexTiles = new Map();
         const snapshot = {{selected: 1, instances: [{{id: 1}}, {{id: 2}}]}};
         button._renderCodexTiles(snapshot, null, 0, false);
@@ -818,16 +824,24 @@ fn cx_priority_tile_rendering() {
         savedPriority = '';
         button._renderCodexTiles(snapshot, null, 0, false);
         const cleared = [...button._codexTiles.values()].map(tile => tile.style_class);
-        print(JSON.stringify({{first, second, cleared}}));
+        button._blockedCodexAccounts = new Set(['2']);
+        savedPriority = '2';
+        button._renderCodexTiles(snapshot, null, 0, false);
+        const line = painted.at(-1).children?.[1]?.style_class ?? null;
+        const selectable = button._codexTiles.get('2').reactive;
+        print(JSON.stringify({{first, second, cleared, line, selectable}}));
     "#
     );
     let result = run_gjs(&[], &probe);
     assert_eq!(result["first"], serde_json::json!(["acs-segment acs-tile", "acs-segment acs-tile acs-cx-priority"]));
     assert_eq!(result["second"], serde_json::json!(["acs-segment acs-tile acs-cx-priority", "acs-segment acs-tile"]));
     assert_eq!(result["cleared"], serde_json::json!(["acs-segment acs-tile", "acs-segment acs-tile"]));
+    assert_eq!(result["line"], "acs-cx-weekly-strike");
+    assert_eq!(result["selectable"], false);
     let css =
         fs::read_to_string(repo_root().join("agentic-cli-status@local/stylesheet.css")).unwrap();
     assert!(css.contains(".acs-tile.acs-cx-priority {\n  box-shadow: inset 0 -2px 0 #38d6c6;"));
+    assert!(css.contains("rgba(255, 60, 60, 0.4)"));
     println!("None");
 }
 
@@ -3345,7 +3359,8 @@ fn status_panel_filters_codex_accounts_independently() {
     let probe = format!(
         r#"
         {availability}
-        const GLib = {{get_real_time: () => 2000000000}};
+        let now = 2000;
+        const GLib = {{get_real_time: () => now * 1000000}};
         const CLI_TAGS = [['codex', 'CX']];
         const PopupMenu = {{PopupSeparatorMenuItem: class {{}}}};
         const updateCodexWindowTracking = () => {{}};
@@ -3361,13 +3376,19 @@ fn status_panel_filters_codex_accounts_independently() {
         button._appendMenuSection = name => sections.push(name);
         button.menu = {{removeAll:()=>{{}}, isEmpty:()=>true, addMenuItem:()=>{{}}}};
         const good = id => ({{id, available:true, observed_at:1999, windows:[{{used_percent:0}}]}});
-        button.render({{generated_at:2000, clis:{{codex:{{enabled:true, error:'unavailable', instances:[good(1),good(2),{{id:3,error:'login required',windows:[]}},{{...good(4),available:false,authenticated:false}},{{...good(5),available:false,stale:true}}]}}}}}});
-        print(JSON.stringify({{visible:label.visible, painted, sections}}));
+        const snapshot = {{generated_at:2000, clis:{{codex:{{enabled:true, error:'unavailable', instances:[good(1),good(2),{{id:3,error:'login required',windows:[]}},{{...good(4),available:false,authenticated:false}},{{...good(5),available:false,stale:true}}]}}}}}};
+        button.render(snapshot, {{2: 2010}});
+        const beforeReset = sections;
+        sections = [];
+        now = 2010;
+        button.render(snapshot);
+        print(JSON.stringify({{visible:label.visible, painted, beforeReset, sections}}));
     "#
     );
     let result = run_gjs(&[], &probe);
     assert_eq!(result["visible"], true);
     assert_eq!(result["painted"], "1,2");
+    assert_eq!(result["beforeReset"], serde_json::json!(["CX1"]));
     assert_eq!(result["sections"], serde_json::json!(["CX1", "CX2"]));
     println!("None");
 }
