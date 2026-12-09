@@ -92,6 +92,12 @@ Claude's third value is its active model-scoped weekly limit (currently
 Fable) when `/usage` exposes one. **Right-click** the indicator opens a
 details menu with each window's remaining budget, plan, and reset time.
 
+When Agent Command Center's optional weekly floor is enabled, a restricted
+account stays visible in the usage bar with a 40%-opacity red line through
+its tile. The details menu and click-to-cycle actions omit the account until
+its weekly reset. Set the floor with `acc cx-weekly-floor 5` and remove the saved
+setting with `acc cx-weekly-floor --clear`.
+
 Each Codex account is its own clickable tile. **Hover** a `CXN` tile first
 selects only that instance (just the tile highlights, never the whole
 indicator); the following **left-click** cycles the failover target of the
