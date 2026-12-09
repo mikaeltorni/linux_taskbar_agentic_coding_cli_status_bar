@@ -1724,6 +1724,52 @@ button._updatePanelProgress(null, false);
 Date.now = savedDateNow;
 print('PASS: a taskbar tile shows Vibe last-worked age without a confirmed finish.');
 
+const draftCodex = {
+    session_id: 'draft-codex', kind: 'codex', codex_instance: 3, focused: true, workspace: 5,
+    phase: 'DRAFT', phase_reason: 'typed-draft', run_active: false,
+    last_worked_at: '2026-12-09T21:19:54Z', last_activity_at: '2026-12-09T21:15:39Z',
+    ready_completed_at: '', workflow: {available: true, task_complete: true, fraction: 1},
+};
+const draftCodexPayload = {codexInstanceCount: 3, providers: [{kind: 'codex', agents: [draftCodex]}]};
+const draftCodexStates = new Map();
+button._codexLimitFile = quotaFile;
+Date.now = () => Date.parse('2026-12-09T21:28:30Z');
+applyCompletionState(draftCodexPayload, draftCodexStates);
+button._updatePanelProgress(draftCodexPayload, false);
+const draftCodexBar = button._panelProgressBars.get('draft-codex');
+const draftCodexLabel = draftCodexBar._amsRuntimeLabel;
+check(draftCodexLabel.visible && draftCodexLabel.text === '8m ago',
+    `CX3 draft should display 8m ago from last work; got ${JSON.stringify(draftCodexLabel.text)}`);
+check(draftCodexBar._amsInstanceLabel.text === '3', 'the age appears on the CX3 tile');
+check(draftCodexLabel.style === 'color: #7d828c;' && !draftCodexBar._amsReady && timers.size === 1,
+    'draft work age uses steady neutral text and the ordinary age timer');
+const draftFill = draftCodexBar.draws.at(-1).color.slice(0, 3).map(channel => Math.round(channel * 255));
+check(draftFill.join() === '132,195,47', 'CX3 draft keeps its lime progress fill');
+Date.now = () => Date.parse('2026-12-09T21:28:54Z');
+for (const tick of timers.values())
+    tick();
+check(draftCodexLabel.text === '9m ago', 'draft age advances while the prompt remains idle');
+Object.assign(draftCodex, {focused: false, ready_completed_at: '2026-12-09T21:28:53Z'});
+check(applyCompletionState(draftCodexPayload, draftCodexStates) === 0 && !draftCodex.unread_completion,
+    'a finish timestamp never makes an active draft unread');
+button._updatePanelProgress(draftCodexPayload, false);
+check(draftCodexLabel.text === '9m ago', 'a prior finish timestamp does not replace the draft work age');
+Object.assign(draftCodex, {ready_completed_at: '', queued_reset_at: '2026-12-09T21:30:54Z'});
+draftCodex.workflow.task_complete = false;
+button._updatePanelProgress(draftCodexPayload, false);
+check(draftCodexLabel.text === '-00:02', 'the queued launch countdown takes priority over draft age');
+Object.assign(draftCodex, {phase: 'RUNNING', run_active: true, run_started_at: '2026-12-09T21:27:54Z',
+    queued_reset_at: ''});
+button._updatePanelProgress(draftCodexPayload, false);
+check(draftCodexLabel.text === '00:01', 'submitting the draft replaces idle age with active runtime');
+Object.assign(draftCodex, {phase: 'DRAFT', run_active: false, last_worked_at: ''});
+button._updatePanelProgress(draftCodexPayload, false);
+check(!draftCodexLabel.visible && timers.size === 0, 'drafting without recorded work leaves the age blank');
+button._updatePanelProgress(null, false);
+delete button._codexLimitFile;
+Date.now = savedDateNow;
+print('PASS: a Codex draft tile retains work age, draft color and normal timer precedence.');
+
 // Harbor uses the actual existing workspace grouping and cell/fill owners.
 button._updatePanelProgress(null, false);
 const harborJob = {id: 'shared-run', name: 'shared-run', status: 'running', completed: 0,

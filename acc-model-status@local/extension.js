@@ -1689,17 +1689,18 @@ const panelCompletionAgeText = (completedAt, now, ready) => {
 };
 
 /**
- * Resolve the age for a finished tile, using recorded work when the finish is unknown.
+ * Resolve a draft's last-worked age or a finished tile's completion or last-worked age.
  * Parameters: agent - panel task with phase, workflow and ACC timestamps;
  * now - reference epoch milliseconds.
  * Returns: age text and whether its timestamp is a confirmed finish.
  */
 function panelAgentIdleAge(agent, now) {
     print(`agent=${agent} now=${now}`);
-    const done = String(agent.phase || '').trim().toUpperCase() === 'DONE' &&
-        agent.workflow?.task_complete !== false;
+    const phase = String(agent.phase || '').trim().toUpperCase();
+    const done = phase === 'DONE' && agent.workflow?.task_complete !== false;
     const finished = panelCompletionAgeText(Date.parse(agent.ready_completed_at || ''), now, done);
-    const text = finished || panelCompletionAgeText(Date.parse(agent.last_worked_at || ''), now, done);
+    const text = finished || panelCompletionAgeText(
+        Date.parse(agent.last_worked_at || ''), now, done || phase === 'DRAFT');
     const result = {text, confirmed: Boolean(finished)};
     print(JSON.stringify(result));
     return result;
