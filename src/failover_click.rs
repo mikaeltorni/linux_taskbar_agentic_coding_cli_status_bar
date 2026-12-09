@@ -15,10 +15,11 @@
 //! another provider) when the ratelimit is hit. Only the target field is
 //! touched; the row and every other field stay byte-identical in meaning.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
@@ -201,6 +202,29 @@ fn available_cli_tags(home: &Path, codex_ids: &[i64]) -> Vec<String> {
     tags
 }
 
+/// Read ACC's active weekly restriction deadlines for Codex tile input.
+/// Parameters: state_dir - ACC state directory; now - current epoch seconds.
+/// Returns: accounts disallowed as click sources and cycle destinations.
+fn weekly_restricted_accounts(state_dir: &Path, now: f64) -> HashSet<i64> {
+    eprintln!("state_dir={state_dir:?}, now={now}");
+    let snapshot = fs::read_to_string(state_dir.join("agent_status_snapshot.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let result = snapshot
+        .as_ref()
+        .and_then(|value| value["codex_weekly_restricted"].as_object())
+        .into_iter()
+        .flatten()
+        .filter_map(|(id, reset)| {
+            (reset.is_null() || reset.as_f64().is_some_and(|deadline| deadline > now))
+                .then(|| id.parse::<i64>().ok())
+                .flatten()
+        })
+        .collect();
+    eprintln!("{result:?}");
+    result
+}
+
 /// Decide whether a registry row is a clickable live Codex console.
 /// Parameters: row - one ACC session registry entry; selected - persisted
 ///   selection id; all - cycle every instance; wanted - clicked instance id.
@@ -247,8 +271,21 @@ pub fn cycle_failover_targets(
     eprintln!("mode={mode}, instance_id={instance_id:?}, home={home:?}");
     let (all, wanted) = parse_mode(mode, instance_id)?;
     let state_dir = tracker_state_dir(home);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
+    let restricted = weekly_restricted_accounts(&state_dir, now);
+    if wanted.is_some_and(|id| restricted.contains(&id)) {
+        eprintln!("[]");
+        return Ok(Vec::new());
+    }
     let (accounts, selected) = load_codex_account_registry(home);
-    let mut ids: Vec<i64> = accounts.iter().map(|row| row.id).collect();
+    let mut ids: Vec<i64> = accounts
+        .iter()
+        .map(|row| row.id)
+        .filter(|id| !restricted.contains(id))
+        .collect();
     ids.sort_unstable();
     let registry_path = state_dir.join(REGISTRY_REL);
     let lock_path = state_dir.join(REGISTRY_LOCK_REL);
@@ -292,6 +329,9 @@ pub fn cycle_failover_targets(
             let Some(current) = matched_instance(row, selected, all, wanted) else {
                 continue;
             };
+            if restricted.contains(&current) {
+                continue;
+            }
             if !matched.contains(&current) {
                 matched.push(current);
             }
@@ -320,7 +360,9 @@ pub fn cycle_failover_targets(
                 continue;
             };
             let current_tag = format!("CX{current}");
-            let next = next_by_instance.get(&current).cloned().flatten();
+            let Some(next) = next_by_instance.get(&current) else {
+                continue;
+            };
             let target = store_target(row, &current_tag, next.as_deref());
             records.push(json!({
                 "session_id": row.get("id").cloned().unwrap_or(Value::String(key.clone())),

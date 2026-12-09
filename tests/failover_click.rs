@@ -68,3 +68,63 @@ fn single_click_releases_registry_lock_with_unread_stdout() {
     assert_eq!(document, expected);
     println!("None");
 }
+
+/// Skip floor-blocked destinations and ignore clicks sourced from those tiles.
+/// Parameters: none.
+/// Returns: None after the public click command has cycled and recovered at reset.
+#[test]
+fn weekly_floor_filters_click_sources_and_destinations_until_reset() {
+    println!("parameters=none");
+    let temp = tempfile::tempdir().unwrap();
+    let state = temp.path();
+    fs::create_dir(state.join("sessions")).unwrap();
+    let instances = [1, 2, 3].map(|id| {
+        json!({
+            "id": id, "home": state.join(format!("codex-account-{id}"))
+        })
+    });
+    fs::write(
+        state.join("codex-instances.json"),
+        json!({"selected": 1, "instances": instances}).to_string(),
+    )
+    .unwrap();
+    let registry = state.join("sessions/registry.json");
+    let rows = json!({"sessions": {
+        "one": {"id": "one", "kind": "codex", "tmux_name": "acc-one",
+                "launch_env": {"ACC_CODEX_INSTANCE": "1"}},
+        "two": {"id": "two", "kind": "codex", "tmux_name": "acc-two",
+                "launch_env": {"ACC_CODEX_INSTANCE": "2"}}
+    }});
+    let snapshot = state.join("agent_status_snapshot.json");
+    for (deadline, id, expected) in [
+        (i64::MAX / 2, "2", json!([])),
+        (i64::MAX / 2, "1", json!([3])),
+        (0, "1", json!([2])),
+    ] {
+        fs::write(&registry, rows.to_string()).unwrap();
+        fs::write(
+            &snapshot,
+            json!({"codex_weekly_restricted": {"2": deadline}}).to_string(),
+        )
+        .unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_agentic-cli-status"))
+            .args(["codex-failover-click", "single", id])
+            .env("CODEX_AGENT_TRACKER_STATE_DIR", state)
+            .env("XDG_STATE_HOME", state)
+            .env("HOME", state)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let updates: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+        let targets: Vec<_> = updates
+            .into_iter()
+            .map(|row| row["target"].clone())
+            .collect();
+        assert_eq!(json!(targets), expected, "account {id}, reset {deadline}");
+    }
+    println!("None");
+}
