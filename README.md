@@ -30,6 +30,13 @@ remaining Gemini and Claude/GPT allowances. The details menu shows a live
 countdown and the local calendar date for each known reset. The poller calls
 the installed `agy usage --json` command at most once per minute without making a model request.
 
+While an Antigravity session is running, the poller also estimates when each
+quota window will run out from the retained history of consecutive quota
+reads, using the same adaptive rate estimator as Codex windows, and
+publishes `exhaustion_at`, `exhaustion_seconds` and `exhaustion_state` on
+each window. ACC's AFK dashboard renders that projection on the Antigravity
+row, the same way it does for Codex and Vibe windows.
+
 ## Inspect the installer components
 
 On Ubuntu, list the installer components and their defaults before choosing what to install.
