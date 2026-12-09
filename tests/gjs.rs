@@ -1289,6 +1289,11 @@ fn panel_shows_only_rate_chips_and_merged_total() {
         "rate chip segment is colored inline from the measured peak (hex)"
     );
     assert!(
+        rates.contains("formatUnifiedPanelRateText") && rates.contains("combinedRateSamples")
+            && !source.contains("formatHarnessPanelRateText"),
+        "the panel draws one chip summed across all harnesses, not one chip per harness"
+    );
+    assert!(
         total.contains("segment.set_style") && total.contains("CHIP_TOTAL_COLOR"),
         "merged total chip segment is colored inline in the accent color"
     );
@@ -1771,7 +1776,9 @@ fn harness_rate_strip_formats_counts_and_na() {
         extract_function(&source, "formatHarnessRateText"),
         extract_function(&source, "harnessHasMinuteActivity"),
         extract_function(&source, "harnessRateLines"),
-        extract_function(&source, "formatHarnessPanelRateText"),
+        extract_function(&source, "formatUnifiedPanelRateText"),
+        extract_function(&source, "unifiedPanelRateTotals"),
+        extract_function(&source, "combinedRateSamples"),
         extract_function(&source, "panelHarnessRateRows"),
     ];
     let js = run_gjs(
@@ -1800,9 +1807,23 @@ print(JSON.stringify({
     active: harnessHasMinuteActivity({tokens_per_second: 0, tokens_per_minute: 10}),
     idle: harnessHasMinuteActivity({tokens_per_second: 0, tokens_per_minute: 0, tokens_per_hour: 50}),
     missing: harnessHasMinuteActivity({tokens_per_second: null}),
-    panelLive: formatHarnessPanelRateText({tokens_per_second: 12, tokens_per_minute: 80}),
-    panelMinute: formatHarnessPanelRateText({tokens_per_second: 0, tokens_per_minute: 10}),
-    panelIdle: formatHarnessPanelRateText({tokens_per_second: 0, tokens_per_minute: 0}),
+    unifiedLive: formatUnifiedPanelRateText([
+        {tokens_per_second: 12, tokens_per_minute: 80},
+        {tokens_per_second: 3, tokens_per_minute: 20},
+    ]),
+    unifiedMinute: formatUnifiedPanelRateText([{tokens_per_second: 0, tokens_per_minute: 10}]),
+    unifiedIdle: formatUnifiedPanelRateText([
+        {tokens_per_second: 0, tokens_per_minute: 0},
+        {tokens_per_second: null, tokens_per_minute: null},
+    ]),
+    totals: unifiedPanelRateTotals([
+        {tokens_per_second: 12.5, tokens_per_minute: 80},
+        {tokens_per_second: null, tokens_per_minute: 20},
+    ]),
+    combined: combinedRateSamples(new Map([
+        ['api', [{t: 1, rate: 10}, {t: 2, rate: 5}]],
+        ['codex', [{t: 2, rate: 7}, {t: 3, rate: 1}]],
+    ]), [{kind: 'api'}, {kind: 'codex'}]),
     lines: harnessRateLines({harnessRates: [
         {label: 'Claude', tokens_per_second: 0, tokens_per_minute: 10, tokens_per_hour: 10},
         {label: 'Grok', tokens_per_second: null},
@@ -1827,9 +1848,15 @@ print(JSON.stringify({
     assert_eq!(js["active"], true);
     assert_eq!(js["idle"], false);
     assert_eq!(js["missing"], false);
-    assert_eq!(js["panelLive"], "12/s");
-    assert_eq!(js["panelMinute"], "1/s");
-    assert_eq!(js["panelIdle"], "");
+    assert_eq!(js["unifiedLive"], "15/s", "panel chip sums tok/s across harnesses (12+3)");
+    assert_eq!(js["unifiedMinute"], "1/s", "minute fallback uses the summed tok/min");
+    assert_eq!(js["unifiedIdle"], "", "no chip when every harness is idle");
+    assert_eq!(js["totals"], serde_json::json!({"perSecond": 12.5, "perMinute": 100}));
+    assert_eq!(js["combined"], serde_json::json!([
+        {"t": 1, "rate": 10},
+        {"t": 2, "rate": 12},
+        {"t": 3, "rate": 1},
+    ]), "per-harness samples merge into one time-sorted series");
     let lines = js["lines"].as_array().unwrap();
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0], "Claude 0/s  10/min  10/h");

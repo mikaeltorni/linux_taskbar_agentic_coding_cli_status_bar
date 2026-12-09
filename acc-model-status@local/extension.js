@@ -1,7 +1,8 @@
 /* extension.js — acc-model-status@local
  *
  * GNOME Shell taskbar indicator for Agent Command Center and independent Harbor runs. It renders
- * only the compact tok/s counter of each active harness — color-coded from red at
+ * one compact tok/s counter unified across all active harnesses (the drop-down keeps the
+ * per-harness breakdown) — color-coded from red at
  * 0 to green at the peak of its persisted 15s moving average — and, on its right,
  * a single merged total of currently running agents (omitted when none run).
  *
@@ -774,21 +775,76 @@ function harnessRateLines(payload) {
 }
 
 /**
- * Compact panel rate: live tok/s, or tok/min when the 1s window is 0.
+ * Sum the tok/s and tok/min counters over the minute-active harness rows.
  *
- * @param {object} row - published harness_rates entry.
- * @returns {string} ``12/s``, ``80/m``, or ``''`` when idle.
+ * @param {object[]} rows - minute-active published ``harness_rates`` entries.
+ * @returns {{perSecond: number, perMinute: number}} unified totals; missing,
+ *     non-finite, or negative counters count as 0.
  */
-function formatHarnessPanelRateText(row) {
-    if (!harnessHasMinuteActivity(row))
-        return '';
-    const perSecond = Number(row?.tokens_per_second);
-    if (Number.isFinite(perSecond) && perSecond > 0)
-        return `${formatCompactTokens(perSecond)}/s`;
-    const perMinute = Number(row?.tokens_per_minute);
-    if (Number.isFinite(perMinute) && perMinute > 0)
-        return `${formatCompactTokens(Math.max(1, Math.round(perMinute / 60)))}/s`;
-    return '';
+function unifiedPanelRateTotals(rows) {
+    print(`rows=${rows?.length}`);
+    let perSecond = 0;
+    let perMinute = 0;
+    for (const row of rows || []) {
+        const second = Number(row?.tokens_per_second);
+        const minute = Number(row?.tokens_per_minute);
+        if (Number.isFinite(second) && second > 0)
+            perSecond += second;
+        if (Number.isFinite(minute) && minute > 0)
+            perMinute += minute;
+    }
+    const result = {perSecond, perMinute};
+    print(JSON.stringify(result));
+    return result;
+}
+
+/**
+ * Compact panel text for the single unified token counter: the summed live
+ * tok/s across all active harnesses, or the summed last-minute average when
+ * the 1s window is 0.
+ *
+ * @param {object[]} rows - minute-active published ``harness_rates`` entries.
+ * @returns {string} ``90/s``, or ``''`` when every harness is idle.
+ */
+function formatUnifiedPanelRateText(rows) {
+    print(`rows=${rows?.length}`);
+    const {perSecond, perMinute} = unifiedPanelRateTotals(rows);
+    let result;
+    if (perSecond > 0)
+        result = `${formatCompactTokens(perSecond)}/s`;
+    else if (perMinute > 0)
+        result = `${formatCompactTokens(Math.max(1, Math.round(perMinute / 60)))}/s`;
+    else
+        result = '';
+    print(result);
+    return result;
+}
+
+/**
+ * Merge the persisted per-harness sample series into one combined tok/s
+ * series for the unified chip. Samples recorded in the same refresh share a
+ * timestamp, so summing rates per timestamp yields the total rate over time.
+ *
+ * @param {Map<string, Array<{t: number, rate: number}>>} history - sample store by harness kind.
+ * @param {object[]} rows - minute-active published ``harness_rates`` entries.
+ * @returns {Array<{t: number, rate: number}>} combined samples sorted by time.
+ */
+function combinedRateSamples(history, rows) {
+    print(`rows=${rows?.length}`);
+    const byTime = new Map();
+    for (const row of rows || []) {
+        const kind = String(row?.kind || '');
+        for (const sample of history.get(kind) || []) {
+            if (!Number.isFinite(sample.t) || !Number.isFinite(sample.rate))
+                continue;
+            byTime.set(sample.t, (byTime.get(sample.t) || 0) + sample.rate);
+        }
+    }
+    const result = [...byTime.entries()]
+        .map(([t, rate]) => ({t, rate}))
+        .sort((left, right) => left.t - right.t);
+    print(result.length);
+    return result;
 }
 
 /**
@@ -2447,7 +2503,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         // Completion counts belong to workspace headings in the drop-down.
         const attention = workspaceAttentionCounts(payload);
         if (!retainPanel) {
-            // Token counter(s) first, merged running total on their right.
+            // Unified token counter first, merged running total on its right.
             this._renderPanelHarnessRates(payload, stale);
             this._renderTotalCount(payload, stale);
         }
@@ -3298,38 +3354,39 @@ class AccModelStatusButton extends PanelMenu.Button {
     }
 
     /**
-     * Render the panel token counters: one text-only tok/s chip per harness
-     * with activity in the last minute. No provider logos are drawn.
+     * Render the panel token counter: ONE text-only chip whose tok/s is
+     * unified across every harness with activity in the last minute (the
+     * drop-down menu keeps the per-harness breakdown). No provider logos are
+     * drawn.
      *
      * @param {object} payload - normalized payload with ``harnessRates``.
      * @param {boolean} stale - whether the payload is stale.
-     * @returns {number} how many rate chips were drawn.
+     * @returns {number} 1 when the unified chip was drawn, else 0.
      */
     _renderPanelHarnessRates(payload, stale) {
         print(`stale=${stale}`);
-        let drawn = 0;
-        for (const row of panelHarnessRateRows(payload)) {
-            const rateText = formatHarnessPanelRateText(row);
-            if (!rateText)
-                continue;
-            const perSecond = Number(row.tokens_per_second) || 0;
-            const samples = this._rateHistory.get(String(row.kind || '')) || [];
-            // Color the segment itself: panel labels follow the segment's CSS
-            // color, which is the mechanism that renders in this panel button.
-            const segment = new St.BoxLayout({
-                style_class: `ams-segment${stale ? ' ams-stale' : ''}`,
-            });
-            segment.set_style(`color: ${rateChipColor(perSecond, samples)};`);
-            segment.add_child(new St.Label({
-                text: rateText,
-                style_class: 'ams-rate',
-                y_align: Clutter.ActorAlign.CENTER,
-            }));
-            this._box.add_child(segment);
-            drawn += 1;
+        const rows = panelHarnessRateRows(payload);
+        const rateText = formatUnifiedPanelRateText(rows);
+        if (!rateText) {
+            print(0);
+            return 0;
         }
-        print(drawn);
-        return drawn;
+        const {perSecond} = unifiedPanelRateTotals(rows);
+        const samples = combinedRateSamples(this._rateHistory, rows);
+        // Color the segment itself: panel labels follow the segment's CSS
+        // color, which is the mechanism that renders in this panel button.
+        const segment = new St.BoxLayout({
+            style_class: `ams-segment${stale ? ' ams-stale' : ''}`,
+        });
+        segment.set_style(`color: ${rateChipColor(perSecond, samples)};`);
+        segment.add_child(new St.Label({
+            text: rateText,
+            style_class: 'ams-rate',
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        this._box.add_child(segment);
+        print(1);
+        return 1;
     }
 
     /**
