@@ -791,10 +791,12 @@ fn cx_priority_tile_rendering() {
         "_renderCodexTiles",
     );
     let panel_divider = extract_constant(&source, "PANEL_DIVIDER");
+    let clutter_prefix = extract_constant(&source, "CLUTTER_MARKUP_PREFIX");
     let probe = format!(
         r#"
         const NEUTRAL_COLOR = '#999';
         {panel_divider}
+        {clutter_prefix}
         const Clutter = {{ActorAlign: {{CENTER: 1, FILL: 2}}, BinLayout: class {{}}}};
         const St = {{Widget: class {{
           children = [];
@@ -860,10 +862,12 @@ fn usage_panel_separates_visible_forecast_accounts_and_providers() {
         "_renderCodexTiles",
     );
     let panel_divider = extract_constant(&source, "PANEL_DIVIDER");
+    let clutter_prefix = extract_constant(&source, "CLUTTER_MARKUP_PREFIX");
     let probe = format!(
         r#"
         const NEUTRAL_COLOR = '#999';
         {panel_divider}
+        {clutter_prefix}
         const CLI_TAGS = [['codex', 'CX'], ['claude_code', 'CC'], ['vibe', 'VB']];
         const Clutter = {{ActorAlign: {{CENTER: 1}}}};
         const GLib = {{get_real_time: () => 2000000000}};
@@ -874,7 +878,9 @@ fn usage_panel_separates_visible_forecast_accounts_and_providers() {
         }};
         const St = {{Label}};
         const codexForecastPrefixMarkup = forecast => forecast?.enabled ? '22%-40%' : '';
-        const codexInstanceTileMarkup = instance => 'CX' + instance.id;
+        const colors = ['#7ec8ff', '#9390f4', '#a856e8'];
+        const codexInstanceTileMarkup = instance =>
+          `<span foreground="${{colors[instance.id - 1]}}">CX${{instance.id}}</span>`;
         const flashCodexInstanceChunk = markup => markup;
         const codexInstanceTitle = instance => 'Codex ' + instance.id;
         const readCodexPriority = () => '';
@@ -896,7 +902,7 @@ fn usage_panel_separates_visible_forecast_accounts_and_providers() {
           ['codex', {{remove_all_children: () => {{children.length = 0;}}, add_child: x => children.push(x)}}],
           ['claude_code', new Label()], ['vibe', new Label()],
         ]);
-        const accounts = {{available: true, instances: [{{id: 1}}, {{id: 2}}]}};
+        const accounts = {{available: true, instances: [{{id: 1}}, {{id: 2}}, {{id: 3}}]}};
         const status = (codex, forecast, claude, vibe) => ({{
           codex_reset_forecast: {{enabled: forecast}},
           clis: {{codex, claude_code: {{available: claude, left: 50}}, vibe: {{available: vibe, left: 84}}}},
@@ -907,19 +913,30 @@ fn usage_panel_separates_visible_forecast_accounts_and_providers() {
             !actor.visible ? [] : id === 'codex' ? children.map(tile => tile.markup) : [actor.markup])
             .join('').replace(/<[^>]*>/g, '').trim();
         }};
-        print(JSON.stringify([
-          draw(status(accounts, true, false, true)),
+        const forecastAndAccounts = draw(status(accounts, true, false, true));
+        const accountMarkup = [...button._codexTiles.values()].map(tile => tile.markup);
+        print(JSON.stringify({{accountMarkup, lines: [
+          forecastAndAccounts,
           draw(status(accounts, false, false, false)),
           draw(status(null, true, false, true)),
           draw(status(null, false, true, true)),
-        ]));
+        ]}}));
         "#
     );
+    let result = run_gjs(&[], &probe);
     assert_eq!(
-        run_gjs(&[], &probe),
+        result["accountMarkup"],
         serde_json::json!([
-            "22%-40% | CX1 | CX2 | VB 84",
-            "CX1 | CX2",
+            "\u{200a}<span foreground=\"#7ec8ff\">CX1</span>",
+            "\u{200a}<span foreground=\"#9390f4\">CX2</span>",
+            "\u{200a}<span foreground=\"#a856e8\">CX3</span>"
+        ])
+    );
+    assert_eq!(
+        result["lines"],
+        serde_json::json!([
+            "22%-40% | \u{200a}CX1 | \u{200a}CX2 | \u{200a}CX3 | VB 84",
+            "CX1 | \u{200a}CX2 | \u{200a}CX3",
             "VB 84",
             "CC 50 | VB 84"
         ])

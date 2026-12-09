@@ -82,8 +82,8 @@ const INSTANCE_TAG_LAST_RGB = [0xa8, 0x56, 0xe8];
 const EMPTY_COLOR = '#ff0000';
 const NEUTRAL_COLOR = '#9a9996';
 const PANEL_DIVIDER = `<span foreground="${NEUTRAL_COLOR}"> | </span>`;
-// ClutterText ignores `foreground` on the first glyph (mutter#1324). A hair
-// space before the first colored span makes 24h the second glyph so it paints.
+// ClutterText ignores `foreground` at the start of the label (mutter#1324).
+// A hair space lets the first colored span start after the first glyph.
 const CLUTTER_MARKUP_PREFIX = '\u200A';
 
 // Ordered log levels; everything at or above ACTIVE_LOG_LEVEL is emitted.
@@ -1538,7 +1538,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       let markup = codexInstanceTileMarkup(instance, snapshot, count, nowEpoch);
       if (bright && !instance?.error)
         markup = flashCodexInstanceChunk(markup, instance, snapshot, nowEpoch, this._codexTracking);
-      label.clutter_text.set_markup(markup);
+      label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + markup);
       this._codexTiles.set(id, label);
       if (blocked) {
         const tile = new St.Widget({
