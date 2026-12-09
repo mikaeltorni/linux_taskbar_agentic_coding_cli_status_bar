@@ -100,7 +100,7 @@ Fable) when `/usage` exposes one. **Right-click** the indicator opens a
 details menu with each window's remaining budget, plan, and reset time.
 
 When Agent Command Center's optional weekly floor is enabled, a restricted
-account stays visible in the usage bar with a two-pixel red line at 40% opacity
+account stays visible in the usage bar with a text-height red overlay at 40% opacity
 across its tile. The details menu and click-to-cycle actions omit the account until
 its weekly reset. Set the floor with `acc cx-weekly-floor 5` and remove the saved
 setting with `acc cx-weekly-floor --clear`.
