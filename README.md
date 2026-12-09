@@ -760,8 +760,11 @@ shows how long ago it finished, using the CLI's compact format such as
 completed bar on the same three-second cycle. Opening or focusing the terminal
 acknowledges the completion and leaves the age visible in steady green.
 Starting another task shows its own running clock. The confirmed finish is
-enough to restore the age after a workspace move or extension reload. An
-unknown or invalid finish leaves the age blank.
+enough to restore the age after a workspace move or extension reload. If a
+finished tile has no valid confirmed finish, it shows the time since ACC last
+recorded work in steady gray, as on a restored Mistral Vibe session. Unread
+highlighting requires a confirmed finish. The label stays blank if neither
+timestamp is valid.
 
 The lower right shows the running agent's remaining estimate in 13.5px
 monospace text. The lower left shows the account number when multiple Codex
