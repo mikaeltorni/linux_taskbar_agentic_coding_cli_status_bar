@@ -37,7 +37,7 @@ def strike_rows(marked, unmarked):
     """Find red pixels matching 40% opacity over the same unmarked tile.
 
     Parameters: marked - captured restricted panel; unmarked - panel after the weekly reset.
-    Returns: matching pixel counts per scanline across the width of the stripe.
+    Returns: first and last matching pixel columns for each overlay scanline.
     """
     print(f"marked={marked} unmarked={unmarked}")
     foreground = (255, 60, 60)
@@ -53,7 +53,7 @@ def strike_rows(marked, unmarked):
                    for actual, red, base in zip(painted, foreground, plain)):
                 columns.append(x)
         if len(columns) >= 20 and columns[-1] - columns[0] >= 55:
-            result[y] = len(columns)
+            result[y] = (columns[0], columns[-1])
     print(result)
     return result
 
@@ -121,8 +121,19 @@ try:
     plain_panel = capture_panel()
 
     rows = strike_rows(marked_panel, plain_panel)
-    assert len(rows) == 2 and max(rows) - min(rows) == 1, (
-        f"Expected two adjacent scanlines of 40%-opacity red across CX2, got {rows}"
+    assert rows, "Expected a visible 40%-opacity red overlay over CX2."
+    left = min(bounds[0] for bounds in rows.values())
+    right = max(bounds[1] for bounds in rows.values())
+    glyph_rows = [y for y in range(plain_panel.height) if any(
+        max(plain_panel.getpixel((x, y))) > 125 for x in range(left, right + 1)
+    )]
+    assert glyph_rows
+    # Raster antialiasing can leave the outer ink pixels below the brightness
+    # cutoff. Allow up to two pixels at either edge of the measured glyphs.
+    assert len(rows) == max(rows) - min(rows) + 1
+    assert abs(min(rows) - min(glyph_rows)) <= 2 and abs(max(rows) - max(glyph_rows)) <= 2, (
+        f"Expected a contiguous overlay matching the glyph height. Overlay: {rows}; text: {glyph_rows}"
     )
+
 finally:
     shell.terminate()
