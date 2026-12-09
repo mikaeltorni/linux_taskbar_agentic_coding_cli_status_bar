@@ -1533,6 +1533,9 @@ pub fn poll_once(
         if *cli_id == "vibe" {
             snapshot = forecast_vibe_limits(snapshot, last_cli, home, now);
         }
+        if *cli_id == "antigravity" {
+            snapshot = forecast_antigravity_limits(snapshot, last_cli, home, now);
+        }
         snapshot["enabled"] = json!(true);
         let available = snapshot.get("instances").and_then(Value::as_array)
             .filter(|rows| !rows.is_empty())
@@ -1637,6 +1640,17 @@ fn vibe_forecast_activity(home: &Path, now: f64) -> (Option<f64>, f64) {
     println!("home={home:?}, now={now}");
     let (running, expires) = forecast_activity(home, now, "vibe");
     let result = (running.get("vibe").copied(), expires);
+    println!("{result:?}");
+    result
+}
+
+/// Load the earliest current run for Antigravity sessions.
+/// Parameters: home - user home for resolving tracker state; now - current epoch seconds.
+/// Returns: the earliest Antigravity run start, with the publication expiry epoch.
+fn antigravity_forecast_activity(home: &Path, now: f64) -> (Option<f64>, f64) {
+    println!("home={home:?}, now={now}");
+    let (running, expires) = forecast_activity(home, now, "antigravity");
+    let result = (running.get("antigravity").copied(), expires);
     println!("{result:?}");
     result
 }
@@ -1858,6 +1872,19 @@ fn forecast_vibe_limits(snapshot: Value, previous: Option<&Value>, home: &Path, 
     println!("snapshot={snapshot}, previous={previous:?}, home={home:?}, now={now}");
     let (active_since, expires) = vibe_forecast_activity(home, now);
     let result = forecast_account_limits(snapshot, previous, active_since, expires, now, VIBE_FORECAST_SAMPLE_MAX_AGE);
+    println!("{result}");
+    result
+}
+
+/// Attach usage forecasts to the Antigravity snapshot.
+/// Parameters: snapshot - current Antigravity snapshot; previous - previous Antigravity snapshot; home - user home for resolving tracker state; now - current epoch seconds.
+/// Returns: snapshot with per-window forecast data.
+fn forecast_antigravity_limits(snapshot: Value, previous: Option<&Value>, home: &Path, now: f64) -> Value {
+    println!("snapshot={snapshot}, previous={previous:?}, home={home:?}, now={now}");
+    let (active_since, expires) = antigravity_forecast_activity(home, now);
+    // The managed agy CLI is read at most once per minute, so the Codex
+    // 120-second sample window covers every fresh observation.
+    let result = forecast_account_limits(snapshot, previous, active_since, expires, now, FORECAST_SAMPLE_MAX_AGE);
     println!("{result}");
     result
 }
@@ -2440,6 +2467,55 @@ for method, line in zip(steps, sys.stdin, strict=True):
 
         write_forecast_activity(&sandbox.home, NOW + 310.0, json!([
             {"kind":"vibe", "phase":"DONE", "run_active":false}
+        ]));
+        let idle = poll_once(Some(&sandbox.home), Some(&second), Some(NOW + 310.0), None, None, &PollHooks::default());
+        assert_eq!(window(idle.clone())["exhaustion_state"], "idle");
+        assert!(window(idle)["exhaustion_at"].is_null());
+        println!("None");
+    }
+
+    /// Estimate Antigravity window exhaustion from successive quota reads while an Antigravity session runs.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn public_poll_forecasts_antigravity_exhaustion() {
+        println!("parameters=none");
+        use std::os::unix::fs::PermissionsExt;
+        let sandbox = Sandbox::new();
+        configure(false);
+        let path = sandbox.home.join(".local/share/linux_codex_claude_code_setup/antigravity/agy");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let stub = r#"#!/bin/sh
+[ "$*" = "usage --json" ] || exit 1
+printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"gemini-5h","remaining_fraction":REMAINING,"reset_time":"2026-12-09T03:24:06Z"}]}]}}}'
+"#;
+        let server = |remaining: f64| {
+            fs::write(&path, stub.replace("REMAINING", &remaining.to_string())).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let running = |started: f64| json!([{
+            "kind": "antigravity", "phase": "RUNNING", "run_active": true,
+            "run_started_at": chrono::DateTime::from_timestamp(started as i64, 0).unwrap().to_rfc3339()
+        }]);
+        let window = |status: Value| status["clis"]["antigravity"]["windows"][0].clone();
+
+        server(0.9);
+        write_forecast_activity(&sandbox.home, NOW, running(NOW - 10.0));
+        let first = poll_once(Some(&sandbox.home), None, Some(NOW), None, None, &PollHooks::default());
+        assert_eq!(window(first.clone())["exhaustion_state"], "estimating");
+        assert!(window(first.clone())["exhaustion_at"].is_null());
+
+        server(0.8);
+        write_forecast_activity(&sandbox.home, NOW + 300.0, running(NOW - 10.0));
+        let second = poll_once(Some(&sandbox.home), Some(&first), Some(NOW + 300.0), None, None, &PollHooks::default());
+        let second_window = window(second.clone());
+        assert_eq!(second_window["exhaustion_state"], "active");
+        // 10 points in 300s: the remaining 80 points need 2400s.
+        assert_eq!(second_window["exhaustion_at"], json!(NOW + 2700.0));
+        assert_eq!(second_window["exhaustion_seconds"], json!(2400.0));
+
+        write_forecast_activity(&sandbox.home, NOW + 310.0, json!([
+            {"kind":"antigravity", "phase":"DONE", "run_active":false}
         ]));
         let idle = poll_once(Some(&sandbox.home), Some(&second), Some(NOW + 310.0), None, None, &PollHooks::default());
         assert_eq!(window(idle.clone())["exhaustion_state"], "idle");
