@@ -1244,45 +1244,16 @@ function codexInstanceTitle(instance) {
 }
 
 /**
- * Format the reset deadline, with a live countdown for Antigravity.
- * Parameters: epoch - reset Unix time; label - window label;
- *   now - current Unix time for live countdowns, or null for a fixed deadline.
- * Returns: local reset details or an empty string when no reset is known.
+ * Format an epoch reset time for the details menu in the local timezone.
+ * Parameters: epoch - reset Unix time; label - window label.
+ * Returns: localized reset suffix, or an empty string when no reset is known.
  */
-function resetsText(epoch, label, now = null) {
-  print(`epoch=${epoch}, label=${label}, now=${now}`);
+function resetsText(epoch, label) {
+  print(`epoch=${epoch}, label=${label}`);
   let result = '';
-  if (epoch && now !== null && epoch > now) {
-    const rounded = Math.round(epoch / 60) * 60;
-    const date = GLib.DateTime.new_from_unix_local(rounded).format('%a %d %b %H:%M');
-    const days = Math.floor((epoch - now) / 86400);
-    const remaining = resetCountdown(epoch - days * 86400, now);
-    result = ` — resets in ${days ? `${days}d ` : ''}${remaining} (${date})`;
-  } else if (epoch && now === null) {
+  if (epoch) {
     const reset = label === 'month' ? resetDate(epoch) : resetClock(epoch);
     result = ` — resets ${reset}`;
-  }
-  print(result);
-  return result;
-}
-
-/** Describe a current, measured Codex window projection.
- * Parameters: window - published rate-limit window; now - current epoch seconds.
- * Returns: short forecast text for the account menu, or empty text.
- */
-function exhaustionText(window, now) {
-  print(`window=${JSON.stringify(window)}, now=${now}`);
-  const deadline = window?.exhaustion_at;
-  const expires = window?.exhaustion_valid_until;
-  let result = '';
-  if (Number.isFinite(expires) && expires > now && Number.isFinite(deadline) && deadline > now) {
-    if (window.exhaustion_state === 'after_reset') {
-      result = ' — not expected before reset';
-    } else if (window.exhaustion_state === 'active') {
-      const minutes = Math.ceil((deadline - now) / 60);
-      const hours = Math.floor(minutes / 60);
-      result = hours ? ` — limit in ${hours}h ${minutes % 60}m` : ` — limit in ${minutes}m`;
-    }
   }
   print(result);
   return result;
@@ -1769,8 +1740,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       const monthLike = window.label === 'month' ||
         window.label === 'cursor_models' || window.label === 'other_models';
       const reset = resetPassed(window, nowEpoch)
-        ? '' : resetsText(window.resets_at, monthLike ? 'month' : window.label,
-          name === 'Google Antigravity' ? nowEpoch : null);
+        ? '' : resetsText(window.resets_at, monthLike ? 'month' : window.label);
       const title = name === 'Cursor'
         ? cursorWindowLabel(window.label)
         : codexWindowTitle(window);
@@ -1778,7 +1748,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       item.label.clutter_text.set_markup(
         `   ${GLib.markup_escape_text(title, -1)}: ` +
         `<span foreground="${percentColor(left)}">${left}% left</span>` +
-        GLib.markup_escape_text(reset + (name.startsWith('Codex') && left > 0 ? exhaustionText(window, nowEpoch) : ''), -1));
+        GLib.markup_escape_text(reset, -1));
       this.menu.addMenuItem(item);
     }
     if (name === 'Cursor') {
@@ -1870,7 +1840,7 @@ export default class AgenticCliStatusExtension extends Extension {
     print(null);
   }
 
-  /** Refresh on the configured interval or when a quota projection expires.
+  /** Refresh on the configured interval or when a weekly restriction expires.
    *
    * Parameters: self - extension instance; status - current poller snapshot or null.
    * Returns: None.
@@ -1891,17 +1861,6 @@ export default class AgenticCliStatusExtension extends Extension {
     for (const reset of Object.values(this._button?._codexWeeklyRestrictions ?? {})) {
       if (Number.isFinite(reset) && reset > now)
         delay = Math.min(delay, Math.ceil((reset - now) * 1000));
-    }
-    const codex = status?.clis?.codex;
-    const instances = codex?.instances;
-    const accounts = Array.isArray(instances) && instances.length > 0 ? instances : [codex];
-    for (const account of accounts) {
-      const windows = Array.isArray(account?.windows) ? account.windows : [];
-      for (const window of windows) {
-        const expires = window?.exhaustion_valid_until;
-        if (Number.isFinite(expires) && expires > now)
-          delay = Math.min(delay, Math.ceil((expires - now) * 1000));
-      }
     }
     if (this._timerId)
       GLib.source_remove(this._timerId);

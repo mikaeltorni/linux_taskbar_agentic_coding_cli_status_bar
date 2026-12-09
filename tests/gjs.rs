@@ -222,7 +222,6 @@ fn agentic_results() -> Option<Value> {
         "resetDate",
         "resetCountdown",
         "resetsText",
-        "exhaustionText",
         "resetAvailabilityText",
         "creditBlocked",
         "zeroBalance",
@@ -278,9 +277,6 @@ fn gradient_and_segments() {
         println!("None");
         return;
     };
-    assert_eq!(js["exhaustion_estimate"], " — limit in 8m");
-    assert_eq!(js["exhaustion_unknown"], "");
-    assert_eq!(js["exhaustion_after_reset"], " — not expected before reset");
     assert!(js["forecast_market_counts"][1]["text"]
         .as_str()
         .unwrap()
@@ -3645,11 +3641,11 @@ print(JSON.stringify({initial, prompt, inactive, missing, hover}));
     println!("None");
 }
 
-/// Show only current, measured projections in the Codex popup.
+/// Omit projected exhaustion suffixes from Codex instance popup rows.
 /// Parameters: none.
 /// Returns: None.
 #[test]
-fn codex_menu_hides_projection_for_idle_instances() {
+fn codex_menu_omits_exhaustion_projections() {
     println!("parameters=none");
     let source =
         fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
@@ -3657,10 +3653,12 @@ fn codex_menu_hides_projection_for_idle_instances() {
         &source.replace("\n  _appendMenuSection(", "\n    _appendMenuSection("),
         "_appendMenuSection",
     );
-    let helper = extract_function(&source, "exhaustionText");
+    let mut helpers = Vec::new();
+    if source.contains("function exhaustionText(") {
+        helpers.push(extract_function(&source, "exhaustionText"));
+    }
     let probe = format!(
         r#"
-        {helper}
         const GLib = {{ get_real_time:()=>2000000000, markup_escape_text:s=>s }};
         const PopupMenu = {{PopupMenuItem: class {{ constructor() {{ this.label={{clutter_text:{{set_markup:s=>lines.push(s)}}}}; }} }} }};
         const cliSectionHeading = n=>n, creditDetailText = ()=>'', percentLeft = ()=>80,
@@ -3673,24 +3671,29 @@ fn codex_menu_hides_projection_for_idle_instances() {
           flat:{{exhaustion_state:'estimating'}}, legacy:{{exhaustion_state:'active', exhaustion_seconds:480}},
           afterReset:{{...active, exhaustion_state:'after_reset', exhaustion_seconds:null}}}};
         for (const [name, window] of Object.entries(variants)) {{
-          button._appendMenuSection('Codex',{{windows:[{{label:'5h', ...window}}]}});
+          button._appendMenuSection('Codex [1]',{{windows:[{{label:'5h', ...window}}]}});
           variants[name]=lines.pop();
         }}
         print(JSON.stringify(variants));
     "#
     );
-    let result = run_gjs(&[], &probe);
-    assert!(result["active"].as_str().unwrap().contains("limit in 8m"));
-    for key in ["idle", "expired", "flat", "legacy"] {
+    let result = run_gjs(&helpers, &probe);
+    for key in ["active", "idle", "expired", "flat", "legacy", "afterReset"] {
+        let line = result[key].as_str().unwrap();
         assert!(
-            result[key].as_str().unwrap().ends_with(" — resets later"),
+            !line.contains("limit in") && !line.contains("not expected before reset"),
+            "{key} should omit exhaustion suffix: {line}"
+        );
+        assert_eq!(
+            line,
+            "   5h: <span foreground=\"green\">80% left</span> — resets later",
             "{key}: {result}"
         );
     }
-    assert!(result["afterReset"]
-        .as_str()
-        .unwrap()
-        .contains("not expected before reset"));
+    assert!(
+        !source.contains("function exhaustionText("),
+        "extension.js should not retain unused exhaustionText helper"
+    );
     println!("None");
 }
 
@@ -3738,11 +3741,11 @@ fn status_panel_routes_each_codex_account_to_its_menu() {
     println!("None");
 }
 
-/// Refresh a displayed quota forecast when its validity expires between poll ticks.
+/// Schedule fallback refreshes on restriction deadlines and poll intervals without projection wakeups.
 /// Parameters: none.
 /// Returns: None.
 #[test]
-fn status_panel_refreshes_at_projection_expiry() {
+fn status_panel_schedules_restriction_and_poll_refresh() {
     println!("parameters=none");
     let source =
         fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
@@ -3765,14 +3768,13 @@ fn status_panel_refreshes_at_projection_expiry() {
       const log=()=>{{}};
       class Extension {{ {method} }}
       const extension = new Extension();
+      extension._button = {{_codexWeeklyRestrictions: {{2: 2015}}}};
       const status = {{poll_interval_seconds:600,clis:{{codex:{{instances:[
         {{windows:[{{exhaustion_valid_until:2030}}]}},
         {{windows:[{{exhaustion_valid_until:2010}}]}},
       ]}}}}}};
       extension._scheduleRefresh(status);
-      now=2010;
-      extension._scheduleRefresh(status);
-      now=2030;
+      now=2015;
       extension._scheduleRefresh(status);
       extension._scheduleRefresh({{clis:{{codex:{{instances:{{length:1}}, windows:{{}}}}}}}});
       print(JSON.stringify(timers));
@@ -3780,16 +3782,16 @@ fn status_panel_refreshes_at_projection_expiry() {
     );
     assert_eq!(
         run_gjs(&[], &probe),
-        serde_json::json!([10000, 20000, 600000, 5000])
+        serde_json::json!([15000, 600000, 5000])
     );
     println!("None");
 }
 
-/// Check live countdowns and calendar dates through the Antigravity menu.
+/// Render Google Antigravity popup limit rows in the exact same format as Codex instances.
 /// Parameters: none.
 /// Returns: None.
 #[test]
-fn antigravity_menu_updates_reset_countdown() {
+fn antigravity_menu_matches_codex_limit_format() {
     println!("parameters=none");
     let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
     let method = extract_method(
@@ -3801,30 +3803,67 @@ fn antigravity_menu_updates_reset_countdown() {
         let now = 1796772600;
         const GLib = {{ get_real_time:()=>now*1000000, markup_escape_text:s=>s, DateTime:native.DateTime }};
         const PopupMenu = {{PopupMenuItem: class {{ constructor() {{ this.label={{clutter_text:{{set_markup:s=>lines.push(s)}}}}; }} }} }};
-        const cliSectionHeading = n=>n, creditDetailText = ()=>'', percentLeft = ()=>80,
-          resetPassed = (w, now)=>w.resets_at <= now, codexWindowTitle = w=>w.label,
-          percentColor = ()=>'green';
+        const cliSectionHeading = n=>n, creditDetailText = ()=>'';
         let lines=[]; class Button {{ {method} }}
         const button=new Button(); button.menu={{addMenuItem:()=>{{}}}};
-        const windows = [
-          {{label:'5h', resets_at:now+7200}}, {{label:'week', resets_at:1797386400}},
-          {{label:'Claude/GPT 5h', resets_at:now+7200}}, {{label:'Claude/GPT week', resets_at:1797386400}},
+        const codexWindows = [
+          {{label:'5h', used_percent:20, resets_at:now+7200, exhaustion_state:'active', exhaustion_at:now+480, exhaustion_valid_until:now+20}},
+          {{label:'week', used_percent:35, resets_at:1797386400, exhaustion_state:'after_reset', exhaustion_at:1797390000, exhaustion_valid_until:now+20}},
         ];
-        for (const advance of [0, 60, 7140]) {{
-          now += advance;
-          button._appendMenuSection('Google Antigravity', {{windows}});
-        }}
-        print(JSON.stringify(lines));
+        const antigravityWindows = [
+          {{label:'5h', used_percent:20, resets_at:now+7200}},
+          {{label:'week', used_percent:35, resets_at:1797386400}},
+          {{label:'Claude/GPT 5h', used_percent:20, resets_at:now+7200}},
+          {{label:'Claude/GPT week', used_percent:35, resets_at:1797386400}},
+        ];
+        button._appendMenuSection('Codex [1]', {{windows: codexWindows}});
+        const codex = lines.splice(0);
+        button._appendMenuSection('Google Antigravity', {{windows: antigravityWindows}});
+        const antigravity = lines.splice(0);
+        now += 7200;
+        button._appendMenuSection('Google Antigravity', {{windows: antigravityWindows}});
+        const rolled = lines.splice(0);
+        print(JSON.stringify({{codex, antigravity, rolled}}));
     "#);
-    let helpers = ["resetClock", "resetDate", "resetCountdown", "resetsText"].map(|name| extract_function(&source, name));
-    let result = run_gjs(&helpers, &probe);
-    for index in [0, 2] {
-        assert!(result[index].as_str().unwrap().contains("2h00m"));
-        assert!(result[index + 4].as_str().unwrap().contains("1h59m"));
-        assert!(!result[index + 8].as_str().unwrap().contains("resets"));
+    let constants = ["GRADIENT_FULL_RGB", "GRADIENT_MID_RGB", "GRADIENT_LOW_RGB", "EMPTY_COLOR"]
+        .map(|name| extract_constant(&source, name));
+    let mut snippets: Vec<String> = constants.into();
+    for name in [
+        "resetPassed",
+        "percentLeft",
+        "percentColor",
+        "resetClock",
+        "resetDate",
+        "resetCountdown",
+        "resetsText",
+        "codexWindowTitle",
+    ] {
+        snippets.push(extract_function(&source, name));
     }
-    for index in [1, 3] {
-        assert!(result[index].as_str().unwrap().contains("16 Dec"));
+    if source.contains("function exhaustionText(") {
+        snippets.push(extract_function(&source, "exhaustionText"));
+    }
+    let result = run_gjs(&snippets, &probe);
+    let codex_5h = result["codex"][0].as_str().unwrap();
+    let codex_week = result["codex"][1].as_str().unwrap();
+    let ag_5h = result["antigravity"][0].as_str().unwrap();
+    let ag_week = result["antigravity"][1].as_str().unwrap();
+    let ag_3p_5h = result["antigravity"][2].as_str().unwrap();
+    let ag_3p_week = result["antigravity"][3].as_str().unwrap();
+    assert_eq!(ag_5h, codex_5h);
+    assert_eq!(ag_week, codex_week);
+    assert_eq!(ag_3p_5h, codex_5h.replacen("5h:", "Claude/GPT 5h:", 1));
+    assert_eq!(ag_3p_week, codex_week.replacen("week:", "Claude/GPT week:", 1));
+    for line in [codex_5h, codex_week, ag_5h, ag_week, ag_3p_5h, ag_3p_week] {
+        assert!(line.contains(" — resets "), "expected reset clock in {line}");
+        assert!(!line.contains("resets in"), "unexpected live countdown in {line}");
+        assert!(!line.contains("limit in"), "unexpected limit projection in {line}");
+        assert!(!line.contains("not expected before reset"), "unexpected projection text in {line}");
+    }
+    for index in [0, 2] {
+        let rolled = result["rolled"][index].as_str().unwrap();
+        assert!(rolled.contains("100% left"), "rolled window should replenish: {rolled}");
+        assert!(!rolled.contains("resets"), "rolled window should drop old reset: {rolled}");
     }
     println!("None");
 }
