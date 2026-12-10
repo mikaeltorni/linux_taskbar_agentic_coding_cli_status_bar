@@ -1567,6 +1567,8 @@ const VIBE_FORECAST_SAMPLE_MAX_AGE: f64 = 700.0;
 const FORECAST_HISTORY_MAX_SAMPLES: usize = 240;
 /// Maximum age of retained usage history within the current run.
 const FORECAST_HISTORY_MAX_AGE: f64 = 6.0 * 3600.0;
+/// Tolerance in seconds when matching the same reset window across sources or API jitter.
+const FORECAST_RESET_MATCH_TOLERANCE: f64 = 90.0;
 /// Minimum intervals before the newest one is compared against the established rate for change detection.
 const FORECAST_MIN_RECENT_INTERVALS: usize = 2;
 /// Newest-interval to established-rate ratio outside this band is a sudden change.
@@ -1754,6 +1756,17 @@ fn adaptive_burn_rate(history: &[(f64, f64)]) -> (Option<f64>, bool) {
     result
 }
 
+/// Check whether a prior window snapshot belongs to the same rate-limit window.
+/// Parameters: prior - previous window JSON; label - current window label; reset - current reset epoch seconds.
+/// Returns: true when the label matches and the reset instant is within the jitter tolerance.
+fn same_reset_window(prior: &Value, label: &Value, reset: f64) -> bool {
+    println!("prior={prior}, label={label}, reset={reset}");
+    let result = prior["label"] == *label
+        && prior["resets_at"].as_f64().is_some_and(|prior_reset| (prior_reset - reset).abs() <= FORECAST_RESET_MATCH_TOLERANCE);
+    println!("{result}");
+    result
+}
+
 /// Classify recent usage and estimate exhaustion independently for each account window.
 /// Parameters: account - current account snapshot; previous - previous account with the same identity; active_since - earliest currently running turn for this account; activity_expires - tracker publication expiry; now - current epoch seconds; sample_max_age - maximum usable gap between usage observations for this CLI.
 /// Returns: account snapshot with expiring flat-rate or forecast metadata when measured.
@@ -1768,8 +1781,7 @@ fn forecast_account_limits(
     println!("account={account}, previous={previous:?}, active_since={active_since:?}, activity_expires={activity_expires}, now={now}, sample_max_age={sample_max_age}");
     let observed = account["observed_at"].as_f64().unwrap_or(0.0);
     let stale = account["stale"] == true;
-    let prior_windows = previous.filter(|row| row["source"] == account["source"])
-        .and_then(|row| row["windows"].as_array());
+    let prior_windows = previous.and_then(|row| row["windows"].as_array());
     let sample_start = active_since.filter(|started| {
         !stale && observed >= *started && observed <= now && now - observed < sample_max_age
     });
@@ -1779,7 +1791,11 @@ fn forecast_account_limits(
             let used = window["used_percent"].as_f64().filter(|value| (0.0..100.0).contains(value));
             let mut sample = Value::Null;
             let mut baseline = Value::Null;
-            let mut history: Vec<(f64, f64)> = Vec::new();
+            let prior = reset.and_then(|reset| {
+                prior_windows.and_then(|rows| rows.iter().find(|row| same_reset_window(row, &window["label"], reset)))
+            });
+            let mut history: Vec<(f64, f64)> = prior.map(parse_usage_history).unwrap_or_default();
+            history.retain(|(at, _)| *at <= now && now - *at <= FORECAST_HISTORY_MAX_AGE);
             let mut deadline = None;
             let mut valid_until = None;
             let mut rate = None;
@@ -1787,15 +1803,7 @@ fn forecast_account_limits(
             let mut state = if active_since.is_none() { "idle" } else if stale { "stale" } else { "estimating" };
             if let (Some(started), Some(reset), Some(used)) = (sample_start, reset, used) {
                 sample = json!({"used_percent": used, "observed_at": observed});
-                let prior = prior_windows.and_then(|rows| rows.iter().find(|row| {
-                    row["label"] == window["label"] && row["resets_at"].as_f64() == Some(reset)
-                }));
-                history = retain_usage_history(
-                    prior.map(parse_usage_history).unwrap_or_default(),
-                    (observed, used),
-                    started,
-                    now,
-                );
+                history = retain_usage_history(history, (observed, used), started, now);
                 let intervals = interval_rates(&history);
                 let flat = intervals.last().is_some_and(|(_, latest)| *latest <= 0.0);
                 let (adaptive, detected) = adaptive_burn_rate(&history);
@@ -2942,6 +2950,81 @@ printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{
         assert!((fifth_seconds - 26.5475).abs() < 0.01, "fifth_seconds={fifth_seconds}");
         assert!(fifth_seconds < fourth_seconds, "fifth_seconds={fifth_seconds}");
         assert_eq!(history_len(fifth.clone()), 5);
+        println!("None");
+    }
+
+    /// Preserve observed-rate history across transient idle dips, small reset-time jitter and source switches, while restarting on new runs and real resets.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn public_poll_preserves_observed_rate_across_transient_gaps() {
+        println!("parameters=none");
+        let sandbox = Sandbox::new();
+        configure(false);
+        let account_home = sandbox.home.join(".codex");
+        write_instance_registry(&sandbox.home, &[(1, account_home.clone())], 1);
+        fs::create_dir_all(&account_home).unwrap();
+        fs::write(account_home.join("auth.json"), json!({"tokens":{"account_id":"account-one"}}).to_string()).unwrap();
+        let hooks_with = |used: f64, reset: f64| PollHooks {
+            codex_metadata_reader: Some(Arc::new(move |_, _| Ok(json!({
+                "resets_available": 1,
+                "timer_windows": [{"label": "5h", "used_percent": used, "resets_at": reset}]
+            })))),
+            ..PollHooks::default()
+        };
+        let running = |started: f64| json!([{
+            "kind": "codex", "codex_instance": "1", "phase": "RUNNING", "run_active": true,
+            "run_started_at": chrono::DateTime::from_timestamp(started as i64, 0).unwrap().to_rfc3339()
+        }]);
+        let window = |status: &Value| status["clis"]["codex"]["instances"][0]["windows"][0].clone();
+        let history_len = |status: &Value| window(status)["usage_history"].as_array().map(|rows| rows.len()).unwrap_or(0);
+
+        write_forecast_activity(&sandbox.home, NOW, running(NOW - 10.0));
+        let first = poll_once(Some(&sandbox.home), None, Some(NOW), None, None, &hooks_with(10.0, NOW + 10_000.0));
+        assert_eq!(window(&first)["exhaustion_state"], "estimating");
+
+        write_forecast_activity(&sandbox.home, NOW + 60.0, running(NOW - 10.0));
+        let second = poll_once(Some(&sandbox.home), Some(&first), Some(NOW + 60.0), None, None, &hooks_with(20.0, NOW + 10_000.0));
+        assert_eq!(window(&second)["exhaustion_state"], "active");
+        assert_eq!(window(&second)["exhaustion_seconds"], json!(480.0));
+        assert_eq!(history_len(&second), 2);
+
+        // Brief inactive dip between turns must report idle without wiping the run's retained history.
+        write_forecast_activity(&sandbox.home, NOW + 65.0, json!([
+            {"kind": "codex", "codex_instance": "1", "phase": "DONE", "run_active": false}
+        ]));
+        let dipped = poll_once(Some(&sandbox.home), Some(&second), Some(NOW + 65.0), None, None, &hooks_with(20.0, NOW + 10_000.0));
+        assert_eq!(window(&dipped)["exhaustion_state"], "idle");
+        assert!(window(&dipped)["exhaustion_at"].is_null());
+        assert_eq!(history_len(&dipped), 2);
+
+        // Same run back on the next tick immediately restores the active projection.
+        write_forecast_activity(&sandbox.home, NOW + 70.0, running(NOW - 10.0));
+        let recovered = poll_once(Some(&sandbox.home), Some(&dipped), Some(NOW + 70.0), None, None, &hooks_with(20.0, NOW + 10_000.0));
+        assert_eq!(window(&recovered)["exhaustion_state"], "active");
+        assert_eq!(window(&recovered)["exhaustion_seconds"], json!(470.0));
+        assert_eq!(history_len(&recovered), 2);
+
+        // Small resets_at jitter (e.g. 13s) and a prior source difference (tmux_pane -> codex_metadata) keep history intact.
+        let mut prior_pane = recovered.clone();
+        prior_pane["clis"]["codex"]["instances"][0]["source"] = json!("tmux_pane");
+        prior_pane["clis"]["codex"]["instances"][0]["windows"][0]["resets_at"] = json!(NOW + 10_000.0);
+        write_forecast_activity(&sandbox.home, NOW + 120.0, running(NOW - 10.0));
+        let jittered = poll_once(Some(&sandbox.home), Some(&prior_pane), Some(NOW + 120.0), None, None, &hooks_with(30.0, NOW + 10_013.0));
+        assert_eq!(window(&jittered)["exhaustion_state"], "active");
+        assert_eq!(history_len(&jittered), 3);
+
+        // A genuinely new run still drops earlier-run samples and starts in estimating.
+        write_forecast_activity(&sandbox.home, NOW + 180.0, running(NOW + 150.0));
+        let new_run = poll_once(Some(&sandbox.home), Some(&jittered), Some(NOW + 180.0), None, None, &hooks_with(40.0, NOW + 10_013.0));
+        assert_eq!(window(&new_run)["exhaustion_state"], "estimating");
+        assert_eq!(history_len(&new_run), 1);
+
+        // A real window rollover (resets_at jumping by hours) still restarts history.
+        write_forecast_activity(&sandbox.home, NOW + 240.0, running(NOW - 10.0));
+        let rolled = poll_once(Some(&sandbox.home), Some(&jittered), Some(NOW + 240.0), None, None, &hooks_with(5.0, NOW + 28_000.0));
+        assert_eq!(window(&rolled)["exhaustion_state"], "estimating");
+        assert_eq!(history_len(&rolled), 1);
         println!("None");
     }
 
