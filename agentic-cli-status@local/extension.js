@@ -842,14 +842,19 @@ function failoverTargetMarkup(target) {
 /**
  * Render one clickable Codex instance tile, e.g. "CX2 43·57→CX1".
  *
+ * A blocked (red weekly-strike) tile is not clickable and has no live console
+ * to fail over, so its failover arrow is omitted to reduce clutter.
+ *
  * @param {object} instance - One entry from snapshot.instances (the combined
  *   snapshot itself for single-account installs).
  * @param {object} snapshot - Combined Codex entry from status.json.
  * @param {number} count - How many instances are on the bar.
  * @param {number} [nowEpoch] - Current epoch seconds; injectable for tests.
+ * @param {boolean} [blocked] - True while the instance is weekly-blocked (red
+ *   strike); the failover arrow is then left out.
  * @returns {string} Tile Pango markup.
  */
-function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_real_time() / 1000000) {
+function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_real_time() / 1000000, blocked = false) {
   const id = instance?.id ?? snapshot?.selected ?? 1;
   const base = segmentMarkup(
     `CX${id}`,
@@ -857,7 +862,7 @@ function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_
     nowEpoch,
     instanceTagColor(id, count),
   );
-  const failover = failoverTargetMarkup(instance?.failover_target);
+  const failover = blocked ? '' : failoverTargetMarkup(instance?.failover_target);
   const reserveMarkup = lunaReserveMarkup(
     codexLunaReserveWindow(snapshot, id),
     nowEpoch,
@@ -1506,7 +1511,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       label.connect('notify::hover', () => {
         this._hoveredInstanceId = hoveredTileSelect(this._hoveredInstanceId, id, label.hover);
       });
-      let markup = codexInstanceTileMarkup(instance, snapshot, count, nowEpoch);
+      let markup = codexInstanceTileMarkup(instance, snapshot, count, nowEpoch, blocked);
       if (bright && !instance?.error)
         markup = flashCodexInstanceChunk(markup, instance, snapshot, nowEpoch, this._codexTracking);
       label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + markup);

@@ -692,6 +692,17 @@ fn codex_failover_click_tiles() {
     let plain = js["tile_without_failover"].as_str().unwrap();
     assert!(plain.contains(">CX1 "), "{plain}");
     assert!(!plain.contains("→"), "unexpected failover arrow: {plain}");
+    let blockedTile = js["tile_blocked_hides_failover"].as_str().unwrap();
+    assert!(blockedTile.contains(">CX2 "), "blocked tile tag missing: {blockedTile}");
+    assert!(
+        !blockedTile.contains("→"),
+        "red (blocked) tile must hide the failover arrow: {blockedTile}"
+    );
+    let unblockedTile = js["tile_unblocked_keeps_failover"].as_str().unwrap();
+    assert!(
+        unblockedTile.contains("→CX1"),
+        "unblocked tile must keep the failover arrow: {unblockedTile}"
+    );
     let combined = js["combined_bar_with_failover"].as_str().unwrap();
     assert!(
         combined.contains(">CX2 ") && combined.contains("→CX1"),
