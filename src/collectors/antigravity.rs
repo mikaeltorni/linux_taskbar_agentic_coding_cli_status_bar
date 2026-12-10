@@ -13,6 +13,8 @@ use crate::{
 };
 
 const SOURCE: &str = "antigravity_usage";
+const QUOTA_REFRESH_SECONDS: f64 = 60.0;
+const QUOTA_RETRY_SECONDS: f64 = 10.0;
 
 /// Normalize known quota buckets into ordered bar windows.
 /// Parameters: document - decoded native usage response.
@@ -52,15 +54,20 @@ fn usage_windows(document: &Value) -> Vec<Window> {
     windows
 }
 
-/// Query native quota metadata with a bounded delay between requests.
+/// Query native quotas, retrying unavailable readings before the regular refresh.
 /// Parameters: home - target account home; last - prior snapshot; now - current epoch.
 /// Returns: shared status snapshot for the Antigravity bar segment.
 pub fn collect_antigravity(home: &Path, last: Option<&Value>, now: f64) -> Value {
     println!("home={home:?} last_present={} now={now}", last.is_some());
     if let Some(previous) = last.filter(|entry| entry["source"] == SOURCE) {
+        let delay = if previous["error"].is_string() {
+            QUOTA_RETRY_SECONDS
+        } else {
+            QUOTA_REFRESH_SECONDS
+        };
         if previous["attempted_at"]
             .as_f64()
-            .is_some_and(|at| (0.0..60.0).contains(&(now - at)))
+            .is_some_and(|at| (0.0..delay).contains(&(now - at)))
         {
             println!("{previous}");
             return previous.clone();

@@ -2368,6 +2368,44 @@ printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{
         println!("()");
     }
 
+    /// Recover from an unavailable first login read without waiting a full minute.
+    /// Parameters: none.
+    /// Returns: () after checking the published quota and attempt cadence.
+    #[test]
+    fn poll_once_retries_antigravity_quota_after_startup_failure() {
+        println!("parameters=none");
+        use std::os::unix::fs::PermissionsExt;
+        let sandbox = Sandbox::new();
+        configure(false);
+        let binary = sandbox.home.join(".local/share/linux_codex_claude_code_setup/antigravity/agy");
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::write(&binary, r#"#!/bin/sh
+[ "$*" = "usage --json" ] || exit 2
+[ -f "$HOME/quota-ready" ] || exit 1
+printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"gemini-5h","remaining_fraction":0.75}]}]}}}'
+"#).unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        let hooks = PollHooks::default();
+        let first = poll_once(Some(&sandbox.home), None, Some(NOW), None, None, &hooks);
+        assert_eq!(first["clis"]["antigravity"]["available"], json!(false));
+        fs::write(sandbox.home.join("quota-ready"), "").unwrap();
+        let waiting = poll_once(Some(&sandbox.home), Some(&first), Some(NOW + 5.0), None, None, &hooks);
+        assert_eq!(waiting["clis"]["antigravity"]["attempted_at"], json!(NOW));
+        assert_eq!(waiting["clis"]["antigravity"]["available"], json!(false));
+        let recovered = poll_once(Some(&sandbox.home), Some(&waiting), Some(NOW + 10.0), None, None, &hooks);
+        let quota = &recovered["clis"]["antigravity"];
+        assert_eq!(quota["available"], json!(true));
+        assert_eq!(quota["windows"][0]["used_percent"], json!(25.0));
+        fs::remove_file(sandbox.home.join("quota-ready")).unwrap();
+        let cached = poll_once(Some(&sandbox.home), Some(&recovered), Some(NOW + 69.0), None, None, &hooks);
+        assert_eq!(cached["clis"]["antigravity"]["attempted_at"], json!(NOW + 10.0));
+        assert_eq!(cached["clis"]["antigravity"]["available"], json!(true));
+        let refreshed = poll_once(Some(&sandbox.home), Some(&cached), Some(NOW + 70.0), None, None, &hooks);
+        assert_eq!(refreshed["clis"]["antigravity"]["attempted_at"], json!(NOW + 70.0));
+        assert_eq!(refreshed["clis"]["antigravity"]["available"], json!(false));
+        println!("()");
+    }
+
     #[test]
     fn poll_once_publishes_vibe_monthly_usage_from_prompt_free_rpc() {
         // Publish the monthly balance through the regular status producer.
