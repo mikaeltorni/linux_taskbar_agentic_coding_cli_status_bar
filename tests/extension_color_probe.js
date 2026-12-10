@@ -379,6 +379,22 @@ const results = {
   tile_without_failover: codexInstanceTileMarkup(
     {id: 1, windows: [{label: '5h', used_percent: 43, resets_at: NOW + 3600}]},
     {selected: 1}, 1, NOW),
+  tile_blocked_hides_failover: codexInstanceTileMarkup(
+    {id: 2, label: 'main', failover_target: 1,
+      windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},
+    {selected: 2, instances: [
+      {id: 1, windows: [{label: '5h', used_percent: 43, resets_at: NOW + 3600}]},
+      {id: 2, windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},
+    ]},
+    2, NOW, true),
+  tile_unblocked_keeps_failover: codexInstanceTileMarkup(
+    {id: 2, label: 'main', failover_target: 1,
+      windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},
+    {selected: 2, instances: [
+      {id: 1, windows: [{label: '5h', used_percent: 43, resets_at: NOW + 3600}]},
+      {id: 2, windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},
+    ]},
+    2, NOW, false),
   combined_bar_with_failover: codexBarMarkup('CX', {
     selected: 2,
     instances: [
