@@ -28,8 +28,10 @@ bash install.sh --uninstall antigravity_monitor
 The `AG` segment appears after a successful account quota read. It shows
 remaining Gemini and Claude/GPT allowances. The details menu formats each
 window's remaining percentage and local reset weekday and time in the same
-format as Codex account windows. The poller calls
-the installed `agy usage --json` command at most once per minute without making a model request.
+format as Codex account windows. The poller calls the installed
+`agy usage --json` command for account metadata. It refreshes a successful
+reading once per minute and can retry an unavailable reading after ten
+seconds, including at login.
 
 While an Antigravity session is running, the poller also estimates when each
 quota window will run out from the retained history of consecutive quota
