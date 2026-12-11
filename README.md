@@ -105,7 +105,9 @@ details menu with each window's remaining budget, plan, and reset time.
 When Agent Command Center's optional weekly floor is enabled, a restricted
 account stays visible in the usage bar with a text-height red overlay at 40% opacity
 across its tile. The details menu and click-to-cycle actions omit the account until
-its weekly reset. Set the floor with `acc cx-weekly-floor 5` and remove the saved
+its weekly reset, and the red tile shows no failover arrow (`→CXn`), since a
+restricted instance has no live console to fail over. Set the floor with
+`acc cx-weekly-floor 5` and remove the saved
 setting with `acc cx-weekly-floor --clear`.
 
 Each Codex account is its own clickable tile. **Hover** a `CXN` tile first
