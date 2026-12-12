@@ -266,6 +266,20 @@ check(brandCell.clip_to_allocation && brandLogo.icon_size === brandCell.width &&
     !brandLogo.reactive && brandLogo.opacity > 0 && brandLogo.opacity < 128,
     'full-cell artwork spans the time labels while staying within the cell and subdued');
 check(brandLogo.visible && brandBar.draws.at(-1).color[3] === .22, 'empty bar reveals the mark through the track');
+brandAgent.category_color = '4ade80';
+button._updatePanelProgress({providers: [brandProvider]}, false);
+check(brandLogo.style === 'color: #4ade80;' && brandLogo.opacity > 62 && brandLogo.opacity < 128,
+    'late feature classification colors the existing logo');
+const categoryOpacity = brandLogo.opacity;
+brandAgent.category_color = 'f87171';
+button._updatePanelProgress({providers: [brandProvider]}, true);
+check(brandLogo.style === 'color: #f87171;' && brandLogo.opacity < categoryOpacity,
+    'stale bugfix logo retains its tint while dimmed');
+for (const value of ['ffffff; background: red', undefined]) {
+    brandAgent.category_color = value;
+    button._updatePanelProgress({providers: [brandProvider]}, false);
+    check(!brandLogo.style && brandLogo.opacity === 62, 'unclassified logos restore neutral styling');
+}
 brandAgent.kind = brandProvider.kind = 'vibe';
 brandProvider.icon = 'acc-provider-generic-symbolic';
 brandAgent.workflow = {available: false};

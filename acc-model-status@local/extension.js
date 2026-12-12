@@ -4486,7 +4486,11 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
             bar._amsLogoName = icon;
         }
         bar._amsLogo.visible = true;
-        bar._amsLogo.opacity = entryStale ? 31 : 62;
+        const color = entry.agent.category_color;
+        const tinted = typeof color === 'string' && /^[0-9a-f]{6}$/i.test(color);
+        bar._amsLogo.style = tinted ? `color: #${color};` : null;
+        const logoOpacity = tinted ? 104 : 62;
+        bar._amsLogo.opacity = entryStale ? logoOpacity / 2 : logoOpacity;
         cell.can_focus = Number.isInteger(entry.agent.windowSequence);
         cell.track_hover = cell.can_focus;
         const estimate = bar._amsEstimateLabel;
