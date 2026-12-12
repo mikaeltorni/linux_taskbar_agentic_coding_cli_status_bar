@@ -1066,6 +1066,93 @@ agentic-cli-status --once --no-tmux-refresh          # metadata/local refresh wi
 journalctl --user -u agentic-cli-status.service      # poller logs (installed)
 ```
 
+### `agentic-cli-status` command reference
+
+| Invocation | Effect |
+| --- | --- |
+| `--once` | Run one poll tick and exit (conflicts with `--daemon`, `--show`). |
+| `--once --no-tmux-refresh` | One tick using local/headless data only, without tmux slash commands. |
+| `--daemon` | Poll at `poll_interval_seconds` until SIGTERM/SIGINT (this is what the systemd unit runs). |
+| `--show` | Print the current `status.json` and exit. |
+| `config-get KEY` | Print one dotted config key's effective value. |
+| `config-set KEY JSON` | Set one dotted config key from a JSON value. |
+| `config-init` | Seed `~/.config/agentic-cli-status/config.json` with defaults when missing. |
+| `has-openrouter-key` | Exit 0 when an OpenRouter management API key is configured. |
+| `register-opencode-plugin PATH` | Register the opencode-go-usage plugin in an `opencode.json`. |
+| `write-opencode-creds PATH WS COOKIE` / `opencode-creds-valid PATH` / `opencode-workspace-id PATH` | Write / validate OpenCode Go credentials; print the stored workspace ID. |
+| `crs setup` | Enable the Cursor spending monitor from `CRS_AUTH_COOKIE` / `CRS_FETCH_INTERVAL_SECONDS` (no TTY). |
+| `write-cursor-creds PATH COOKIE` / `cursor-creds-valid PATH` | Write / validate the Cursor spending session cookie. |
+| `codex-failover-click MODE [ID]` | Cycle a CLI tile's persisted ACC failover destination. `MODE` is `account` (same-provider accounts), `provider`, `provider-5h`, or legacy `single`/`all`; `ID` is a badge like `AG1` or numeric CX id (required except with `all`). |
+
+The sibling `harbor-taskbar` binary observes Harbor job directories:
+`--once`, `--jobs-dir DIR` (repeatable, default `~/jobs`), `--state-dir`
+(default `$XDG_STATE_HOME/harbor-taskbar`), `--proc-root` (default `/proc`),
+`--interval` (default 2 s), `--tts-command` (default `~/.local/bin/agent-tts`).
+
+## Configuration reference
+
+`~/.config/agentic-cli-status/config.json` (seed with `agentic-cli-status
+config-init`, inspect with `config-get`, change with `config-set`) has this
+shape and these defaults:
+
+```json
+{
+  "poll_interval_seconds": 5,
+  "tmux": { "enabled": true, "session": "agentic-cli-status" },
+  "clis": {
+    "codex":         { "enabled": true,  "source": "auto",     "stale_after_seconds": 1800 },
+    "claude_code":   { "enabled": false, "source": "auto",     "stale_after_seconds": 1800, "endpoint_min_interval_seconds": 180 },
+    "grok":          { "enabled": false, "source": "auto",     "stale_after_seconds": 1800 },
+    "opencode_go":   { "enabled": false, "source": "auto",     "stale_after_seconds": 1800, "fetch_min_interval_seconds": 300 },
+    "openrouter":    { "enabled": false, "source": "headless", "stale_after_seconds": 1800, "fetch_min_interval_seconds": 60, "model_slug": "stealth/ox-alpha", "daily_limit": 1000 },
+    "antigravity":   { "enabled": true,  "source": "headless", "stale_after_seconds": 300 },
+    "vibe":          { "enabled": false, "source": "headless", "stale_after_seconds": 1800 },
+    "cursor":        { "enabled": false, "source": "headless", "stale_after_seconds": 1800, "fetch_min_interval_seconds": 30 }
+  },
+  "codex_reset_forecast": { "enabled": true, "stale_after_seconds": 10800, "fetch_min_interval_seconds": 30, "horizon": "24h", "sites": { "<id>": { "enabled": true } } }
+}
+```
+
+`source` is one of `auto` (headless first, tmux fallback), `headless`, or
+`tmux`. Only `codex`, `antigravity`, and the Codex reset forecast are on by
+default; every other CLI is opt-in via its installer component.
+
+API keys and cookies live in `~/.config/agentic-cli-status/.env`
+(`OPENROUTER_MANAGEMENT_API_KEY`), `~/.config/agentic-cli-status/cursor-spending.json`,
+and `~/.config/opencode/opencode-go-usage.json` — all local secret files, never
+committed. The systemd unit `agentic-cli-status.service` loads `.env` via
+`EnvironmentFile=-%h/.config/agentic-cli-status/.env`.
+
+Runtime state is written to `~/.local/state/agentic-cli-status/status.json`
+(the file the GNOME extension watches) and `…/panes/`; Harbor observer state
+lives under `~/.local/state/harbor-taskbar/`.
+
+### ACC model status bar gsettings keys
+
+The optional `model_status_bar` component installs `acc-model-status@local`,
+whose schema `org.gnome.shell.extensions.acc-model-status` has two keys:
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `menu-accelerator` | `['<Alt>Above_Tab']` (Alt+§) | Opens the detailed agent status menu; temporarily taken from GNOME's window-group switcher while the extension is enabled. |
+| `search-accelerator` | `['<Super><Shift>f']` | Opens the taskbar agent search bar; override with `ACC_MODEL_STATUS_SEARCH_HOTKEY`. |
+
+### Panel hotkeys and pointer gestures
+
+| Input | Effect |
+| --- | --- |
+| Left-click a segment/tile | Focus that agent's terminal. |
+| Right-click indicator, or `Alt+§` | Detailed agent status menu. |
+| `Super+Shift+F` | Search bar over live sessions (Up/Down + Enter to focus, Esc to close). |
+| `Super+§` | Cycle through unopened (green-highlighted) completions. |
+| Hover a tile + `F2` / `Shift+F2` | Rename the task / start a blank title (also with Super held). |
+| Hover a tile + `F3` | Open committed-change review. |
+| `F4` `F5` `F6` `F8` `F9` `F10` `F11` `F12` `F7` (with Linux Keyboard Workflows bridging) | Review/completion, handoff confirm, transfer picker, history, account picker, bind directory, archive/delete confirmations, STOPPED batch picker. |
+| `Ctrl`+click a tile | Temporarily hide the instance (recover via the workspace label popup). |
+| `Alt`+click / `Shift`+click / `Ctrl`+click on a model bar | Cross-provider failover / routing priority / unhide (see the model status bar section). |
+| `Super` held over a tile, wheel scroll | Show first/latest prompts from console history; scroll a long prompt. |
+
+
 Repository checkouts log to `.log/` instead of the journal; the GNOME
 extension logs to the Shell journal
 (`journalctl --user -o cat /usr/bin/gnome-shell`, prefix
