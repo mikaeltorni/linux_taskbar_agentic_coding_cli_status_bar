@@ -1807,6 +1807,7 @@ fn live_agent_badge_is_elapsed_clock_not_running() {
         extract_const_block(&source, "PHASE_COLORS"),
         extract_function(&source, "phaseColor"),
         extract_function(&source, "formatRunTimer"),
+        extract_function(&source, "modelCapacityElapsed"),
         extract_function(&source, "taskMarkedDone"),
         extract_function(&source, "displayedPhase"),
         extract_function(&source, "agentPhaseBadgeText"),
@@ -2571,6 +2572,7 @@ fn model_status_compact_workflow_count_precedes_timer() {
         fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
     let snippets = [
         extract_function(&source, "formatRunTimer"),
+        extract_function(&source, "modelCapacityElapsed"),
         extract_function(&source, "taskMarkedDone"),
         extract_function(&source, "displayedPhase"),
         extract_function(&source, "agentPhaseBadgeText"),

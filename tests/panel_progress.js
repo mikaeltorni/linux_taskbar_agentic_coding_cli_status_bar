@@ -165,7 +165,7 @@ const Clutter = {ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8},
     ActorAlign: {CENTER: 0, FILL: 1, END: 2, START: 3}, BinLayout: class {}, FixedLayout: class {},
     GrabState: {KEYBOARD: 1}, EventType: {KEY_PRESS: 1, BUTTON_PRESS: 2},
     KEY_Escape: 27, KEY_Return: 13, KEY_Up: 38, KEY_Down: 40, EVENT_STOP: 1, EVENT_PROPAGATE: 0};
-const snippets = ['phaseColor', 'agentPhaseBadgeText', 'sessionContextPresentation', 'buildTaskProgressLayer',
+const snippets = ['phaseColor', 'formatRunTimer', 'modelCapacityElapsed', 'agentPhaseBadgeText', 'sessionContextPresentation', 'buildTaskProgressLayer',
     'updateTaskProgress', 'completionCommand', 'instanceTagColor', 'codexInstanceLabel', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelAgentAwaitingAnswer', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
     'workspaceSortValue', 'windowDisplaySortValue', 'monitorSortValue', 'compareWorkspaceEntries', 'groupWorkspaceEntries',
     'paintPanelWorkspaceSeparator', 'buildPanelWorkspaceSeparator', 'taskEstimateText',
@@ -1302,6 +1302,26 @@ check(goalTimerOutline.visible && regularTimerBar.strokes.length === 0 && goalTi
 button._updatePanelProgress(null, false);
 Date.now = savedColorDateNow;
 print('PASS: yellow regular runtime, purple goal runtime, retained state transitions and no goal stripe.');
+
+const capacityAgent = {
+    session_id: 'capacity-wait',
+    workspace: 2,
+    phase: 'RATE',
+    run_active: false,
+    model_at_capacity: true,
+    paused_elapsed_seconds: 3287,
+    workflow: {phase_completed: 2, phase_total: 3},
+};
+const capacityProvider = {kind: 'codex', agents: [capacityAgent]};
+button._updatePanelProgress({providers: [capacityProvider]}, false);
+const capacityTimer = button._panelProgressBars.get('capacity-wait')._amsRuntimeLabel;
+const capacityBadge = button._agentMenuItem(capacityAgent, capacityProvider, 1, false)._amsTaskProgress.badge;
+check(capacityTimer.text === '00:54' && capacityBadge.text === '[2/3] RATE · 54:47',
+    `capacity wait keeps its timer on the tile and popup; got ${capacityTimer.text}, ${capacityBadge.text}`);
+button._applyPanelProgressPulse(Date.now() + 3600000);
+check(capacityTimer.visible && capacityTimer.text === '00:54',
+    'capacity clock holds while the model remains unavailable');
+button._updatePanelProgress(null, false);
 
 // A rate-limited launch countdown uses the upper timer and leaves the lower estimate blank.
 const savedResetNow = Date.now;
