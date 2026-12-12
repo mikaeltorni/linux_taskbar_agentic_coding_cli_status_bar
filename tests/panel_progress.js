@@ -544,6 +544,29 @@ button._updatePanelProgress(null, false);
 check(timers.size === 0, 'selection does not start an extra animation source');
 print('PASS: selected instance has a steady full-tile teal border that follows focus changes.');
 
+// A minimized CLI window shades its whole tile with a faint red square and no outline.
+const minimizedAgent = {...a, session_id: 'minimized', minimized: true, workspace: 1, current_workspace: true};
+const openAgent = {...b, session_id: 'open-tile', minimized: false, workspace: 1, current_workspace: true};
+const minimizedPayload = {providers: [{kind: 'codex', agents: [minimizedAgent, openAgent]}]};
+button._updatePanelProgress(minimizedPayload, false);
+const minimizedCell = button._panelProgressBars.get('minimized').get_parent();
+const openCell = button._panelProgressBars.get('open-tile').get_parent();
+check((minimizedCell.styles || []).includes('ams-panel-task-minimized'),
+    'a minimized window paints its tile with the red-background class');
+check(!(openCell.styles || []).includes('ams-panel-task-minimized'),
+    'a visible window keeps its plain tile');
+check(!minimizedCell._amsSelection.visible, 'the minimized tile shows no selection outline');
+check(/\.ams-panel-task-cell\.ams-panel-task-minimized\s*\{[^}]*rgba\(239,\s*68,\s*68,\s*0\.2\)[^}]*border-radius:\s*0;/.test(css),
+    'the minimized style is a 20% red full square');
+check(!/\.ams-panel-task-minimized[^{]*\{[^}]*border:/.test(css), 'the minimized style adds no outline border');
+minimizedAgent.minimized = false;
+button._updatePanelProgress(minimizedPayload, false);
+check(button._panelProgressBars.get('minimized').get_parent() === minimizedCell &&
+    !(minimizedCell.styles || []).includes('ams-panel-task-minimized'),
+    'bringing the window to the desktop clears the red tile on the same actor');
+button._updatePanelProgress(null, false);
+print('PASS: minimized windows get a 20% red full-square tile that clears when restored.');
+
 // State colors must preserve the measured fill and every existing alpha.
 for (const [state, expected] of [
     [{phase: 'RUNNING', run_active: true, goal_active: true}, [137, 133, 81]],
@@ -2216,6 +2239,30 @@ try {
     StateGLib.rmdir(minimizeDir);
 }
 print('PASS: hidden terminals start minimized and stay open after recovery clicks and refresh.');
+
+// Hidden login windows are minimized at login, so their submenu tiles carry the red square by default.
+StateGLib.mkdir_with_parents(minimizeStateFile.get_parent().get_path(), 0o700);
+StateGLib.file_set_contents(minimizeStateFile.get_path(), JSON.stringify(['sub-hidden']));
+currentWindows = [mockWindowActor(301, 'acc-hidden-startup:sub-hidden', true)];
+const subTasks = [{session_id: 'sub-hidden', windowSequence: 301, workspace: 2, phase: 'RUNNING',
+    run_active: true, minimized: true}];
+const subPanel = startMinimizePanel();
+subPanel._updatePanelProgress({providers: [{kind: 'codex', agents: subTasks}]}, false);
+workspaceTarget(subPanel, 2)['button-press-event'](workspaceTarget(subPanel, 2), leftClick);
+const subCell = subPanel._panelProgressBars.get('sub-hidden').get_parent();
+check(subCell.get_parent().style_class === 'ams-panel-recovery-row' &&
+    (subCell.styles || []).includes('ams-panel-task-minimized'),
+    'a hidden login window shows the red square in the hidden-tasks submenu by default');
+subTasks[0].minimized = false;
+subPanel._updatePanelProgress({providers: [{kind: 'codex', agents: subTasks}]}, false);
+check(!(subCell.styles || []).includes('ams-panel-task-minimized'),
+    'raising the hidden window clears the submenu tile shading');
+subPanel._panelProgress.destroy();
+currentWindows = [];
+minimizeStateFile.delete(null);
+minimizeStateFile.get_parent().delete(null);
+StateGLib.rmdir(minimizeDir);
+print('PASS: hidden-at-login minimized windows are red in the submenu until restored.');
 
 // Use the real reconstructed bar and pass its updated task details to the popup owner.
 const completionCalls = [];

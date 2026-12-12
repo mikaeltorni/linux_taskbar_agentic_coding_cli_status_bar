@@ -17,6 +17,7 @@
  *   ams-agent-origin   project/branch the agent runs in (muted)
  *   ams-ws-attn        steady green W<n>:<count> badge for unread completions
  *   ams-ws-attn-current the badge points at the workspace you are already on
+ *   ams-panel-task-minimized faint red full-square fill on a minimized window's tile
  *   ams-agent-unread  steady green glow on each unread agent menu row
  *   ams-harness-rates  per-harness tok/s / tok/min / tok/hour strip at the top
  *   ams-harness-rate   one harness rate line
@@ -263,6 +264,12 @@
 .ams-panel-task-cell:search-selected {
   border-radius: 4px;
   background-color: rgba(255, 255, 255, 0.16);
+}
+
+/* A minimized CLI window shades its whole tile a faint red, full square with no outline. */
+.ams-panel-task-cell.ams-panel-task-minimized {
+  background-color: rgba(239, 68, 68, 0.2);
+  border-radius: 0;
 }
 
 /* Keep the anchored hover details readable above any desktop background. */
