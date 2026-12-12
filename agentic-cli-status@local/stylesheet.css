@@ -23,7 +23,7 @@
   color: #9a9996;
 }
 
-/* A hovered Codex instance tile is the selected click target: only that
+/* A hovered CLI instance tile is the selected click target: only that
    tile highlights (the button itself does not track hover). */
 .acs-tile {
   border-bottom: 2px solid transparent;

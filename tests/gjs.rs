@@ -261,6 +261,9 @@ fn agentic_results() -> Option<Value> {
         .map(|name| extract_constant(&source, name))
         .collect();
     snippets.extend(functions.iter().map(|name| extract_function(&source, name)));
+    let (_, tags) = source.split_once("const CLI_TAGS = [").unwrap();
+    let (tags, _) = tags.split_once("\n];").unwrap();
+    snippets.push(format!("const CLI_TAGS = [{tags}\n];"));
     let probe = include_str!("extension_color_probe.js");
     let result = Some(run_gjs(&snippets, probe));
     println!("{result:?}");
@@ -609,8 +612,8 @@ fn gradient_and_segments() {
     assert!(stylesheet.contains(".acs-forecast-site-label"));
     assert!(stylesheet.contains("max-width: 34em"));
     assert!(source.contains("item.label.clutter_text.set_ellipsize(Pango.EllipsizeMode.END)"));
-    let og_index = source.find("['opencode_go', 'OG']").unwrap();
-    let or_index = source.find("['openrouter', 'OR']").unwrap();
+    let og_index = source.find("['opencode_go', 'OG', 'OC1']").unwrap();
+    let or_index = source.find("['openrouter', 'OR', 'OA1']").unwrap();
     let crs_index = source.find("['cursor', 'CRS']").unwrap();
     assert!(og_index < or_index);
     assert!(or_index < crs_index);
@@ -909,6 +912,8 @@ fn usage_panel_separates_visible_forecast_accounts_and_providers() {
           ['codex', {{remove_all_children: () => {{children.length = 0;}}, add_child: x => children.push(x)}}],
           ['claude_code', new Label()], ['vibe', new Label()],
         ]);
+        for (const id of ['claude_code', 'vibe'])
+          button._segments.get(id)._divider = {{markup: PANEL_DIVIDER}};
         const accounts = {{available: true, instances: [{{id: 1}}, {{id: 2}}, {{id: 3}}]}};
         const status = (codex, forecast, claude, vibe) => ({{
           codex_reset_forecast: {{enabled: forecast}},
@@ -917,7 +922,7 @@ fn usage_panel_separates_visible_forecast_accounts_and_providers() {
         const draw = value => {{
           button.render(value);
           return [...button._segments.entries()].flatMap(([id, actor]) =>
-            !actor.visible ? [] : id === 'codex' ? children.map(tile => tile.markup) : [actor.markup])
+            !actor.visible ? [] : id === 'codex' ? children.map(tile => tile.markup) : [actor._divider.visible ? actor._divider.markup : '', actor.markup])
             .join('').replace(/<[^>]*>/g, '').trim();
         }};
         const forecastAndAccounts = draw(status(accounts, true, false, true));
@@ -942,10 +947,10 @@ fn usage_panel_separates_visible_forecast_accounts_and_providers() {
     assert_eq!(
         result["lines"],
         serde_json::json!([
-            "22%-40% | \u{200a}CX1 | \u{200a}CX2 | \u{200a}CX3 | VB 84",
+            "22%-40% | \u{200a}CX1 | \u{200a}CX2 | \u{200a}CX3 | \u{200a}VB 84",
             "CX1 | \u{200a}CX2 | \u{200a}CX3",
             "VB 84",
-            "CC 50 | VB 84"
+            "CC 50 | \u{200a}VB 84"
         ])
     );
     println!("None");
@@ -1019,6 +1024,20 @@ fn codex_failover_panel_click_routing() {
         assertEq(button.handlePanelClick(mkEvent(1, 0, 2000)), true, 'hover fallback consumed');
         button._hoveredInstanceId = null;
         button._codexStatus = {{clis: {{codex: {{selected: 2}}}}}};
+        // Provider labels use their own badge identities, even with no Codex segment.
+        const vibe = {{visible: true, reactive: true, _failoverTag: 'VB1',
+          get_transformed_position: () => [1460, 4290], get_width: () => 55}};
+        const ag = {{visible: true, reactive: true, _failoverTag: 'AG1',
+          get_transformed_position: () => [1520, 4290], get_width: () => 75}};
+        button._segments.set('vibe', vibe);
+        button._segments.set('antigravity', ag);
+        assertEq(button.handlePanelClick(mkEvent(1, 0, 1480)), true, 'Vibe click consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 0, 1530)), true, 'AG click consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 8, 1530)), true, 'AG Alt-click consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 4, 1480)), true, 'Vibe Ctrl-click consumed');
+        button._segments.get('codex').visible = false;
+        assertEq(button.handlePanelClick(mkEvent(1, 0, 1530)), true, 'AG without Codex consumed');
+        button._segments.get('codex').visible = true;
         // Right-click toggles the details menu instead of any left-click.
         assertEq(button.handlePanelClick(mkEvent(3, 0, 1350)), true, 'right click consumed');
         assertEq(button.menu.toggles, 1, 'right click opened the menu');
@@ -1046,7 +1065,7 @@ fn codex_failover_panel_click_routing() {
     let result = run_gjs(&[], &probe);
     assert_eq!(
         result["calls"],
-        serde_json::json!([["2", false], ["1", true], ["2", true], [2, false], ["2", false], ["2", false]])
+        serde_json::json!([["2", false], ["1", true], ["2", true], [2, false], ["2", false], ["VB1", false], ["AG1", false], ["AG1", true], ["AG1", false], ["2", false]])
     );
     assert_eq!(result["priority"], serde_json::json!(["1", "2", "1", "2"]));
     assert_eq!(result["toggles"], serde_json::json!(2));
@@ -3328,6 +3347,7 @@ fn status_panel_hides_providers_without_verified_usage() {
     let probe = format!(
         r#"
         {availability}
+        const CLUTTER_MARKUP_PREFIX = '';
         const NEUTRAL_COLOR = '#999';
         {panel_divider}
         const GLib = {{get_real_time: () => 2000000000}};

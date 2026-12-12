@@ -12,6 +12,7 @@ class Actor {
         print(`self=${this}, options=${JSON.stringify(options)}`);
         Object.assign(this, options);
         this.children = [];
+        this.clutter_text = {set_markup: markup => { this.markup = markup; }};
         print(null);
     }
     add_child = actor => this.children.push(actor);
@@ -36,10 +37,41 @@ const Parent = GObject.registerClass(class CodexStatusNativeParent extends GObje
         print(null);
     }
 });
-const Button = new Function('GObject', 'PanelMenu', 'Extension', 'St', 'Clutter',
-    `${source}\nreturn AgenticCliStatusButton;`)(GObject, {Button: Parent}, class {},
-    {BoxLayout: Actor, Label: Actor}, {ActorAlign: {CENTER: 0}});
+const {Button, applyRecords} = new Function('GObject', 'PanelMenu', 'Extension', 'St', 'Clutter', 'GLib',
+    `${source}\nreturn {Button: AgenticCliStatusButton, applyRecords: applyFailoverRecords};`)(GObject, {Button: Parent}, class {},
+    {BoxLayout: Actor, Label: Actor}, {ActorAlign: {CENTER: 0}}, {get_real_time: () => 2000000000});
 const button = new Button();
 if (!(button._codexTracking instanceof Map) || button._segments.size !== 8 || !button._segments.has('vibe') || !button._segments.has('antigravity'))
     throw Error('Codex tracking and all status labels must initialize on a native button');
+button._appendMenuSection = () => {};
+button.menu = {removeAll: () => {}, isEmpty: () => true};
+const verified = {enabled: true, available: true, windows: [{label: '5h', used_percent: 5}]};
+const snapshot = {generated_at: 2000, clis: {
+    vibe: {...verified, failover_target: 'CX1'},
+    antigravity: {...verified, failover_target: 'VB1'},
+    claude_code: {...verified},
+    grok: {...verified},
+    opencode_go: {...verified},
+    openrouter: {...verified},
+    cursor: verified,
+}};
+button.render(snapshot);
+const providers = [
+    ['vibe', 'VB1'], ['antigravity', 'AG1'], ['claude_code', 'CC1'],
+    ['grok', 'GK1'], ['opencode_go', 'OC1'], ['openrouter', 'OA1'],
+];
+for (const [provider, badge] of providers) {
+    const tile = button._segments.get(provider);
+    const target = snapshot.clis[provider].failover_target;
+    if (!tile.visible || !tile.track_hover || !tile.reactive || tile._failoverTag !== badge ||
+        (target && !tile.markup.includes(`→${target}`)))
+        throw Error(`${provider} must be an individually hoverable tile with its persisted destination`);
+}
+applyRecords(snapshot, [{from: 'VB1', target: 'AG1'}, {from: 'AG1', target: 0}]);
+button.render(snapshot);
+if (!button._segments.get('vibe').markup.includes('→AG1') ||
+    button._segments.get('antigravity').markup.includes('→'))
+    throw Error('provider arrows must update and clear immediately from click records');
+if (button._segments.get('cursor').reactive)
+    throw Error('Cursor has no ACC transfer source');
 print('PASS: Codex status button initializes on a real GObject parent.');
