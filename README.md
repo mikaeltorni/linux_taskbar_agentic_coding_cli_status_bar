@@ -335,34 +335,29 @@ Clicking or pressing Enter on a source row opens its public page in the
 desktop's default browser. Each source can be disabled with its
 `codex_reset_forecast.sites.<id>.enabled` setting.
 
-The poller publishes a projected limit in `status.json` for a Codex account
-while ACC reports a running agent on that account and recent readings from
-the same reset window show rising usage. A newly started run needs its own
-readings. The projection clears when the account goes idle, an updated
-reading shows flat usage, or the activity or usage data expires. The taskbar
-details menu shows only each window's remaining allowance and local reset
-time, omitting any `limit in` projection suffix; ACC's AFK dashboard and
-`agentic-cli-status --show` consume the published projection fields.
+The poller publishes a projected limit in `status.json` while ACC reports
+a running agent on the account and recent readings from the same reset window
+show measured consumption. A newly started run needs its own readings. The
+projection clears when the account goes idle or the activity or usage data
+expires. The taskbar details menu shows each window's remaining allowance and
+local reset time. ACC's AFK dashboard shows the projection alongside them.
 
-The projection is history-based and adaptive: the poller retains a rolling
-`usage_history` of readings for the account's current reset window (up to 240
-samples or six hours) and estimates the burn rate as an exponentially
-weighted average over the intervals between them. When the newest interval
-deviates from the established rate by more than a factor of 1.75, the change
-is flagged (`usage_rate_change`) and the estimator weights the newest
-interval much more heavily (0.85 instead of 0.3), so a sudden spike or
-slowdown moves the projection quickly; while the rate is stable the long-run
-history smooths out single noisy readings. The window JSON also carries the
-chosen `usage_rate` in percentage points per second.
+The poller retains a rolling `usage_history` for the current reset window (up
+to 240 samples or six hours). It uses an exponentially weighted average to
+estimate the burn rate through the latest increase. If readings then stay
+flat, the estimate spreads that measured consumption over the additional
+elapsed time, slowing the rate and pushing the projected limit later. When
+usage rises again, the estimator adapts to the new readings.
+`usage_rate_change` flags a rate shift of more than a factor of 1.75.
+The window reports `usage_rate` in percentage points per second.
 
 The poller checks on its configured interval (five seconds by default) without
-sending prompts. It uses activity reports up to 30 seconds old and quota readings
-up to two minutes apart. Run `agentic-cli-status --show` to inspect the
-published account windows and available projections. When the newest fresh
-reading from a running account's current window shows equal usage, the JSON
-window reports `exhaustion_state: "flat"` with a freshness deadline in
-`exhaustion_valid_until`. ACC's AFK dashboard uses this state to show an
-observed rate of 0% per hour for that account.
+sending prompts. Codex projections use activity reports up to 30 seconds old
+and quota readings up to two minutes old. Run `agentic-cli-status --show` to
+inspect the published account windows and available projections. When fresh
+readings in the retained history show no increase, the window reports
+`exhaustion_state: "flat"` with a freshness deadline in
+`exhaustion_valid_until`. A measured zero rate has no projected depletion time.
 
 Polymarket is discovered through its public Gamma search API. An open Codex
 reset market appears in the forecast menu with its current Yes prices; weekly
