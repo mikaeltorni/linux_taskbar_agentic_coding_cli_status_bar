@@ -41,16 +41,16 @@ const MAX_REFRESH_SECONDS = 3600;
 const DEFAULT_REFRESH_SECONDS = 5;
 const LOG_PREFIX = '[agentic-cli-status]';
 
-// Short taskbar tags per CLI id, in display order.
+// Display tag and, where supported, ACC's failover badge for each provider.
 const CLI_TAGS = [
   ['codex', 'CX'],
-  ['claude_code', 'CC'],
-  ['grok', 'GK'],
-  ['opencode_go', 'OG'],
-  ['openrouter', 'OR'],
+  ['claude_code', 'CC', 'CC1'],
+  ['grok', 'GK', 'GK1'],
+  ['opencode_go', 'OG', 'OC1'],
+  ['openrouter', 'OR', 'OA1'],
   ['cursor', 'CRS'],
-  ['vibe', 'VB'],
-  ['antigravity', 'AG'],
+  ['vibe', 'VB', 'VB1'],
+  ['antigravity', 'AG', 'AG1'],
 ];
 
 // Poller-side default enablement, mirroring `default_config()` in src/config.rs.
@@ -940,26 +940,30 @@ function codexFailoverClickArgv(poller, instanceId, all) {
  * @returns {object} The same status object with failover_target values updated.
  */
 function applyFailoverRecords(status, records) {
+  print(`status=${status}, records=${JSON.stringify(records)}`);
   const codex = status?.clis?.codex;
-  if (!codex)
-    return status;
-  const instances = Array.isArray(codex.instances) && codex.instances.length
+  const instances = Array.isArray(codex?.instances) && codex.instances.length
     ? codex.instances
-    : [codex];
+    : codex ? [codex] : [];
   const list = Array.isArray(records) ? records : [];
   for (const record of list) {
-    const match = /^CX(\d+)$/.exec(String(record?.from ?? ''));
-    if (!match)
-      continue;
+    const source = record?.from;
+    const match = /^CX(\d+)$/.exec(String(source ?? ''));
     const target = record?.target;
-    const value = Number.isInteger(target) && target > 0
-      ? target
-      : (typeof target === 'string' && target ? target : null);
-    for (const instance of instances) {
-      if (String(instance?.id ?? codex.selected ?? 1) === match[1])
-        instance.failover_target = value;
+    const value = failoverTagText(target) ? target : null;
+    if (match) {
+      for (const instance of instances) {
+        if (String(instance?.id ?? codex.selected ?? 1) === match[1])
+          instance.failover_target = value;
+      }
+    } else {
+      const provider = CLI_TAGS.find(([, , badge]) => badge && badge === source);
+      const snapshot = provider && status?.clis?.[provider[0]];
+      if (snapshot)
+        snapshot.failover_target = value;
     }
   }
+  print(status);
   return status;
 }
 
@@ -1299,8 +1303,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     this._codexTracking = new Map();
     this._codexFlashId = 0;
     this._codexStatus = null;
-    // Each Codex instance gets its own label so left-click can hit-test the
-    // exact CXn tile; the other CLIs keep a single segment label.
+    // The Codex segment groups numbered labels; each other CLI has one tile.
     this._codexTiles = new Map();
     this._box = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER });
     this._segments = new Map();
@@ -1312,11 +1315,18 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         this._box.add_child(tiles);
         continue;
       }
+      const divider = new St.Label({
+        y_align: Clutter.ActorAlign.CENTER,
+      });
+      divider.visible = false;
+      divider.clutter_text.set_markup(PANEL_DIVIDER);
+      this._box.add_child(divider);
       const label = new St.Label({
         text: `${tag} –`,
         y_align: Clutter.ActorAlign.CENTER,
         style_class: 'acs-segment acs-off',
       });
+      label._divider = divider;
       this._segments.set(cliId, label);
       this._box.add_child(label);
     }
@@ -1327,7 +1337,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
   /** Handle one stage-level click that landed on this button.
      *
      * Right-click toggles the details menu; plain left-click cycles the
-     * failover target of the clicked (or hover-selected) Codex instance
+     * failover target of the clicked (or hover-selected) CLI instance
      * through the available accounts (mirroring the CLI-side banner's
      * left-click) and Alt+left-click applies the change to every instance.
      * Ctrl+left-click or Shift+left-click toggles the clicked CX tile’s priority.
@@ -1372,27 +1382,33 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         print(true);
         return true;
       }
-      if (!this._segments.get('codex')?.visible) {
-        // No Codex tiles to cycle: still consume the press so the native
-        // left-click menu cannot open.
-        print(true);
-        return true;
-      }
       const state = event.get_state() ?? 0;
       const all = (state & MOD1_MASK) !== 0;
       const [x] = event.get_coords();
-      const tiles = [...this._codexTiles.entries()].map(([id, label]) => {
+      const codexVisible = this._segments.get('codex')?.visible;
+      const labels = codexVisible ? [...this._codexTiles] : [];
+      for (const [cliId, label] of this._segments) {
+        if (cliId !== 'codex' && label.visible)
+          labels.push([label.reactive ? label._failoverTag : '', label]);
+        if (label._divider?.visible)
+          labels.push(['', label._divider]);
+      }
+      const tiles = labels.map(([id, label]) => {
         const [tx] = label.get_transformed_position();
         return {id, x: tx, width: label.get_width()};
       });
       let instanceId = codexInstanceIdAtX(tiles, x);
-      if (this._blockedCodexAccounts?.has(String(instanceId))) {
+      if (instanceId === '' || this._blockedCodexAccounts?.has(String(instanceId))) {
         print(true);
         return true;
       }
       if (!all && (state & (CONTROL_MASK | SHIFT_MASK)) !== 0) {
-        if (instanceId != null)
+        if (instanceId != null && /^\d+$/.test(instanceId))
           this._runCodexPriorityClick(instanceId);
+        print(true);
+        return true;
+      }
+      if (instanceId == null && !codexVisible) {
         print(true);
         return true;
       }
@@ -1433,7 +1449,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
   }
 
   /** Spawn the failover helper for one taskbar click (fire and forget).
-   * Parameters: self - button instance; instanceId - clicked instance id;
+   * Parameters: self - button instance; instanceId - clicked CX number or CLI badge;
    *   all - true for Alt+left-click (every instance), false for plain left-click.
    * Returns: None.
    */
@@ -1562,8 +1578,11 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     this.menu.removeAll();
     if (!status) {
       // Without a reading no provider has been verified yet.
-      for (const [cliId] of CLI_TAGS)
-        this._segments.get(cliId).visible = false;
+      for (const label of this._segments.values()) {
+        label.visible = false;
+        if (label._divider)
+          label._divider.visible = false;
+      }
       this.menu.addMenuItem(new PopupMenu.PopupMenuItem(
         'Waiting for the agentic-cli-status poller…', { reactive: false }));
       print(null);
@@ -1583,11 +1602,13 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       antigravity: 'Google Antigravity',
     };
     let hasVisibleSegment = false;
-    for (const [cliId, tag] of CLI_TAGS) {
+    for (const [cliId, tag, badge] of CLI_TAGS) {
       const snapshot = cliId === 'codex' ? codexSnapshot : status.clis?.[cliId];
       const label = this._segments.get(cliId);
       if (cliId === 'codex' ? !snapshot : !hasVerifiedUsage(snapshot)) {
         label.visible = false;
+        if (label._divider)
+          label._divider.visible = false;
         continue;
       }
       label.visible = true;
@@ -1598,10 +1619,17 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         const markup = cliId === 'cursor'
           ? cursorBarMarkup(tag, snapshot)
           : segmentMarkup(tag, snapshot);
-        label.clutter_text.set_markup(hasVisibleSegment ? PANEL_DIVIDER + markup : markup);
-        label.style_class = snapshot.stale
-          ? 'acs-segment acs-stale'
-          : 'acs-segment';
+        if (label._divider)
+          label._divider.visible = hasVisibleSegment;
+        const eligible = Boolean(badge && snapshot.enabled === true && snapshot.available === true &&
+          snapshot.authenticated !== false && !snapshot.stale && !snapshot.error);
+        label._failoverTag = badge;
+        label.reactive = eligible;
+        label.track_hover = eligible;
+        label.style_class = 'acs-segment' + (eligible ? ' acs-tile' : '') +
+          (snapshot.stale ? ' acs-stale' : '');
+        const arrow = badge && snapshot.failover_target ? failoverTargetMarkup(snapshot.failover_target) : '';
+        label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + markup + arrow);
       }
       hasVisibleSegment = true;
       if (cliId === 'codex' && Array.isArray(snapshot.instances) &&
@@ -1622,7 +1650,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         continue;
       if (!this.menu.isEmpty())
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-      this._appendMenuSection(names[cliId], snapshot);
+      const target = badge && snapshot.failover_target ? failoverTagText(snapshot.failover_target) : '';
+      this._appendMenuSection(target ? `${names[cliId]} → ${target}` : names[cliId], snapshot);
     }
     print(null);
   }

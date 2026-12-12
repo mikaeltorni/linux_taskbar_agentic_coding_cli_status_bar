@@ -1,19 +1,9 @@
 //! Taskbar click failover: cycle ACC's persisted failover targets.
 //!
-//! The GNOME Shell extension calls `agentic-cli-status codex-failover-click
-//! single <id>` on a left-click of one `CXN` tile and `... all` on
-//! Alt+left-click, mirroring the CLI-side banner (left-click cycles the
-//! clicked console, Alt+left-click applies it to every same-state console).
-//! Destinations cycle through every verified CLI account — `CX1`, `CX2`,
-//! then e.g. `VB1` — the same choice list ACC's `available_cli_instances`
-//! builds from this poller's status.json, so a taskbar click can fail over
-//! past Codex to another provider exactly like the CLI banner. The new target
-//! is written into Agent Command Center's session registry
-//! (`sessions/registry.json`, guarded by the same `sessions/registry.lock`
-//! flock ACC's `locked_registry` takes), so ACC's own `auto_failover_once`
-//! applies the switch (CX-to-CX retarget, or a regular ACC transfer for
-//! another provider) when the ratelimit is hit. Only the target field is
-//! touched; the row and every other field stay byte-identical in meaning.
+//! A taskbar left-click cycles the selected instance's failover destination.
+//! Alt+left-click cycles each source instance independently. The helper
+//! updates ACC's session registry under the same lock as its tracker so
+//! ACC can apply the chosen destination when a quota is exhausted.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
@@ -36,33 +26,42 @@ pub const CLI_FAILOVER_FIELD: &str = "cli_failover_target";
 /// Row field for a numeric Codex id target (legacy form ACC also writes).
 pub const FAILOVER_FIELD: &str = "codex_failover_target";
 
-/// Parse the public mode arguments into an all-instances flag and instance id.
-/// Parameters: mode - `single` or `all`; instance_id - clicked id for `single`.
-/// Returns: Ok((all, Some(id))) for `single`, Ok((true, None)) for `all`.
-/// Err: usage message for anything else.
-fn parse_mode(mode: &str, instance_id: Option<&str>) -> Result<(bool, Option<i64>), String> {
+// Poller status key, ACC registry kind, and ACC identity badge. Keep the
+// order aligned with KIND_TO_CLI in ACC's rate_limit_timer.py.
+pub(crate) const PROVIDER_ACCOUNTS: [(&str, &str, &str); 6] = [
+    ("vibe", "vibe", "VB1"),
+    ("claude_code", "claude", "CC1"),
+    ("grok", "grok", "GK1"),
+    ("opencode_go", "opencode", "OC1"),
+    ("openrouter", "openrouter", "OA1"),
+    ("antigravity", "antigravity", "AG1"),
+];
+
+/// Parse a single account badge (or legacy numeric CX id) or a batch click.
+/// Parameters: mode - single or all; instance_id - selected account operand.
+/// Returns: selected badge, None for all, or a usage error.
+fn parse_mode(mode: &str, instance_id: Option<&str>) -> Result<Option<String>, String> {
     eprintln!("mode={mode}, instance_id={instance_id:?}");
-    let result = match mode {
-        "all" => {
-            if instance_id.is_some() {
-                return Err("all mode takes no instance id".to_string());
+    let result = match (mode, instance_id) {
+        ("all", None) => Ok(None),
+        ("all", Some(_)) => Err("all mode takes no instance id".to_string()),
+        ("single", Some(raw)) => {
+            if PROVIDER_ACCOUNTS.iter().any(|(_, _, badge)| *badge == raw) {
+                Ok(Some(raw.to_string()))
+            } else {
+                raw.strip_prefix("CX")
+                    .unwrap_or(raw)
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|id| *id > 0)
+                    .map(|id| Some(format!("CX{id}")))
+                    .ok_or_else(|| format!("invalid account badge: {raw}"))
             }
-            Ok((true, None))
         }
-        "single" => {
-            let raw = instance_id.ok_or_else(|| {
-                "single mode requires one positive instance id, e.g. single 2".to_string()
-            })?;
-            let id: i64 = raw
-                .parse()
-                .ok()
-                .filter(|id| *id > 0)
-                .ok_or_else(|| format!("invalid instance id: {raw}"))?;
-            Ok((false, Some(id)))
+        ("single", None) => {
+            Err("single mode requires an account badge, e.g. single CX2".to_string())
         }
-        other => Err(format!(
-            "unknown mode '{other}'; usage: codex-failover-click single <id> | all"
-        )),
+        _ => Err("usage: codex-failover-click single <badge or CX id> | all".to_string()),
     };
     eprintln!("{result:?}");
     result
@@ -120,7 +119,7 @@ fn current_instance(row: &Value, selected: i64) -> i64 {
 ///   next - next destination tag, None for off.
 /// Returns: the persisted value (int, string tag, or 0) for the change record.
 fn store_target(row: &mut Value, current: &str, next: Option<&str>) -> Value {
-    eprintln!("row={row}, current={current}, next={next:?}");
+    // The caller holds registry.lock; report change records after unlocking.
     let result = match next {
         Some(tag)
             if current.starts_with("CX")
@@ -145,7 +144,6 @@ fn store_target(row: &mut Value, current: &str, next: Option<&str>) -> Value {
             _ => {}
         }
     }
-    eprintln!("{result}");
     result
 }
 
@@ -159,7 +157,7 @@ fn usable_cli_account(snapshot: &Value) -> bool {
         && snapshot.get("enabled").and_then(Value::as_bool) != Some(false)
         && snapshot.get("authenticated").and_then(Value::as_bool) != Some(false)
         && snapshot.get("stale").and_then(Value::as_bool) != Some(true)
-        && snapshot.get("error").is_none();
+        && snapshot.get("error").is_none_or(Value::is_null);
     eprintln!("{result}");
     result
 }
@@ -173,29 +171,40 @@ fn usable_cli_account(snapshot: &Value) -> bool {
 /// Returns: the ordered destination tags.
 fn available_cli_tags(home: &Path, codex_ids: &[i64]) -> Vec<String> {
     eprintln!("home={home:?}, codex_ids={codex_ids:?}");
-    let mut tags: Vec<String> = codex_ids.iter().map(|id| format!("CX{id}")).collect();
-    if let Ok(text) = fs::read_to_string(crate::poller::status_path(Some(home))) {
-        if let Ok(status) = serde_json::from_str::<Value>(&text) {
-            if let Some(clis) = status.get("clis").and_then(Value::as_object) {
-                // Order mirrors ACC's KIND_TO_CLI (codex first, handled above).
-                for (cli, prefix) in [
-                    ("vibe", "VB"),
-                    ("claude_code", "CC"),
-                    ("grok", "GK"),
-                    ("opencode_go", "OC"),
-                    ("openrouter", "OA"),
-                ] {
-                    let Some(snapshot) = clis.get(cli) else {
-                        continue;
-                    };
-                    if snapshot.get("enabled").and_then(Value::as_bool) != Some(true) {
-                        continue;
-                    }
-                    if usable_cli_account(snapshot) {
-                        tags.push(format!("{prefix}1"));
-                    }
-                }
+    let status = fs::read_to_string(crate::poller::status_path(Some(home)))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .unwrap_or(Value::Null);
+    let clis = &status["clis"];
+    let codex = &clis["codex"];
+    let instances = codex["instances"]
+        .as_array()
+        .filter(|rows| !rows.is_empty());
+    let mut tags: Vec<String> = codex_ids
+        .iter()
+        .copied()
+        .filter(|id| {
+            if let Some(rows) = instances {
+                codex["enabled"] == true
+                    && rows.iter().any(|row| {
+                        row["id"] == *id && row["authenticated"] == true && usable_cli_account(row)
+                    })
+            } else if codex.get("available").is_some() {
+                *id == 1
+                    && codex["enabled"] == true
+                    && codex["authenticated"] == true
+                    && usable_cli_account(codex)
+            } else {
+                // Older callers and status snapshots can only supply the registry.
+                codex["enabled"] != false
             }
+        })
+        .map(|id| format!("CX{id}"))
+        .collect();
+    for (cli, _, badge) in PROVIDER_ACCOUNTS {
+        let snapshot = &clis[cli];
+        if snapshot["enabled"] == true && usable_cli_account(snapshot) {
+            tags.push(badge.to_string());
         }
     }
     eprintln!("{tags:?}");
@@ -225,68 +234,91 @@ fn weekly_restricted_accounts(state_dir: &Path, now: f64) -> HashSet<i64> {
     result
 }
 
-/// Decide whether a registry row is a clickable live Codex console.
-/// Parameters: row - one ACC session registry entry; selected - persisted
-///   selection id; all - cycle every instance; wanted - clicked instance id.
-/// Returns: the row's current instance id when it matches the click, else None.
-fn matched_instance(row: &Value, selected: i64, all: bool, wanted: Option<i64>) -> Option<i64> {
-    if row.get("kind").and_then(Value::as_str) != Some("codex") {
+/// Resolve an active registry row's source account badge.
+/// Parameters: row - registry row; selected - persisted CX selection fallback.
+/// Returns: the source badge, or None for an unsupported or detached row.
+fn live_source_tag(row: &Value, selected: i64) -> Option<String> {
+    // Also called under registry.lock, where printing could block the tracker.
+    let tmux = row["tmux_name"].as_str().unwrap_or("");
+    let moved = row["session_tags"]
+        .as_array()
+        .is_some_and(|tags| tags.iter().any(|tag| tag == TRANSFERRED_SOURCE_SESSION_TAG));
+    if tmux.is_empty() || moved {
         return None;
     }
-    if row
-        .get("tmux_name")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .is_empty()
-    {
-        return None;
+    let kind = row["kind"].as_str()?;
+    if kind == "codex" {
+        let id = current_instance(row, selected);
+        return (id > 0).then(|| format!("CX{id}"));
     }
-    let row_tags = row.get("session_tags").and_then(Value::as_array);
-    if row_tags.is_some_and(|tags| {
-        tags.iter()
-            .any(|tag| tag.as_str() == Some(TRANSFERRED_SOURCE_SESSION_TAG))
-    }) {
-        return None;
-    }
-    let current = current_instance(row, selected);
-    if current <= 0 || (!all && Some(current) != wanted) {
-        return None;
-    }
-    Some(current)
+    PROVIDER_ACCOUNTS
+        .iter()
+        .find(|(_, runtime, _)| *runtime == kind)
+        .map(|(_, _, badge)| badge.to_string())
 }
 
-/// Cycle the failover target of the selected live Codex consoles under the lock.
-/// One next destination is computed per source instance from that instance's
-/// displayed target — the first matched row carrying a target, mirroring the
-/// poller's first-wins arrow — and the same next is stored on every row of the
-/// instance, so rows that disagree still move together and NONE sticks.
-/// Parameters: mode - `single` or `all`; instance_id - clicked id for `single`;
-///   home - user home used to resolve the ACC tracker state dir.
-/// Returns: one record per changed session, or a usage error.
+/// Read the first scheduled destination for each supported non-Codex tile.
+/// Parameters: home - user home used to resolve the ACC registry.
+/// Returns: destination badge tags keyed by source badge.
+pub(crate) fn provider_failover_targets(home: &Path) -> HashMap<String, String> {
+    eprintln!("home={home:?}");
+    let document = fs::read_to_string(tracker_state_dir(home).join(REGISTRY_REL))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .unwrap_or(Value::Null);
+    let mut targets = HashMap::new();
+    if let Some(rows) = document["sessions"].as_object() {
+        for row in rows.values().filter(|row| row["kind"] != "codex") {
+            if let Some(source) = live_source_tag(row, 0) {
+                let target = target_tag(row);
+                if !target.is_empty() && target != source {
+                    targets.entry(source).or_insert(target);
+                }
+            }
+        }
+    }
+    eprintln!("{targets:?}");
+    targets
+}
+
+/// Advance the chosen accounts' schedules under ACC's registry lock.
+/// Parameters: mode - single or all; instance_id - selected badge or legacy CX id;
+///   home - user home used to resolve ACC and poller state.
+/// Returns: one record per affected console, or an error.
 pub fn cycle_failover_targets(
     mode: &str,
     instance_id: Option<&str>,
     home: &Path,
 ) -> Result<Vec<Value>, String> {
     eprintln!("mode={mode}, instance_id={instance_id:?}, home={home:?}");
-    let (all, wanted) = parse_mode(mode, instance_id)?;
+    let wanted = parse_mode(mode, instance_id)?;
     let state_dir = tracker_state_dir(home);
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs_f64();
     let restricted = weekly_restricted_accounts(&state_dir, now);
-    if wanted.is_some_and(|id| restricted.contains(&id)) {
+    let (accounts, selected) = load_codex_account_registry(home);
+    let mut ids: Vec<i64> = if accounts.is_empty() {
+        vec![1]
+    } else {
+        accounts.iter().map(|row| row.id).collect()
+    };
+    ids.retain(|id| !restricted.contains(id));
+    ids.sort_unstable();
+    let tags = available_cli_tags(home, &ids);
+    let sources: HashSet<String> = ids
+        .iter()
+        .map(|id| format!("CX{id}"))
+        .chain(tags.iter().filter(|tag| !tag.starts_with("CX")).cloned())
+        .collect();
+    if wanted
+        .as_ref()
+        .is_some_and(|badge| !sources.contains(badge))
+    {
         eprintln!("[]");
         return Ok(Vec::new());
     }
-    let (accounts, selected) = load_codex_account_registry(home);
-    let mut ids: Vec<i64> = accounts
-        .iter()
-        .map(|row| row.id)
-        .filter(|id| !restricted.contains(id))
-        .collect();
-    ids.sort_unstable();
     let registry_path = state_dir.join(REGISTRY_REL);
     let lock_path = state_dir.join(REGISTRY_LOCK_REL);
     fs::create_dir_all(lock_path.parent().unwrap_or(&state_dir))
@@ -318,57 +350,49 @@ pub fn cycle_failover_targets(
             .get_mut("sessions")
             .and_then(Value::as_object_mut)
             .ok_or_else(|| format!("{} has no sessions object", registry_path.display()))?;
-        let tags = available_cli_tags(home, &ids);
-        // Pass 1: collect the displayed target per source instance — the first
-        // matched row carrying a target other than the instance itself, exactly
-        // what the poller's first-wins `codex_failover_targets` shows on the
-        // tile — and derive one next destination per instance from it.
-        let mut displayed: HashMap<i64, String> = HashMap::new();
-        let mut matched: Vec<i64> = Vec::new();
+        let matching_source = |row: &Value| {
+            live_source_tag(row, selected).filter(|source| {
+                sources.contains(source) && wanted.as_ref().is_none_or(|badge| badge == source)
+            })
+        };
+        // One next destination per source, using the same first non-self
+        // target that the status poller publishes for its arrow.
+        let mut displayed = HashMap::new();
         for row in sessions.values() {
-            let Some(current) = matched_instance(row, selected, all, wanted) else {
+            let Some(source) = matching_source(row) else {
                 continue;
             };
-            if restricted.contains(&current) {
-                continue;
-            }
-            if !matched.contains(&current) {
-                matched.push(current);
-            }
-            let current_tag = format!("CX{current}");
             let target = target_tag(row);
-            if !target.is_empty() && target != current_tag {
-                displayed.entry(current).or_insert(target);
+            let current = displayed.entry(source.clone()).or_insert_with(String::new);
+            if current.is_empty() && target != source {
+                *current = target;
             }
         }
-        let mut next_by_instance: HashMap<i64, Option<String>> = HashMap::new();
-        for current in &matched {
-            let current_tag = format!("CX{current}");
-            let choices: Vec<String> = tags
-                .iter()
-                .filter(|tag| **tag != current_tag)
-                .cloned()
-                .collect();
-            let previous = displayed.get(current).map(String::as_str).unwrap_or("");
-            next_by_instance.insert(*current, next_choice(previous, &choices));
-        }
-        // Pass 2: store the instance's single next destination on every one of
-        // its matched rows, so the arrow the poller shows cannot oscillate.
+        let next_by_source: HashMap<_, _> = displayed
+            .into_iter()
+            .map(|(source, previous)| {
+                let choices: Vec<String> =
+                    tags.iter().filter(|tag| **tag != source).cloned().collect();
+                let next = next_choice(&previous, &choices);
+                (source, next)
+            })
+            .collect();
+
         let mut records = Vec::new();
         for (key, row) in sessions.iter_mut() {
-            let Some(current) = matched_instance(row, selected, all, wanted) else {
+            let Some(source) = matching_source(row) else {
                 continue;
             };
-            let current_tag = format!("CX{current}");
-            let Some(next) = next_by_instance.get(&current) else {
-                continue;
-            };
-            let target = store_target(row, &current_tag, next.as_deref());
+            let next = next_by_source[&source].as_deref();
+            let target = store_target(row, &source, next);
             records.push(json!({
                 "session_id": row.get("id").cloned().unwrap_or(Value::String(key.clone())),
-                "from": current_tag,
+                "from": source,
                 "target": target,
             }));
+        }
+        if records.is_empty() {
+            return Ok(records);
         }
         // Same temp name ACC's locked_registry uses: registry.json -> registry.tmp.
         let tmp = registry_path.with_extension("tmp");
@@ -666,19 +690,36 @@ mod tests {
         }
         let registry = read_registry(&sandbox.home);
         for id in ["cx1-main", "cx1-a", "cx1-b"] {
-            assert!(registry["sessions"][id].get(FAILOVER_FIELD).is_none(), "{id} int field removed");
-            assert!(registry["sessions"][id].get(CLI_FAILOVER_FIELD).is_none(), "{id} tag field removed");
+            assert!(
+                registry["sessions"][id].get(FAILOVER_FIELD).is_none(),
+                "{id} int field removed"
+            );
+            assert!(
+                registry["sessions"][id].get(CLI_FAILOVER_FIELD).is_none(),
+                "{id} tag field removed"
+            );
         }
-        assert!(registry["sessions"]["cx2-a"].get(FAILOVER_FIELD).is_none(), "untouched");
+        assert!(
+            registry["sessions"]["cx2-a"].get(FAILOVER_FIELD).is_none(),
+            "untouched"
+        );
         // Clicking again cycles from off to the first choice on every row.
         let second = cycle_failover_targets("single", Some("1"), &sandbox.home).unwrap();
         assert_eq!(second.len(), 3);
         for record in &second {
-            assert_eq!(record["target"], json!(2), "off -> first choice on all rows");
+            assert_eq!(
+                record["target"],
+                json!(2),
+                "off -> first choice on all rows"
+            );
         }
         let registry = read_registry(&sandbox.home);
         for id in ["cx1-main", "cx1-a", "cx1-b"] {
-            assert_eq!(registry["sessions"][id][FAILOVER_FIELD], json!(2), "{id} back to CX2");
+            assert_eq!(
+                registry["sessions"][id][FAILOVER_FIELD],
+                json!(2),
+                "{id} back to CX2"
+            );
         }
         println!("None");
     }
@@ -702,12 +743,113 @@ mod tests {
         let records = cycle_failover_targets("single", Some("2"), &sandbox.home).unwrap();
         assert_eq!(records.len(), 3);
         for record in &records {
-            assert_eq!(record["target"], json!(0), "displayed CX1 is last choice, so off");
+            assert_eq!(
+                record["target"],
+                json!(0),
+                "displayed CX1 is last choice, so off"
+            );
         }
         let registry = read_registry(&sandbox.home);
         for id in ["cx2-self", "cx2-a", "cx2-b"] {
-            assert!(registry["sessions"][id].get(FAILOVER_FIELD).is_none(), "{id} off");
+            assert!(
+                registry["sessions"][id].get(FAILOVER_FIELD).is_none(),
+                "{id} off"
+            );
         }
+        println!("None");
+    }
+
+    /// Cycle provider and Codex accounts through the public helper without changing unrelated rows.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn quota_tile_sources_cycle_across_cli_kinds() {
+        println!("parameters=none");
+        let sandbox = crate::test_support::Sandbox::new();
+        let home = &sandbox.home;
+        let root = tracker_state_dir(home);
+        fs::create_dir_all(root.join("sessions")).unwrap();
+        let path = root.join(REGISTRY_REL);
+        let rows = json!({"sessions": {
+            "cx": {"kind":"codex","tmux_name":"acc-cx","launch_env":{"ACC_CODEX_INSTANCE":"1"}},
+            "vibe": {"kind":"vibe","tmux_name":"acc-vb"},
+            "ag": {"kind":"antigravity","tmux_name":"acc-ag"},
+            "second-ag": {"kind":"antigravity","tmux_name":"acc-ag-two"},
+            "moved": {"kind":"antigravity","tmux_name":"acc-departed","session_tags":[TRANSFERRED_SOURCE_SESSION_TAG]},
+            "inactive": {"kind":"vibe"},
+            "unavailable": {"kind":"grok","tmux_name":"acc-gk"}
+        }});
+        write_state(home, &rows["sessions"]);
+        let status_path = crate::poller::status_path(Some(home));
+        fs::create_dir_all(status_path.parent().unwrap()).unwrap();
+        let available = json!({"enabled":true,"available":true,"error":null});
+        fs::write(
+            &status_path,
+            json!({"clis": {
+                "codex": {"enabled":true,"instances":[
+                    {"id":1,"available":true,"authenticated":true}, {"id":2,"available":false}
+                ]},
+                "vibe": available, "antigravity": available,
+                "grok": {"enabled":true,"available":true,"stale":true},
+                "cursor": available
+            }})
+            .to_string(),
+        )
+        .unwrap();
+
+        for (source, destination) in [
+            ("VB1", "CX1"),
+            ("AG1", "CX1"),
+            ("CX1", "VB1"),
+            ("CX1", "AG1"),
+        ] {
+            let records = cycle_failover_targets("single", Some(source), home).unwrap();
+            assert!(!records.is_empty(), "{source}");
+            assert!(
+                records
+                    .iter()
+                    .all(|row| row["from"] == source && row["target"] == destination),
+                "{source} -> {destination}: {records:?}"
+            );
+        }
+        let current: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        for (row, target) in [
+            ("cx", "AG1"),
+            ("vibe", "CX1"),
+            ("ag", "CX1"),
+            ("second-ag", "CX1"),
+        ] {
+            assert_eq!(
+                current["sessions"][row][CLI_FAILOVER_FIELD], target,
+                "{row}"
+            );
+        }
+        let all = cycle_failover_targets("all", None, home).unwrap();
+        assert_eq!(all.len(), 4);
+        for (source, target) in [
+            ("CX1", json!(0)),
+            ("VB1", json!("AG1")),
+            ("AG1", json!("VB1")),
+        ] {
+            assert!(
+                all.iter()
+                    .any(|row| row["from"] == source && row["target"] == target),
+                "{source}: {all:?}"
+            );
+        }
+        assert!(cycle_failover_targets("single", Some("CRS1"), home).is_err());
+        assert!(cycle_failover_targets("single", Some("GK1"), home)
+            .unwrap()
+            .is_empty());
+        let final_state: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        for row in ["moved", "inactive", "unavailable"] {
+            assert_eq!(final_state["sessions"][row], rows["sessions"][row], "{row}");
+        }
+        // A primary-only installation can have verified usage before ACC writes
+        // a numbered account registry. The normal CX1 tile still works.
+        fs::remove_file(root.join(crate::collectors::codex::CODEX_INSTANCES_FILE)).unwrap();
+        let primary = cycle_failover_targets("single", Some("1"), home).unwrap();
+        assert_eq!(primary[0]["target"], "VB1");
         println!("None");
     }
 }

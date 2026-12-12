@@ -1453,6 +1453,7 @@ pub fn poll_once(
         "poll_interval_seconds": config["poll_interval_seconds"],
         "clis": {},
     });
+    let provider_targets = crate::failover_click::provider_failover_targets(home);
     for cli_id in CLI_IDS {
         let cli_config = &config["clis"][cli_id];
         if !cli_config["enabled"].as_bool().unwrap_or(false) {
@@ -1547,6 +1548,11 @@ pub fn poll_once(
             if prev_err != snapshot.get("error") {
                 logging::warn(format!("cli {cli_id}: {}", snapshot["error"]));
             }
+        }
+        if let Some((_, _, badge)) = crate::failover_click::PROVIDER_ACCOUNTS.iter()
+            .find(|(cli, _, _)| cli == cli_id)
+        {
+            snapshot["failover_target"] = json!(provider_targets.get(*badge));
         }
         status["clis"][cli_id] = snapshot;
     }
@@ -2368,8 +2374,15 @@ mod tests {
 printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"gemini-5h","remaining_fraction":0.75,"reset_time":"2026-12-09T03:24:06Z"},{"id":"gemini-weekly","remaining_fraction":0.5}]}]}}}'
 "#).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let registry = crate::collectors::codex::tracker_state_dir(&sandbox.home)
+            .join(crate::failover_click::REGISTRY_REL);
+        fs::create_dir_all(registry.parent().unwrap()).unwrap();
+        fs::write(&registry, json!({"sessions": {
+            "ag": {"kind":"antigravity","tmux_name":"acc-ag","cli_failover_target":"CX1"}
+        }}).to_string()).unwrap();
         let status = poll_once(Some(&sandbox.home), None, Some(NOW), None, None, &PollHooks::default());
         let provider = &status["clis"]["antigravity"];
+        assert_eq!(provider["failover_target"], json!("CX1"));
         assert_eq!(provider["windows"][0]["used_percent"], json!(25.0));
         assert_eq!(provider["windows"][1]["label"], json!("week"));
         assert_eq!(provider["windows"][1]["used_percent"], json!(50.0));
