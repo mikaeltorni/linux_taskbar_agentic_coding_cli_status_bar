@@ -587,6 +587,12 @@ instance number and remaining estimate. The logo is clearest through the
 unfilled track. At 100%, the solid fill covers the middle of the logo while
 the artwork remains visible behind the labels. Codex, Vibe and the other
 bundled harnesses use their own artwork.
+ACC supplies the same task color used by the Kitty idle clock. The logo
+uses the six hexadecimal digits in `category_color` and dims when status
+is stale. Missing or invalid colors restore the neutral logo. Green means
+feature, red bug fix, blue documentation, cyan question, amber configuration,
+violet refactor, pink test and silver other. Focus and progress colors stay
+independent.
 Unrecognized harnesses use a generic mark. [Vibe product artwork](https://mistral.ai/products/vibe/)
 Status refreshes reuse the bars so they remain visible throughout the pulse.
 Updates continue while the drop-down is open. An opaque **one-pixel teal
