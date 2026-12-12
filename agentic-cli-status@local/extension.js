@@ -181,6 +181,98 @@ function readCodexPriority() {
 }
 
 /**
+ * Resolve the Agent Command Center tracker state directory.
+ * Parameters: none.
+ * Returns: absolute path to the codex-agent-tracker state root.
+ */
+function trackerStateDir() {
+  return GLib.getenv('CODEX_AGENT_TRACKER_STATE_DIR')?.trim() ||
+    GLib.getenv('AGENT_COMMAND_CENTER_STATE_DIR')?.trim() ||
+    GLib.build_filenamev([GLib.get_home_dir(), '.local', 'state', 'codex-agent-tracker']);
+}
+
+// CLI_TAGS keys whose ACC payload rows use a different kind spelling.
+const CLI_PAYLOAD_KINDS = {claude_code: 'claude', opencode_go: 'opencode'};
+
+/**
+ * Map every taskbar CLI segment to its console window's permanent display id.
+ *
+ * The white digits painted at a CLI terminal's top-left corner come from ACC's
+ * cli_window_ids.json (`display_id`, a counter that starts at 0 and never
+ * recycles). model_status_bar.json carries the agent rows (kind, Codex
+ * instance, note/tmux/session identity) that bind each CLI segment to one of
+ * those windows, so the tile can show the same numeric id instead of the
+ * lettered CLI tag.
+ *
+ * Parameters: ledgerDoc - parsed cli_window_ids.json; payloadDoc - parsed
+ *   model_status_bar.json.
+ * Returns: Map from segment key (`cliId`, or `codex:<id>` for Codex accounts)
+ *   to a positive integer display id.
+ */
+function cliWindowDisplayIds(ledgerDoc, payloadDoc) {
+  print(`ledgerDoc=${ledgerDoc} payloadDoc=${payloadDoc}`);
+  const ids = new Map();
+  const byIdentity = new Map();
+  const windows = Array.isArray(ledgerDoc?.windows) ? ledgerDoc.windows : [];
+  for (const row of windows) {
+    const displayId = Number(row?.display_id);
+    if (!Number.isInteger(displayId) || displayId <= 0)
+      continue;
+    const record = {id: displayId, inProgress: row?.in_progress === true};
+    for (const identity of [row?.note_id, row?.instance_id]) {
+      if (identity)
+        byIdentity.set(String(identity), record);
+    }
+  }
+  const providers = Array.isArray(payloadDoc?.providers) ? payloadDoc.providers : [];
+  for (const provider of providers) {
+    const agents = Array.isArray(provider?.agents) ? provider.agents : [];
+    for (const agent of agents) {
+      const kind = String(agent?.kind || provider?.kind || '');
+      const cliId = CLI_TAGS.find(([id, ,]) => id === kind || CLI_PAYLOAD_KINDS[id] === kind)?.[0];
+      if (!cliId)
+        continue;
+      const key = cliId === 'codex'
+        ? `codex:${Number(agent?.codex_instance) || 1}`
+        : cliId;
+      const record = [agent?.note_id, agent?.tmux_name, agent?.session_id, agent?.instance_id]
+        .map(identity => byIdentity.get(String(identity || '')))
+        .find(value => value && Number.isInteger(value.id) && value.id > 0);
+      if (!record)
+        continue;
+      const existing = ids.get(key);
+      if (!existing || (!existing.inProgress && record.inProgress))
+        ids.set(key, record);
+    }
+  }
+  const result = new Map([...ids].map(([key, record]) => [key, record.id]));
+  print(result);
+  return result;
+}
+
+/**
+ * Read ACC's published CLI window ids and agent rows, best effort.
+ * Parameters: none.
+ * Returns: Map from CLI segment key to display id; empty when ACC is absent.
+ */
+function readCliWindowDisplayIds() {
+  print('parameters=none');
+  let result = new Map();
+  try {
+    const root = trackerStateDir();
+    const readJson = name => {
+      const [ok, bytes] = Gio.File.new_for_path(GLib.build_filenamev([root, name])).load_contents(null);
+      return ok ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+    };
+    result = cliWindowDisplayIds(readJson('cli_window_ids.json'), readJson('model_status_bar.json'));
+  } catch (_error) {
+    // An Agent Command Center installation is optional.
+  }
+  print(result);
+  return result;
+}
+
+/**
  * Resolve the poller's config file path honoring XDG_CONFIG_HOME.
  *
  * @returns {string} Absolute path to config.json.
@@ -882,13 +974,16 @@ function failoverSourceLabel(tag, source, snapshot) {
  * @param {number} [nowEpoch] - Current epoch seconds; injectable for tests.
  * @param {boolean} [blocked] - True while the instance is weekly-blocked (red
  *   strike); the failover arrow is then left out.
+ * @param {?number} [windowId] - permanent CLI window id shown instead of the
+ *   lettered `CXn` tag, when ACC published one for this console.
  * @returns {string} Tile Pango markup.
  */
-function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_real_time() / 1000000, blocked = false) {
+function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_real_time() / 1000000, blocked = false, windowId = null) {
   const id = instance?.id ?? snapshot?.selected ?? 1;
-  const tag = `CX${id}`;
+  const badge = `CX${id}`;
+  const tag = Number.isInteger(windowId) && windowId > 0 ? String(windowId) : badge;
   const base = segmentMarkup(
-    !blocked && instance?.failover_on_5h === true ? failoverSourceLabel(tag, tag, instance) : tag,
+    !blocked && instance?.failover_on_5h === true ? failoverSourceLabel(tag, badge, instance) : tag,
     instance,
     nowEpoch,
     instanceTagColor(id, count),
@@ -1514,11 +1609,12 @@ class AgenticCliStatusButton extends PanelMenu.Button {
   /** Rebuild the per-instance Codex tiles and the forecast prefix in the bar.
    * Parameters: self - button instance; snapshot - Codex CLI entry from
    *   status.json; forecast - the codex_reset_forecast entry; nowEpoch -
-   *   current epoch seconds; bright - current flash phase.
+   *   current epoch seconds; bright - current flash phase; windowIds - optional
+   *   Map from `codex:<id>` to the console window's permanent display id.
    * Returns: None.
    */
-  _renderCodexTiles(snapshot, forecast, nowEpoch, bright) {
-    print(`self=${this}, snapshot=${JSON.stringify(snapshot)}, forecast=${JSON.stringify(forecast)}, nowEpoch=${nowEpoch}, bright=${bright}`);
+  _renderCodexTiles(snapshot, forecast, nowEpoch, bright, windowIds = null) {
+    print(`self=${this}, snapshot=${JSON.stringify(snapshot)}, forecast=${JSON.stringify(forecast)}, nowEpoch=${nowEpoch}, bright=${bright}, windowIds=${windowIds}`);
     const box = this._segments.get('codex');
     box.remove_all_children();
     this._codexTiles.clear();
@@ -1554,7 +1650,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         style_class: 'acs-segment acs-tile' + (instance?.stale ? ' acs-stale' : '') +
           (id === priority && !blocked ? ' acs-cx-priority' : ''),
       });
-      let markup = codexInstanceTileMarkup(instance, snapshot, count, nowEpoch, blocked);
+      let markup = codexInstanceTileMarkup(instance, snapshot, count, nowEpoch, blocked,
+        windowIds?.get(`codex:${id}`) ?? null);
       if (bright && !instance?.error)
         markup = flashCodexInstanceChunk(markup, instance, snapshot, nowEpoch, this._codexTracking);
       label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + markup);
@@ -1639,6 +1736,12 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       antigravity: 'Google Antigravity',
     };
     let hasVisibleSegment = false;
+    let windowIds = new Map();
+    try {
+      windowIds = readCliWindowDisplayIds();
+    } catch (_error) {
+      // Window ids are optional; the lettered tags remain as the fallback.
+    }
     for (const [cliId, tag, badge] of CLI_TAGS) {
       const snapshot = cliId === 'codex' ? codexSnapshot : status.clis?.[cliId];
       const label = this._segments.get(cliId);
@@ -1651,14 +1754,18 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         continue;
       }
       label.visible = true;
+      // Show the console window's permanent numeric id (the white digits at the
+      // terminal's top-left corner) instead of the lettered CLI tag.
+      const windowId = windowIds.get(cliId);
+      const displayTag = Number.isInteger(windowId) && windowId > 0 ? String(windowId) : tag;
       if (cliId === 'codex') {
         this._renderCodexTiles(snapshot, status.codex_reset_forecast,
-          now, Math.floor(Date.now() / 1000) % 2 === 0);
+          now, Math.floor(Date.now() / 1000) % 2 === 0, windowIds);
       } else {
         const markup = cliId === 'cursor'
-          ? cursorBarMarkup(tag, snapshot)
+          ? cursorBarMarkup(displayTag, snapshot)
           : segmentMarkup(badge && snapshot.failover_on_5h === true
-            ? failoverSourceLabel(tag, badge, snapshot) : tag, snapshot);
+            ? failoverSourceLabel(displayTag, badge, snapshot) : displayTag, snapshot);
         if (label._divider)
           label._divider.visible = hasVisibleSegment;
         const eligible = Boolean(badge && snapshot.enabled === true && snapshot.available === true &&
