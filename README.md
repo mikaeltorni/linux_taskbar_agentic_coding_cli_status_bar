@@ -110,26 +110,35 @@ restricted instance has no live console to fail over. Set the floor with
 `acc cx-weekly-floor 5` and remove the saved
 setting with `acc cx-weekly-floor --clear`.
 
-Each verified CLI account has its own interactive quota tile. Hover a tile
-to highlight that account. **Left-click** cycles its destination through the
-other verified CLI accounts, then clears the schedule after the last choice.
-For example, CX1 can show `→AG1`, and the AG tile can show `→CX1` or `→VB1`.
-The arrow updates immediately. ACC applies the schedule when a console on
-that account reaches its quota. All ACC consoles on an account share the
-destination selected from its tile. To schedule one specific console, use
-its top-left badge. To transfer a registered console immediately, use its
-**F6** transfer menu in Linux Keyboard Workflows.
+Each verified CLI account has its own interactive quota tile. Hover to
+highlight the account, then use one of these gestures:
 
-**Alt+left-click** cycles each eligible account from its own displayed
-destination. **Right-click** opens the usage details. Cursor is a
-spending monitor and has no ACC console to transfer.
+- **Left-click** cycles accounts on the same CLI. CX1 can select CX2, then
+  CX3, then clear the schedule. Plain clicks on single-account CLIs such
+  as Vibe and Antigravity leave the saved schedule alone.
+- **Alt+left-click** cycles other verified CLI providers for the clicked
+  tile. For example, CX1 can schedule `→VB1`, then `→AG1`, then clear the
+  schedule. A transfer into Codex uses the selected account if eligible,
+  otherwise the first eligible CX account. Cross-provider destinations
+  have a subtle tint, with an amber identifier and color Mistral mark
+  for Vibe.
+- **Right-click** opens usage details. Cursor is a spending monitor and
+  has no ACC console to transfer.
 
-The indicator uses `agentic-cli-status codex-failover-click single BADGE`
-(e.g. `single AG1`) or `agentic-cli-status codex-failover-click all`.
-The compatibility form `single 2` selects CX2. The helper uses the poller's
-`status.json` for eligibility and stores destinations in ACC's session registry.
-It releases the registry lock before returning JSON, which the panel reads
-asynchronously.
+The arrow updates immediately. ACC applies the schedule when a console
+on that account reaches its quota. It resumes the native conversation for
+a Codex account switch and carries context through its transfer flow for a
+provider switch. To schedule one specific console, use its top-left badge.
+For an immediate transfer, use the console's **F6** transfer menu in Linux
+Keyboard Workflows.
+
+The indicator calls `agentic-cli-status codex-failover-click account CX1`
+for a plain click or `agentic-cli-status codex-failover-click provider AG1`
+for Alt+click. Both modes also accept numeric CX IDs. The legacy `single
+BADGE` and `all` helper modes remain available to scripts that use the
+mixed destination cycle. The helper uses the poller's `status.json` for
+eligibility and stores destinations in ACC's session registry. It releases
+the registry lock before returning JSON, which the panel reads asynchronously.
 
 **Ctrl+left-click** a CX tile to set its ACC routing priority. A teal
 line under that tile marks the preferred account. Ctrl-click the preferred
