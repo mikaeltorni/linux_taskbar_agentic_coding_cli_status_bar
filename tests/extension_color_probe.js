@@ -395,6 +395,40 @@ const results = {
       {id: 2, windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},
     ]},
     2, NOW, false),
+  tile_with_window_id: codexInstanceTileMarkup(
+    {id: 2, label: 'main', failover_target: 1,
+      windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},
+    {selected: 2, instances: [
+      {id: 1, windows: [{label: '5h', used_percent: 43, resets_at: NOW + 3600}]},
+      {id: 2, windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},
+    ]},
+    2, NOW, false, 392),
+  tile_invalid_window_id_falls_back: codexInstanceTileMarkup(
+    {id: 2, windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},
+    {selected: 2}, 1, NOW, false, 0),
+  window_ids_map: Object.fromEntries(cliWindowDisplayIds(
+    {windows: [
+      {instance_id: 'acc-vibe-aaa', note_id: 'note-vibe', display_id: 390},
+      {instance_id: 'note-vibe2', note_id: 'note-vibe2', display_id: 393, in_progress: true},
+      {instance_id: 'acc-antigravity-bbb', note_id: 'acc-antigravity-bbb', display_id: 388},
+      {instance_id: 'codex-note-2', note_id: 'codex-note-2', display_id: 392},
+      {instance_id: 'codex-note-1', note_id: 'codex-note-1', display_id: 391},
+      {instance_id: 'broken', note_id: 'broken', display_id: -3},
+    ]},
+    {providers: [
+      {kind: 'vibe', agents: [
+        {kind: 'vibe', note_id: 'note-vibe', session_id: 's-vibe'},
+        {kind: 'vibe', note_id: 'note-vibe2'},
+      ]},
+      {kind: 'antigravity', agents: [{kind: 'antigravity', note_id: 'acc-antigravity-bbb'}]},
+      {kind: 'codex', agents: [
+        {kind: 'codex', codex_instance: 1, note_id: 'codex-note-1'},
+        {kind: 'codex', codex_instance: 2, tmux_name: 'codex-note-2'},
+        {kind: 'codex', codex_instance: 3, note_id: 'missing'},
+      ]},
+      {kind: 'claude', agents: [{kind: 'claude', note_id: 'broken'}]},
+    ]})),
+  window_ids_empty_without_acc: Object.fromEntries(cliWindowDisplayIds(null, null)),
   combined_bar_with_failover: codexBarMarkup('CX', {
     selected: 2,
     instances: [

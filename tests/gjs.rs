@@ -212,6 +212,7 @@ fn agentic_results() -> Option<Value> {
         "MOD1_MASK",
         "POLLER_BIN",
         "CODEX_FAILOVER_SUBCOMMAND",
+        "CLI_PAYLOAD_KINDS",
     ];
     let functions = [
         "resetPassed",
@@ -233,6 +234,7 @@ fn agentic_results() -> Option<Value> {
         "codexBarMarkup",
         "codexBarWithForecastMarkup",
         "codexInstanceTileMarkup",
+        "cliWindowDisplayIds",
         "failoverTagText",
         "failoverTargetMarkup",
         "applyFailoverRecords",
@@ -705,6 +707,17 @@ fn codex_failover_click_tiles() {
         unblockedTile.contains("→CX1"),
         "unblocked tile must keep the failover arrow: {unblockedTile}"
     );
+    let window_id_tile = js["tile_with_window_id"].as_str().unwrap();
+    assert!(window_id_tile.contains(">392 "), "tile must show the window id instead of the lettered tag: {window_id_tile}");
+    assert!(!window_id_tile.contains(">CX2 "), "lettered tag must be replaced: {window_id_tile}");
+    assert!(window_id_tile.contains("→CX1"), "failover arrow stays on the window-id tile: {window_id_tile}");
+    let fallback_tile = js["tile_invalid_window_id_falls_back"].as_str().unwrap();
+    assert!(fallback_tile.contains(">CX2 "), "non-positive window id keeps the CX tag: {fallback_tile}");
+    assert_eq!(
+        js["window_ids_map"],
+        serde_json::json!({"vibe": 393, "antigravity": 388, "codex:1": 391, "codex:2": 392})
+    );
+    assert_eq!(js["window_ids_empty_without_acc"], serde_json::json!({}));
     let combined = js["combined_bar_with_failover"].as_str().unwrap();
     assert!(
         combined.contains(">CX2 ") && combined.contains("→CX1"),
