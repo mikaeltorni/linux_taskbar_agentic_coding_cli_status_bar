@@ -623,6 +623,14 @@ It reads `...` when the prompts are adjacent and includes the skipped count
 otherwise, for example `... 1 ...`. Wheel-scroll over the tile to read a long
 prompt, then release **Super** to collapse the card.
 
+With Linux Keyboard Workflows running, **right-click the Background jobs
+count** (for example, **4 queued**) to open the centered Git review overlay.
+Left-click opens job details. The batch starts at the bottom of the queue,
+reviews each repository’s oldest blocking patches first, and leaves agent
+windows open. Press **Right** after inspecting each file, then **P** or
+**Enter** to submit and continue. **Esc** ends review. Right-click again
+to include newly queued work.
+
 The hovered tile is the target of the console keys, both with and without
 **Super** held. **F2** renames the task, and **Shift+F2** starts a blank title.
 **F3** opens committed-change review. With Linux Keyboard Workflows running, **F4**
