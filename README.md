@@ -599,8 +599,8 @@ line). Windows on the same monitor keep their normal gap. Monitor moves update
 these boundaries automatically without changing terminal-number order. The outline follows window
 focus; other terminals on the same workspace stay unoutlined.
 When a terminal's window is minimized on its workspace, its tile instead gets
-a faint **red background** — a full square at 20% opacity (`rgba(239, 68, 68,
-0.2)`) with no outline — on the bar and in the hidden-tasks popup. Hidden login
+a faint **red background** — a full square at 8% opacity (`rgba(239, 68, 68,
+0.08)`) with no outline — on the bar and in the hidden-tasks popup. Hidden login
 terminals start minimized, so their popup tiles show the red square by
 default. Restoring the window to the desktop clears the shading on the tile.
 Hover an individual agent bar to show its colored task detail row in a separate
