@@ -750,6 +750,10 @@ with `-` (for example `-02:45`). A partial minute stays visible as `-00:01`.
 The countdown is yellow-green (`#b5d747`), or red (`#ef4444`) when the session
 is interrupted. Finished work does not show this countdown.
 
+During a model-capacity wait without a retry deadline, the tile keeps its
+elapsed time frozen in the upper slot. The taskbar hover popup shows the
+same time with seconds beside the phase, for example `RATE · 54:47`.
+
 When a task is Ready and ACC publishes its confirmed finish, the upper label
 shows how long ago it finished, using the CLI's compact format such as
 `35s ago`, `8m ago`, or `2h ago`. Unread ages flash green to white with the
