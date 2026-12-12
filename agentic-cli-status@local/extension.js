@@ -95,6 +95,8 @@ const ACTIVE_LOG_LEVEL = LOG_LEVELS.info;
 // left-click cycles accounts on the same CLI, while Alt (Mod1) + left-click
 // cycles other providers for the clicked tile. Right-click opens the
 // details menu; plain left-click never does.
+// Clutter can expose Super as the virtual modifier or the physical Mod4.
+const SUPER_MASK = (1 << 26) | (1 << 6);
 const MOD1_MASK = 8;
 const SHIFT_MASK = 1;
 const CONTROL_MASK = 4;
@@ -852,6 +854,22 @@ function failoverTargetMarkup(target, source = '') {
 }
 
 /**
+ * Add a small red 5h marker directly after the source identifier.
+ * Parameters: tag - displayed source identifier; source - its ACC badge;
+ *   snapshot - account status including saved destination and trigger.
+ * Returns: the source identifier with a marker for a 5h-enabled provider route.
+ */
+function failoverSourceLabel(tag, source, snapshot) {
+  print(`tag=${tag}, source=${source}, snapshot=${snapshot}`);
+  const target = failoverTagText(snapshot.failover_target);
+  const marker = target && !target.startsWith(source.slice(0, 2))
+    ? `<span foreground="${EMPTY_COLOR}" size="50%">5h</span>` : '';
+  const result = tag + marker;
+  print(result);
+  return result;
+}
+
+/**
  * Render one clickable Codex instance tile, e.g. "CX2 43·57→CX1".
  *
  * A blocked (red weekly-strike) tile is not clickable and has no live console
@@ -868,8 +886,9 @@ function failoverTargetMarkup(target, source = '') {
  */
 function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_real_time() / 1000000, blocked = false) {
   const id = instance?.id ?? snapshot?.selected ?? 1;
+  const tag = `CX${id}`;
   const base = segmentMarkup(
-    `CX${id}`,
+    !blocked && instance?.failover_on_5h === true ? failoverSourceLabel(tag, tag, instance) : tag,
     instance,
     nowEpoch,
     instanceTagColor(id, count),
@@ -906,12 +925,13 @@ function codexInstanceIdAtX(tiles, x) {
 /**
  * Build the failover-helper argv for one taskbar click.
  * Parameters: poller - absolute helper path; instanceId - clicked instance;
- *   crossProvider - true to cycle other CLIs, false to cycle accounts of this CLI.
+ *   crossProvider - true to cycle other CLIs; on5h - allow five-hour exhaustion.
  * Returns: subprocess argv.
  */
-function codexFailoverClickArgv(poller, instanceId, crossProvider) {
-  printerr(`poller=${poller}, instanceId=${instanceId}, crossProvider=${crossProvider}`);
-  const result = [poller, CODEX_FAILOVER_SUBCOMMAND, crossProvider ? 'provider' : 'account', String(instanceId)];
+function codexFailoverClickArgv(poller, instanceId, crossProvider, on5h = false) {
+  printerr(`poller=${poller}, instanceId=${instanceId}, crossProvider=${crossProvider}, on5h=${on5h}`);
+  const mode = crossProvider ? (on5h ? 'provider-5h' : 'provider') : 'account';
+  const result = [poller, CODEX_FAILOVER_SUBCOMMAND, mode, String(instanceId)];
   printerr(JSON.stringify(result));
   return result;
 }
@@ -920,7 +940,7 @@ function codexFailoverClickArgv(poller, instanceId, crossProvider) {
  * Apply codex-failover-click change records to an in-memory status snapshot.
  *
  * The helper prints one record per changed console as `{"from": "CXn",
- * "target": ...}`; painting them right away makes the tile arrow change on
+ * "target": ..., "on_5h": ...}`; painting them right away makes the tile arrow change on
  * click, like the CLI-side banner, without waiting for the next poller tick.
  *
  * @param {object} status - parsed status.json the button last rendered.
@@ -939,16 +959,21 @@ function applyFailoverRecords(status, records) {
     const match = /^CX(\d+)$/.exec(String(source ?? ''));
     const target = record?.target;
     const value = failoverTagText(target) ? target : null;
+    const on5h = value !== null && record?.on_5h === true;
     if (match) {
       for (const instance of instances) {
-        if (String(instance?.id ?? codex.selected ?? 1) === match[1])
+        if (String(instance?.id ?? codex.selected ?? 1) === match[1]) {
           instance.failover_target = value;
+          instance.failover_on_5h = on5h;
+        }
       }
     } else {
       const provider = CLI_TAGS.find(([, , badge]) => badge && badge === source);
       const snapshot = provider && status?.clis?.[provider[0]];
-      if (snapshot)
+      if (snapshot) {
         snapshot.failover_target = value;
+        snapshot.failover_on_5h = on5h;
+      }
     }
   }
   print(status);
@@ -1349,7 +1374,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
      *
      * Right-click toggles the details menu; plain left-click cycles the
      * failover target through other accounts on the clicked CLI.
-     * Alt+left-click cycles other providers for that same tile.
+     * Alt+left-click cycles weekly provider handoffs. Super+Alt also enables 5h.
      * Ctrl+left-click or Shift+left-click toggles the clicked CX tile’s priority.
      * Called from the stage's captured-event handler (a vfunc_event override
      * on this PanelMenu.Button subclass is not reliably invoked by this Shell
@@ -1394,6 +1419,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       }
       const state = event.get_state() ?? 0;
       const crossProvider = (state & MOD1_MASK) !== 0;
+      const on5h = crossProvider && (state & SUPER_MASK) !== 0;
       const [x] = event.get_coords();
       const codexVisible = this._segments.get('codex')?.visible;
       const labels = codexVisible ? [...this._codexTiles] : [];
@@ -1421,7 +1447,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       }
       if (crossProvider || (/^\d+$/.test(instanceId) &&
           [...this._codexTiles.keys()].some(id => id !== instanceId && !this._blockedCodexAccounts?.has(id))))
-        this._runCodexFailoverClick(instanceId, crossProvider);
+        this._runCodexFailoverClick(instanceId, crossProvider, on5h);
       print(true);
       return true;
     }
@@ -1454,12 +1480,12 @@ class AgenticCliStatusButton extends PanelMenu.Button {
 
   /** Spawn the failover helper for one taskbar click (fire and forget).
    * Parameters: self - button instance; instanceId - clicked CX number or CLI badge;
-   *   crossProvider - true for Alt+left-click, false for same-provider account cycling.
+   *   crossProvider - true for Alt+left-click; on5h - Super modifier opts into 5h.
    * Returns: None.
    */
-  _runCodexFailoverClick(instanceId, crossProvider) {
-    print(`self=${this}, instanceId=${instanceId}, crossProvider=${crossProvider}`);
-    const argv = codexFailoverClickArgv(codexFailoverPollerPath(), instanceId, crossProvider);
+  _runCodexFailoverClick(instanceId, crossProvider, on5h) {
+    print(`self=${this}, instanceId=${instanceId}, crossProvider=${crossProvider}, on5h=${on5h}`);
+    const argv = codexFailoverClickArgv(codexFailoverPollerPath(), instanceId, crossProvider, on5h);
     try {
       // stdout is piped and read asynchronously: the helper releases ACC's
       // registry lock before printing, so the click never blocks a launch.
@@ -1631,7 +1657,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       } else {
         const markup = cliId === 'cursor'
           ? cursorBarMarkup(tag, snapshot)
-          : segmentMarkup(tag, snapshot);
+          : segmentMarkup(badge && snapshot.failover_on_5h === true
+            ? failoverSourceLabel(tag, badge, snapshot) : tag, snapshot);
         if (label._divider)
           label._divider.visible = hasVisibleSegment;
         const eligible = Boolean(badge && snapshot.enabled === true && snapshot.available === true &&

@@ -27,6 +27,16 @@ pub const CLI_FAILOVER_FIELD: &str = "cli_failover_target";
 /// Row field for a numeric Codex id target (legacy form ACC also writes).
 pub const FAILOVER_FIELD: &str = "codex_failover_target";
 
+/// Registry opt-in to a five-hour cross-provider handoff trigger.
+pub const FAILOVER_ON_5H_FIELD: &str = "cli_failover_on_5h";
+
+/// Destination and quota trigger published together from one registry row.
+#[derive(Clone, Debug)]
+pub struct FailoverSchedule {
+    pub target: Value,
+    pub on_5h: bool,
+}
+
 // Poller status key, ACC registry kind, and ACC identity badge. Keep the
 // order aligned with KIND_TO_CLI in ACC's rate_limit_timer.py.
 pub(crate) const PROVIDER_ACCOUNTS: [(&str, &str, &str); 6] = [
@@ -47,19 +57,19 @@ enum DestinationScope {
 
 /// Parse a click scope and source badge (or legacy numeric CX id).
 /// Parameters: mode - click verb; instance_id - selected account operand.
-/// Returns: scope and normalized source, or a usage error.
+/// Returns: scope, normalized source and five-hour opt-in, or a usage error.
 fn parse_mode(
     mode: &str,
     instance_id: Option<&str>,
-) -> Result<(DestinationScope, Option<String>), String> {
+) -> Result<(DestinationScope, Option<String>, bool), String> {
     eprintln!("mode={mode}, instance_id={instance_id:?}");
     let result = match (mode, instance_id) {
-        ("all", None) => Ok((DestinationScope::Any, None)),
+        ("all", None) => Ok((DestinationScope::Any, None, false)),
         ("all", Some(_)) => Err("all mode takes no instance id".to_string()),
-        ("account" | "provider" | "single", Some(raw)) => {
+        ("account" | "provider" | "provider-5h" | "single", Some(raw)) => {
             let scope = match mode {
                 "account" => DestinationScope::Account,
-                "provider" => DestinationScope::Provider,
+                "provider" | "provider-5h" => DestinationScope::Provider,
                 _ => DestinationScope::Any,
             };
             let badge = if PROVIDER_ACCOUNTS.iter().any(|(_, _, badge)| *badge == raw) {
@@ -73,11 +83,11 @@ fn parse_mode(
                     .map(|id| format!("CX{id}"))
             };
             badge
-                .map(|badge| (scope, Some(badge)))
+                .map(|badge| (scope, Some(badge), mode == "provider-5h"))
                 .ok_or_else(|| format!("invalid account badge: {raw}"))
         }
         _ => Err(
-            "usage: codex-failover-click account|provider|single <badge or CX id> | all"
+            "usage: codex-failover-click account|provider|provider-5h|single <badge or CX id> | all"
                 .to_string(),
         ),
     };
@@ -158,9 +168,9 @@ fn next_choice(target: &str, choices: &[String]) -> Option<String> {
 /// form, any other badge tag uses the string `cli_failover_target` form, and
 /// off removes both fields.
 /// Parameters: row - mutable registry row; current - source badge tag (`CXn`);
-///   next - next destination tag, None for off.
+///   next - next destination tag, None for off; on_5h - five-hour opt-in for this cycle.
 /// Returns: the persisted value (int, string tag, or 0) for the change record.
-fn store_target(row: &mut Value, current: &str, next: Option<&str>) -> Value {
+fn store_target(row: &mut Value, current: &str, next: Option<&str>, on_5h: bool) -> Value {
     // The caller holds registry.lock; report change records after unlocking.
     let result = match next {
         Some(tag)
@@ -176,12 +186,16 @@ fn store_target(row: &mut Value, current: &str, next: Option<&str>) -> Value {
     if let Some(map) = row.as_object_mut() {
         map.remove(CLI_FAILOVER_FIELD);
         map.remove(FAILOVER_FIELD);
+        map.remove(FAILOVER_ON_5H_FIELD);
         match &result {
             Value::Number(id) if id.as_i64().is_some_and(|id| id > 0) => {
                 map.insert(FAILOVER_FIELD.to_string(), result.clone());
             }
             Value::String(tag) if !tag.is_empty() => {
                 map.insert(CLI_FAILOVER_FIELD.to_string(), result.clone());
+                if on_5h {
+                    map.insert(FAILOVER_ON_5H_FIELD.to_string(), json!(true));
+                }
             }
             _ => {}
         }
@@ -300,8 +314,8 @@ fn live_source_tag(row: &Value, accounts: &[CodexAccountInstance], home: &Path) 
 
 /// Read the first scheduled destination for each supported non-Codex tile.
 /// Parameters: home - user home used to resolve the ACC registry.
-/// Returns: destination badge tags keyed by source badge.
-pub(crate) fn provider_failover_targets(home: &Path) -> HashMap<String, String> {
+/// Returns: schedules keyed by source badge.
+pub(crate) fn provider_failover_targets(home: &Path) -> HashMap<String, FailoverSchedule> {
     eprintln!("home={home:?}");
     let document = fs::read_to_string(tracker_state_dir(home).join(REGISTRY_REL))
         .ok()
@@ -313,7 +327,10 @@ pub(crate) fn provider_failover_targets(home: &Path) -> HashMap<String, String> 
             if let Some(source) = live_source_tag(row, &[], home) {
                 let target = target_tag(row);
                 if !target.is_empty() && target != source {
-                    targets.entry(source).or_insert(target);
+                    targets.entry(source).or_insert(FailoverSchedule {
+                        target: json!(target),
+                        on_5h: row[FAILOVER_ON_5H_FIELD] == true,
+                    });
                 }
             }
         }
@@ -323,7 +340,7 @@ pub(crate) fn provider_failover_targets(home: &Path) -> HashMap<String, String> 
 }
 
 /// Advance the chosen accounts' schedules under ACC's registry lock.
-/// Parameters: mode - account, provider, single or all; instance_id - selected badge or legacy CX id;
+/// Parameters: mode - account, provider, provider-5h, single or all; instance_id - selected badge or legacy CX id;
 ///   home - user home used to resolve ACC and poller state.
 /// Returns: one record per affected console, or an error.
 pub fn cycle_failover_targets(
@@ -332,7 +349,7 @@ pub fn cycle_failover_targets(
     home: &Path,
 ) -> Result<Vec<Value>, String> {
     eprintln!("mode={mode}, instance_id={instance_id:?}, home={home:?}");
-    let (scope, wanted) = parse_mode(mode, instance_id)?;
+    let (scope, wanted, on_5h) = parse_mode(mode, instance_id)?;
     let state_dir = tracker_state_dir(home);
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -445,11 +462,12 @@ pub fn cycle_failover_targets(
                 continue;
             };
             let next = next_by_source[&source].as_deref();
-            let target = store_target(row, &source, next);
+            let target = store_target(row, &source, next, on_5h);
             records.push(json!({
                 "session_id": row.get("id").cloned().unwrap_or(Value::String(key.clone())),
                 "from": source,
                 "target": target,
+                "on_5h": row[FAILOVER_ON_5H_FIELD] == true,
             }));
         }
         if records.is_empty() {
@@ -975,7 +993,8 @@ mod tests {
             "VB1"
         );
         let projection = crate::collectors::codex::codex_failover_targets(home);
-        assert_eq!(projection, HashMap::from([(1, json!("VB1"))]));
+        assert_eq!(projection.len(), 1);
+        assert_eq!(projection[&1].target, "VB1");
         let before = read_registry(home);
         assert!(before["sessions"]["cx2"].get(CLI_FAILOVER_FIELD).is_none());
         assert_eq!(before["sessions"]["unbound"], rows["unbound"]);
@@ -990,6 +1009,33 @@ mod tests {
             cycle_failover_targets("provider", Some("VB1"), home).unwrap()[0]["target"],
             "AG1"
         );
+        let records = cycle_failover_targets("provider-5h", Some("CX1"), home).unwrap();
+        assert_eq!(records[0]["target"], "AG1");
+        assert_eq!(records[0]["on_5h"], true);
+        let registry = read_registry(home);
+        assert_eq!(registry["sessions"]["cx"]["cli_failover_on_5h"], true);
+        assert!(registry["sessions"]["cx2"]
+            .get("cli_failover_on_5h")
+            .is_none());
+        let projection = crate::collectors::codex::codex_failover_targets(home);
+        assert_eq!(projection[&1].target, "AG1");
+        assert!(projection[&1].on_5h);
+        let next = cycle_failover_targets("provider-5h", Some("CX1"), home).unwrap();
+        assert_eq!(next[0]["target"], 0);
+        assert_eq!(next[0]["on_5h"], false);
+        assert!(read_registry(home)["sessions"]["cx"]
+            .get("cli_failover_on_5h")
+            .is_none());
+        assert_eq!(
+            cycle_failover_targets("provider-5h", Some("CX1"), home).unwrap()[0]["target"],
+            "VB1"
+        );
+        let weekly = cycle_failover_targets("provider", Some("CX1"), home).unwrap();
+        assert_eq!(weekly[0]["target"], "AG1");
+        assert_eq!(weekly[0]["on_5h"], false);
+        assert!(read_registry(home)["sessions"]["cx"]
+            .get("cli_failover_on_5h")
+            .is_none());
         println!("None");
     }
 }

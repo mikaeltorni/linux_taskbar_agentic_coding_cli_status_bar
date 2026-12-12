@@ -313,6 +313,8 @@ pub(crate) fn bound_codex_instance(
     accounts.iter().find(|account| account.home == home).map(|account| account.id)
 }
 
+use crate::failover_click::{FailoverSchedule, FAILOVER_ON_5H_FIELD};
+
 /// Map each live Codex instance id to the failover target its consoles use.
 ///
 /// Reads ACC's `sessions/registry.json`: every live Codex console row (one
@@ -322,8 +324,8 @@ pub(crate) fn bound_codex_instance(
 /// the mapping ACC applies automatically on quota exhaustion and that the
 /// taskbar cycles with left-click / Alt+left-click.
 /// Parameters: home - user home used to resolve the ACC tracker state dir.
-/// Returns: source instance id -> destination (CX id int or badge tag string).
-pub fn codex_failover_targets(home: &Path) -> HashMap<i64, Value> {
+/// Returns: source instance id mapped to its destination and optional 5h trigger.
+pub fn codex_failover_targets(home: &Path) -> HashMap<i64, FailoverSchedule> {
     println!("home={home:?}");
     let path = tracker_state_dir(home)
         .join("sessions")
@@ -369,7 +371,10 @@ pub fn codex_failover_targets(home: &Path) -> HashMap<i64, Value> {
             .find_map(|field| row.get(field).and_then(parse_failover_target));
         if let Some(target) = target {
             if target != current {
-                targets.entry(current).or_insert(target);
+                targets.entry(current).or_insert(FailoverSchedule {
+                    on_5h: target.is_string() && row[FAILOVER_ON_5H_FIELD] == true,
+                    target,
+                });
             }
         }
     }
@@ -384,7 +389,7 @@ fn instance_snapshot(
     row: &CodexAccountInstance,
     collected: Value,
     selected_id: i64,
-    failover_target: Option<Value>,
+    failover_target: Option<&FailoverSchedule>,
 ) -> Value {
     println!("row_id={}, row_home={:?}, row_label={}, collected={collected}, selected_id={selected_id}, failover_target={failover_target:?}", row.id, row.home, row.label);
     let mut snap = json!({
@@ -392,7 +397,8 @@ fn instance_snapshot(
         "label": row.label,
         "home": row.home.to_string_lossy(),
         "selected": row.id == selected_id,
-        "failover_target": failover_target.unwrap_or(Value::Null),
+        "failover_target": failover_target.map(|schedule| &schedule.target),
+        "failover_on_5h": failover_target.is_some_and(|schedule| schedule.on_5h),
         "source": collected.get("source").cloned().unwrap_or(Value::Null),
         "observed_at": collected.get("observed_at").cloned().unwrap_or(Value::Null),
         "plan": collected.get("plan").cloned().unwrap_or(Value::Null),
@@ -481,8 +487,13 @@ pub fn collect_codex_accounts(home: &Path, now: Option<f64>, last: Option<&Value
             selected_id = previous_selected;
         }
     }
+    let failover_targets = codex_failover_targets(home);
     if rows.is_empty() {
         let mut snapshot = collect_codex(home, now);
+        if let Some(schedule) = failover_targets.get(&1) {
+            snapshot["failover_target"] = schedule.target.clone();
+            snapshot["failover_on_5h"] = json!(schedule.on_5h);
+        }
         snapshot["selected"] = json!(1);
         return snapshot;
     }
@@ -492,7 +503,6 @@ pub fn collect_codex_accounts(home: &Path, now: Option<f64>, last: Option<&Value
             rows.len()
         ));
     }
-    let failover_targets = codex_failover_targets(home);
     let mut collected_rows = Vec::new();
     for row in &rows {
         let last_inst = last_instance_by_id(last, row.id);
@@ -526,7 +536,7 @@ pub fn collect_codex_accounts(home: &Path, now: Option<f64>, last: Option<&Value
             row,
             snap,
             selected_id,
-            failover_targets.get(&row.id).cloned(),
+            failover_targets.get(&row.id),
         ));
     }
     let mut combined = collected_rows
@@ -1995,8 +2005,8 @@ mod tests {
         // Pinned CX2 consoles fail over 2->1;
         // the CX1 legacy int target 1->2 is kept; self-targets and moved-away
         // rows contribute nothing.
-        assert_eq!(targets.get(&2), Some(&json!(1)));
-        assert_eq!(targets.get(&1), Some(&json!(2)));
+        assert_eq!(targets.get(&2).map(|row| &row.target), Some(&json!(1)));
+        assert_eq!(targets.get(&1).map(|row| &row.target), Some(&json!(2)));
         assert_eq!(targets.len(), 2);
     }
 
@@ -2021,7 +2031,7 @@ mod tests {
         );
         let targets = codex_failover_targets(&sandbox.home);
         assert_eq!(
-            targets.get(&2),
+            targets.get(&2).map(|row| &row.target),
             Some(&json!("VB1")),
             "a provider tag publishes as a string so the bar can paint ->VB1"
         );
@@ -2058,6 +2068,16 @@ mod tests {
         // The combined top-level snapshot mirrors the selected instance (2).
         assert_eq!(result["selected"], json!(2));
         assert_eq!(result["failover_target"], json!(1));
+        let mut registry: Value = serde_json::from_slice(
+            &std::fs::read(tracker_state_dir(&sandbox.home).join("sessions/registry.json")).unwrap()
+        ).unwrap();
+        registry["sessions"]["on-two"]["cli_failover_target"] = json!("VB1");
+        registry["sessions"]["on-two"]["cli_failover_on_5h"] = json!(true);
+        write_session_registry(&sandbox.home, &registry["sessions"]);
+        let result = collect_codex_accounts(&sandbox.home, Some(FIXTURE_NOW), None);
+        assert_eq!(result["instances"][1]["failover_target"], "VB1");
+        assert_eq!(result["instances"][1]["failover_on_5h"], true);
+        assert_eq!(result["instances"][0]["failover_on_5h"], false);
         println!("None");
     }
 }

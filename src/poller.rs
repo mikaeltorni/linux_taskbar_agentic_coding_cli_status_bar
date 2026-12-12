@@ -1552,7 +1552,9 @@ pub fn poll_once(
         if let Some((_, _, badge)) = crate::failover_click::PROVIDER_ACCOUNTS.iter()
             .find(|(cli, _, _)| cli == cli_id)
         {
-            snapshot["failover_target"] = json!(provider_targets.get(*badge));
+            let schedule = provider_targets.get(*badge);
+            snapshot["failover_target"] = json!(schedule.map(|schedule| &schedule.target));
+            snapshot["failover_on_5h"] = json!(schedule.is_some_and(|schedule| schedule.on_5h));
         }
         status["clis"][cli_id] = snapshot;
     }
@@ -2384,11 +2386,12 @@ printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{
             .join(crate::failover_click::REGISTRY_REL);
         fs::create_dir_all(registry.parent().unwrap()).unwrap();
         fs::write(&registry, json!({"sessions": {
-            "ag": {"kind":"antigravity","tmux_name":"acc-ag","cli_failover_target":"CX1"}
+            "ag": {"kind":"antigravity","tmux_name":"acc-ag","cli_failover_target":"CX1","cli_failover_on_5h":true}
         }}).to_string()).unwrap();
         let status = poll_once(Some(&sandbox.home), None, Some(NOW), None, None, &PollHooks::default());
         let provider = &status["clis"]["antigravity"];
         assert_eq!(provider["failover_target"], json!("CX1"));
+        assert_eq!(provider["failover_on_5h"], true);
         assert_eq!(provider["windows"][0]["used_percent"], json!(25.0));
         assert_eq!(provider["windows"][1]["label"], json!("week"));
         assert_eq!(provider["windows"][1]["used_percent"], json!(50.0));
