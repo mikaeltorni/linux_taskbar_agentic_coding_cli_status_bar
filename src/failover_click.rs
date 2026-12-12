@@ -1,7 +1,7 @@
 //! Taskbar click failover: cycle ACC's persisted failover targets.
 //!
-//! A taskbar left-click cycles the selected instance's failover destination.
-//! Alt+left-click cycles each source instance independently. The helper
+//! Plain left-click cycles accounts on the same CLI. Alt+left-click cycles
+//! other providers for the selected tile. The helper
 //! updates ACC's session registry under the same lock as its tracker so
 //! ACC can apply the chosen destination when a quota is exhausted.
 
@@ -37,32 +37,87 @@ pub(crate) const PROVIDER_ACCOUNTS: [(&str, &str, &str); 6] = [
     ("antigravity", "antigravity", "AG1"),
 ];
 
-/// Parse a single account badge (or legacy numeric CX id) or a batch click.
-/// Parameters: mode - single or all; instance_id - selected account operand.
-/// Returns: selected badge, None for all, or a usage error.
-fn parse_mode(mode: &str, instance_id: Option<&str>) -> Result<Option<String>, String> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DestinationScope {
+    Account,
+    Provider,
+    Any,
+}
+
+/// Parse a click scope and source badge (or legacy numeric CX id).
+/// Parameters: mode - click verb; instance_id - selected account operand.
+/// Returns: scope and normalized source, or a usage error.
+fn parse_mode(
+    mode: &str,
+    instance_id: Option<&str>,
+) -> Result<(DestinationScope, Option<String>), String> {
     eprintln!("mode={mode}, instance_id={instance_id:?}");
     let result = match (mode, instance_id) {
-        ("all", None) => Ok(None),
+        ("all", None) => Ok((DestinationScope::Any, None)),
         ("all", Some(_)) => Err("all mode takes no instance id".to_string()),
-        ("single", Some(raw)) => {
-            if PROVIDER_ACCOUNTS.iter().any(|(_, _, badge)| *badge == raw) {
-                Ok(Some(raw.to_string()))
+        ("account" | "provider" | "single", Some(raw)) => {
+            let scope = match mode {
+                "account" => DestinationScope::Account,
+                "provider" => DestinationScope::Provider,
+                _ => DestinationScope::Any,
+            };
+            let badge = if PROVIDER_ACCOUNTS.iter().any(|(_, _, badge)| *badge == raw) {
+                Some(raw.to_string())
             } else {
                 raw.strip_prefix("CX")
                     .unwrap_or(raw)
                     .parse::<i64>()
                     .ok()
                     .filter(|id| *id > 0)
-                    .map(|id| Some(format!("CX{id}")))
-                    .ok_or_else(|| format!("invalid account badge: {raw}"))
-            }
+                    .map(|id| format!("CX{id}"))
+            };
+            badge
+                .map(|badge| (scope, Some(badge)))
+                .ok_or_else(|| format!("invalid account badge: {raw}"))
         }
-        ("single", None) => {
-            Err("single mode requires an account badge, e.g. single CX2".to_string())
-        }
-        _ => Err("usage: codex-failover-click single <badge or CX id> | all".to_string()),
+        _ => Err(
+            "usage: codex-failover-click account|provider|single <badge or CX id> | all"
+                .to_string(),
+        ),
     };
+    eprintln!("{result:?}");
+    result
+}
+
+/// Collect destinations for one source and click scope.
+/// Parameters: source - source badge; scope - requested destination scope;
+///   tags - verified account badges in cycle order; selected - persisted CX account id.
+/// Returns: ordered eligible destination badges.
+fn scoped_choices(
+    source: &str,
+    scope: DestinationScope,
+    tags: &[String],
+    selected: i64,
+) -> Vec<String> {
+    eprintln!("source={source}, scope={scope:?}, tags={tags:?}, selected={selected}");
+    let provider = &source[..2];
+    let selected_tag = format!("CX{selected}");
+    let cx_receiver = tags
+        .iter()
+        .find(|tag| **tag == selected_tag)
+        .or_else(|| tags.iter().find(|tag| tag.starts_with("CX")));
+    let result = tags
+        .iter()
+        .filter(|tag| {
+            if tag.as_str() == source {
+                return false;
+            }
+            match scope {
+                DestinationScope::Account => tag.starts_with(provider),
+                DestinationScope::Provider => {
+                    !tag.starts_with(provider)
+                        && (!tag.starts_with("CX") || cx_receiver == Some(*tag))
+                }
+                DestinationScope::Any => true,
+            }
+        })
+        .cloned()
+        .collect::<Vec<_>>();
     eprintln!("{result:?}");
     result
 }
@@ -282,7 +337,7 @@ pub(crate) fn provider_failover_targets(home: &Path) -> HashMap<String, String> 
 }
 
 /// Advance the chosen accounts' schedules under ACC's registry lock.
-/// Parameters: mode - single or all; instance_id - selected badge or legacy CX id;
+/// Parameters: mode - account, provider, single or all; instance_id - selected badge or legacy CX id;
 ///   home - user home used to resolve ACC and poller state.
 /// Returns: one record per affected console, or an error.
 pub fn cycle_failover_targets(
@@ -291,7 +346,7 @@ pub fn cycle_failover_targets(
     home: &Path,
 ) -> Result<Vec<Value>, String> {
     eprintln!("mode={mode}, instance_id={instance_id:?}, home={home:?}");
-    let wanted = parse_mode(mode, instance_id)?;
+    let (scope, wanted) = parse_mode(mode, instance_id)?;
     let state_dir = tracker_state_dir(home);
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -316,6 +371,20 @@ pub fn cycle_failover_targets(
         .as_ref()
         .is_some_and(|badge| !sources.contains(badge))
     {
+        eprintln!("[]");
+        return Ok(Vec::new());
+    }
+    let choices_by_source: HashMap<_, _> = sources
+        .iter()
+        .filter(|badge| wanted.as_ref().is_none_or(|source| source == *badge))
+        .filter_map(|badge| {
+            let choices = scoped_choices(badge, scope, &tags, selected);
+            // A scoped click with no alternative preserves any existing schedule.
+            (scope == DestinationScope::Any || !choices.is_empty())
+                .then_some((badge.clone(), choices))
+        })
+        .collect();
+    if choices_by_source.is_empty() {
         eprintln!("[]");
         return Ok(Vec::new());
     }
@@ -351,9 +420,7 @@ pub fn cycle_failover_targets(
             .and_then(Value::as_object_mut)
             .ok_or_else(|| format!("{} has no sessions object", registry_path.display()))?;
         let matching_source = |row: &Value| {
-            live_source_tag(row, selected).filter(|source| {
-                sources.contains(source) && wanted.as_ref().is_none_or(|badge| badge == source)
-            })
+            live_source_tag(row, selected).filter(|source| choices_by_source.contains_key(source))
         };
         // One next destination per source, using the same first non-self
         // target that the status poller publishes for its arrow.
@@ -371,9 +438,16 @@ pub fn cycle_failover_targets(
         let next_by_source: HashMap<_, _> = displayed
             .into_iter()
             .map(|(source, previous)| {
-                let choices: Vec<String> =
-                    tags.iter().filter(|tag| **tag != source).cloned().collect();
-                let next = next_choice(&previous, &choices);
+                let choices = &choices_by_source[&source];
+                let previous = if scope == DestinationScope::Provider {
+                    choices
+                        .iter()
+                        .find(|choice| previous.starts_with(&choice[..2]))
+                        .map_or("", String::as_str)
+                } else {
+                    previous.as_str()
+                };
+                let next = next_choice(previous, choices);
                 (source, next)
             })
             .collect();
@@ -410,7 +484,7 @@ pub fn cycle_failover_targets(
 }
 
 /// Run the `codex-failover-click` subcommand and print the change records.
-/// Parameters: mode - `single` or `all`; instance_id - clicked id for `single`;
+/// Parameters: mode - click verb; instance_id - source badge or numeric CX id.
 ///   home - user home used to resolve the ACC tracker state dir.
 /// Returns: process exit status: 0 after applying, 2 for a usage error.
 pub fn run(mode: &str, instance_id: Option<&str>, home: &Path) -> i32 {
@@ -850,6 +924,72 @@ mod tests {
         fs::remove_file(root.join(crate::collectors::codex::CODEX_INSTANCES_FILE)).unwrap();
         let primary = cycle_failover_targets("single", Some("1"), home).unwrap();
         assert_eq!(primary[0]["target"], "VB1");
+        println!("None");
+    }
+    /// Exercise both click scopes with three verified CX accounts, VB and AG.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn tile_click_modes_scope_the_source_and_destination() {
+        println!("parameters=none");
+        let sandbox = crate::test_support::Sandbox::new();
+        let home = &sandbox.home;
+        let root = tracker_state_dir(home);
+        let rows = json!({
+            "cx": {"kind":"codex","tmux_name":"acc-cx","launch_env":{"ACC_CODEX_INSTANCE":"1"}},
+            "cx2": {"kind":"codex","tmux_name":"acc-cx2","launch_env":{"ACC_CODEX_INSTANCE":"2"}},
+            "vb": {"kind":"vibe","tmux_name":"acc-vb"},
+            "ag": {"kind":"antigravity","tmux_name":"acc-ag"}
+        });
+        write_state(home, &rows);
+        let accounts_file = root.join(crate::collectors::codex::CODEX_INSTANCES_FILE);
+        let mut accounts: Value =
+            serde_json::from_slice(&fs::read(&accounts_file).unwrap()).unwrap();
+        accounts["instances"].as_array_mut().unwrap().push(json!({
+            "id": 3, "home": home.join(".codex-account-3"), "label": "third",
+        }));
+        fs::write(accounts_file, accounts.to_string()).unwrap();
+        let available = json!({"enabled":true,"available":true});
+        write_status(
+            home,
+            &json!({
+                "codex":{"enabled":true,"instances":[
+                    {"id":1,"available":true,"authenticated":true},
+                    {"id":2,"available":true,"authenticated":true},
+                    {"id":3,"available":true,"authenticated":true},
+                ]},
+                "antigravity":available, "vibe":available
+            }),
+        );
+        for (mode, source, target) in [
+            ("account", "CX1", json!(2)),
+            ("account", "CX1", json!(3)),
+            ("account", "CX1", json!(0)),
+            ("account", "CX1", json!(2)),
+            ("provider", "CX1", json!("VB1")),
+            ("provider", "CX1", json!("AG1")),
+            ("provider", "CX1", json!(0)),
+            ("provider", "VB1", json!("CX2")),
+            ("provider", "AG1", json!("CX2")),
+        ] {
+            let records = cycle_failover_targets(mode, Some(source), home).unwrap();
+            assert_eq!(records.len(), 1, "{mode} {source}: {records:?}");
+            assert_eq!(records[0]["from"], source);
+            assert_eq!(records[0]["target"], target);
+        }
+        let before = read_registry(home);
+        assert!(before["sessions"]["cx2"].get(CLI_FAILOVER_FIELD).is_none());
+        for source in ["VB1", "AG1"] {
+            assert!(cycle_failover_targets("account", Some(source), home)
+                .unwrap()
+                .is_empty());
+        }
+        assert!(cycle_failover_targets("provider", None, home).is_err());
+        assert_eq!(read_registry(home), before);
+        assert_eq!(
+            cycle_failover_targets("provider", Some("VB1"), home).unwrap()[0]["target"],
+            "AG1"
+        );
         println!("None");
     }
 }

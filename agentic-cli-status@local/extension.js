@@ -27,8 +27,8 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 //   - AgenticCliStatusButton Panel button: per-CLI colored segments + details
 //     menu opened by right-click; each Codex instance is its own tile —
 //     hovering a tile selects only that instance, left-click cycles the
-//     selected tile's failover target, Alt+left-click applies it to every
-//     instance, via the poller's codex-failover-click subcommand. Ctrl-click
+//     tile's same-provider destination, while Alt+left-click cycles other
+//     providers through the poller's codex-failover-click subcommand. Ctrl-click
 //     sets or clears the routing priority through Agent Command Center.
 //   - AgenticCliStatusExtension  Lifecycle: enable/disable, file monitor, timer.
 
@@ -92,8 +92,8 @@ const ACTIVE_LOG_LEVEL = LOG_LEVELS.info;
 
 // Modifier mask for the Codex failover click (Clutter.ModifierType value,
 // spelled out so the routing stays testable without a live Clutter): plain
-// left-click on a Codex instance tile cycles that instance's failover target,
-// Alt (Mod1) + left-click applies it to every instance. Right-click opens the
+// left-click cycles accounts on the same CLI, while Alt (Mod1) + left-click
+// cycles other providers for the clicked tile. Right-click opens the
 // details menu; plain left-click never does.
 const MOD1_MASK = 8;
 const SHIFT_MASK = 1;
@@ -873,29 +873,6 @@ function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_
 }
 
 /**
- * Track the hover-selected Codex tile for the next click.
- *
- * Hovering a tile selects only that instance (the first step of the
- * click-to-cycle flow); leaving a tile clears the selection only when no
- * other tile took over in the meantime.
- *
- * @param {?string} current - currently hovered instance id, or null.
- * @param {string} id - tile instance id whose hover state changed.
- * @param {boolean} hovered - the tile's new hover state.
- * @returns {?string} The new hovered instance id, or null.
- */
-function hoveredTileSelect(current, id, hovered) {
-  print(`current=${current}, id=${id}, hovered=${hovered}`);
-  let result = current;
-  if (hovered)
-    result = id;
-  else if (current === id)
-    result = null;
-  print(result);
-  return result;
-}
-
-/**
  * Map a click x-coordinate onto a Codex instance tile.
  *
  * @param {Array<{id: string, x: number, width: number}>} tiles - Tile boxes
@@ -916,14 +893,12 @@ function codexInstanceIdAtX(tiles, x) {
 /**
  * Build the failover-helper argv for one taskbar click.
  * Parameters: poller - absolute helper path; instanceId - clicked instance;
- *   all - whether to apply the change across instances.
+ *   crossProvider - true to cycle other CLIs, false to cycle accounts of this CLI.
  * Returns: subprocess argv.
  */
-function codexFailoverClickArgv(poller, instanceId, all) {
-  printerr(`poller=${poller}, instanceId=${instanceId}, all=${all}`);
-  const result = all
-    ? [poller, CODEX_FAILOVER_SUBCOMMAND, 'all']
-    : [poller, CODEX_FAILOVER_SUBCOMMAND, 'single', String(instanceId)];
+function codexFailoverClickArgv(poller, instanceId, crossProvider) {
+  printerr(`poller=${poller}, instanceId=${instanceId}, crossProvider=${crossProvider}`);
+  const result = [poller, CODEX_FAILOVER_SUBCOMMAND, crossProvider ? 'provider' : 'account', String(instanceId)];
   printerr(JSON.stringify(result));
   return result;
 }
@@ -1299,7 +1274,6 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     // Hover selects a single CXn tile, never the whole button: the button
     // itself stops tracking hover and each tile tracks its own hover state.
     this.track_hover = false;
-    this._hoveredInstanceId = null;
     this._codexTracking = new Map();
     this._codexFlashId = 0;
     this._codexStatus = null;
@@ -1337,9 +1311,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
   /** Handle one stage-level click that landed on this button.
      *
      * Right-click toggles the details menu; plain left-click cycles the
-     * failover target of the clicked (or hover-selected) CLI instance
-     * through the available accounts (mirroring the CLI-side banner's
-     * left-click) and Alt+left-click applies the change to every instance.
+     * failover target through other accounts on the clicked CLI.
+     * Alt+left-click cycles other providers for that same tile.
      * Ctrl+left-click or Shift+left-click toggles the clicked CX tile’s priority.
      * Called from the stage's captured-event handler (a vfunc_event override
      * on this PanelMenu.Button subclass is not reliably invoked by this Shell
@@ -1383,7 +1356,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         return true;
       }
       const state = event.get_state() ?? 0;
-      const all = (state & MOD1_MASK) !== 0;
+      const crossProvider = (state & MOD1_MASK) !== 0;
       const [x] = event.get_coords();
       const codexVisible = this._segments.get('codex')?.visible;
       const labels = codexVisible ? [...this._codexTiles] : [];
@@ -1397,27 +1370,20 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         const [tx] = label.get_transformed_position();
         return {id, x: tx, width: label.get_width()};
       });
-      let instanceId = codexInstanceIdAtX(tiles, x);
-      if (instanceId === '' || this._blockedCodexAccounts?.has(String(instanceId))) {
+      const instanceId = codexInstanceIdAtX(tiles, x);
+      if (!instanceId || this._blockedCodexAccounts?.has(String(instanceId))) {
         print(true);
         return true;
       }
-      if (!all && (state & (CONTROL_MASK | SHIFT_MASK)) !== 0) {
+      if (!crossProvider && (state & (CONTROL_MASK | SHIFT_MASK)) !== 0) {
         if (instanceId != null && /^\d+$/.test(instanceId))
           this._runCodexPriorityClick(instanceId);
         print(true);
         return true;
       }
-      if (instanceId == null && !codexVisible) {
-        print(true);
-        return true;
-      }
-      if (instanceId == null)
-        instanceId = this._hoveredInstanceId;
-      if (instanceId == null)
-        instanceId = this._codexStatus?.clis?.codex?.selected ?? 1;
-      if (all || !this._blockedCodexAccounts?.has(String(instanceId)))
-        this._runCodexFailoverClick(instanceId, all);
+      if (crossProvider || (/^\d+$/.test(instanceId) &&
+          [...this._codexTiles.keys()].some(id => id !== instanceId && !this._blockedCodexAccounts?.has(id))))
+        this._runCodexFailoverClick(instanceId, crossProvider);
       print(true);
       return true;
     }
@@ -1450,12 +1416,12 @@ class AgenticCliStatusButton extends PanelMenu.Button {
 
   /** Spawn the failover helper for one taskbar click (fire and forget).
    * Parameters: self - button instance; instanceId - clicked CX number or CLI badge;
-   *   all - true for Alt+left-click (every instance), false for plain left-click.
+   *   crossProvider - true for Alt+left-click, false for same-provider account cycling.
    * Returns: None.
    */
-  _runCodexFailoverClick(instanceId, all) {
-    print(`self=${this}, instanceId=${instanceId}, all=${all}`);
-    const argv = codexFailoverClickArgv(codexFailoverPollerPath(), instanceId, all);
+  _runCodexFailoverClick(instanceId, crossProvider) {
+    print(`self=${this}, instanceId=${instanceId}, crossProvider=${crossProvider}`);
+    const argv = codexFailoverClickArgv(codexFailoverPollerPath(), instanceId, crossProvider);
     try {
       // stdout is piped and read asynchronously: the helper releases ACC's
       // registry lock before printing, so the click never blocks a launch.
@@ -1523,9 +1489,6 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         track_hover: !blocked,
         style_class: 'acs-segment acs-tile' + (instance?.stale ? ' acs-stale' : '') +
           (id === priority && !blocked ? ' acs-cx-priority' : ''),
-      });
-      label.connect('notify::hover', () => {
-        this._hoveredInstanceId = hoveredTileSelect(this._hoveredInstanceId, id, label.hover);
       });
       let markup = codexInstanceTileMarkup(instance, snapshot, count, nowEpoch, blocked);
       if (bright && !instance?.error)
