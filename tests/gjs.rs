@@ -1290,9 +1290,9 @@ emit(JSON.stringify({
     println!("None");
 }
 
-/// Verify the search haystack carries the CLI window's top-left corner badge ID.
+/// Verify the search haystack carries the CLI window's corner badge and permanent ID.
 /// Parameters: none.
-/// Returns: None after corner-ID token matching assertions.
+/// Returns: None after corner-badge and permanent-ID token matching assertions.
 #[test]
 fn model_status_agent_search_matches_corner_window_id() {
     println!("parameters=none");
@@ -1317,8 +1317,8 @@ fn model_status_agent_search_matches_corner_window_id() {
         r#"
 const emit = print; print = value => {};
 const entries = [
-  {provider: {kind: 'codex', label: 'Codex'}, agent: {title: 'Fix login bug', session_id: 'abc-1', tmux_name: 'acc-a', workspace: 2, kind: 'codex', window_display_id: 7}},
-  {provider: {kind: 'claude_code', label: 'Claude Code'}, agent: {title: 'Refactor parser', project_tag: 'webapp', session_id: 'def-2', workspace: 1, kind: 'claude_code', window_display_id: 4}},
+  {provider: {kind: 'codex', label: 'Codex'}, agent: {title: 'Fix login bug', session_id: 'abc-1', tmux_name: 'acc-a', workspace: 2, kind: 'codex', window_display_id: 7, window_permanent_id: 376}},
+  {provider: {kind: 'claude_code', label: 'Claude Code'}, agent: {title: 'Refactor parser', project_tag: 'webapp', session_id: 'def-2', workspace: 1, kind: 'claude_code', window_display_id: 4, window_permanent_id: 42}},
   {provider: {kind: 'grok', label: 'Grok CLI'}, agent: {title: 'Investigate crash', session_id: 'ghi-3', workspace: 3, kind: 'grok'}},
 ];
 const search = query => filterAgentEntriesForQuery(entries, parseAgentSearchQuery(query));
@@ -1327,6 +1327,9 @@ const byCornerDigit = search('7');
 const byWorkspaceAndCorner = search('w2 #7');
 const byWrongWorkspaceCorner = search('w1 #7');
 const byMissingCorner = search('#9');
+const byPermanentId = search('376');
+const byOtherPermanentId = search('42');
+const byMissingPermanentId = search('999');
 const haystack = agentSearchHaystack(entries[0]);
 const noIdHaystack = agentSearchHaystack(entries[2]);
 emit(JSON.stringify({
@@ -1335,8 +1338,13 @@ emit(JSON.stringify({
   byWorkspaceAndCorner: byWorkspaceAndCorner.map(e => e.agent.session_id),
   byWrongWorkspaceCorner: byWrongWorkspaceCorner.length,
   byMissingCorner: byMissingCorner.length,
+  byPermanentId: byPermanentId.map(e => e.agent.session_id),
+  byOtherPermanentId: byOtherPermanentId.map(e => e.agent.session_id),
+  byMissingPermanentId: byMissingPermanentId.length,
   haystackIncludesCorner: haystack.includes('#7'),
+  haystackIncludesPermanent: haystack.includes('376'),
   noIdHaystackOmitsCorner: !noIdHaystack.includes('#'),
+  noIdHaystackOmitsPermanent: !noIdHaystack.includes('376'),
 }));
 "#,
     );
@@ -1345,8 +1353,79 @@ emit(JSON.stringify({
     assert_eq!(js["byWorkspaceAndCorner"], serde_json::json!(["abc-1"]));
     assert_eq!(js["byWrongWorkspaceCorner"], 0);
     assert_eq!(js["byMissingCorner"], 0);
+    assert_eq!(js["byPermanentId"], serde_json::json!(["abc-1"]));
+    assert_eq!(js["byOtherPermanentId"], serde_json::json!(["def-2"]));
+    assert_eq!(js["byMissingPermanentId"], 0);
     assert_eq!(js["haystackIncludesCorner"], true);
+    assert_eq!(js["haystackIncludesPermanent"], true);
     assert_eq!(js["noIdHaystackOmitsCorner"], true);
+    assert_eq!(js["noIdHaystackOmitsPermanent"], true);
+    println!("None");
+}
+
+/// Verify the permanent CLI window ID reader and joiner accept only valid ledger rows.
+/// Parameters: none.
+/// Returns: None after permanent-ID parsing, joining and rejection assertions.
+#[test]
+fn taskbar_permanent_window_ids_join_rows_by_identity() {
+    println!("parameters=none");
+    assert!(
+        gjs_available(),
+        "gjs is required for taskbar permanent window id checks"
+    );
+    let source =
+        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+    let names = [
+        "readPermanentWindowIds",
+        "windowDisplayIndexEntry",
+        "withPermanentWindowIds",
+    ];
+    let snippets: Vec<String> = names
+        .iter()
+        .map(|name| extract_function(&source, name))
+        .collect();
+    let result = run_gjs(
+        &snippets,
+        r#"
+const emit = print; print = value => {};
+const TextDecoder = class {
+ /** Decode headless file content. Parameters: value - saved JSON text. Returns: the same text. */
+ decode(value) {print(`value=${value}`); print(value); return value;}
+};
+const file = {load_contents: () => [true, JSON.stringify({windows: [
+ {note_id: 'note-376', instance_id: 'note-376', display_id: 376, desktop: 4},
+ {note_id: 'note-b', instance_id: 'inst-b', display_id: '42', desktop: 0},
+ {note_id: 'zero', display_id: 0, desktop: 1},
+ {note_id: 'negative', display_id: -3, desktop: 1},
+ {note_id: 'fraction', display_id: 1.5, desktop: 1},
+ {note_id: 'text', display_id: 'abc', desktop: 1},
+ {display_id: 9},
+]})]};
+const ids = readPermanentWindowIds(file);
+if (ids.size !== 3) throw Error('unexpected map size: ' + ids.size);
+if (ids.get('note-376')?.id !== 376 || ids.get('note-376')?.desktop !== 4)
+    throw Error('note identity not mapped');
+if (ids.get('inst-b')?.id !== 42) throw Error('instance identity not mapped');
+const payload = {providers: [{agents: [
+ {note_id: 'note-376', workspace: 5, session_id: 's-376'},
+ {session_id: 'inst-b', workspace: 1, title: 'by instance id'},
+ {note_id: 'note-376', workspace: 2, title: 'stale desktop'},
+ {note_id: 'unknown', workspace: 5},
+]}]};
+const joined = withPermanentWindowIds(payload, ids);
+const ids2 = joined.providers[0].agents.map(agent => agent.window_permanent_id);
+if (JSON.stringify(ids2) !== '[376,42,null,null]') throw Error('wrong join: ' + JSON.stringify(ids2));
+if ('window_permanent_id' in payload.providers[0].agents[0]) throw Error('input mutated');
+for (const input of ['{', '{}', '{"windows":null}']) {
+ if (readPermanentWindowIds({load_contents: () => [true, input]}).size) throw Error('invalid file accepted');
+}
+if (readPermanentWindowIds({load_contents: () => {throw Error('missing');}}).size) throw Error('missing file accepted');
+emit(JSON.stringify({passed: true}));
+"#,
+    );
+    assert_eq!(result["passed"], true);
+    let refresh = extract_method(&source, "_refresh");
+    assert!(refresh.contains("get_child('cli_window_ids.json')"));
     println!("None");
 }
 
@@ -2700,6 +2779,8 @@ let published = {updatedAt: 'fresh', providers: [{kind: 'codex', agents: [
 const readPayload = () => published;
 const readWindowDisplayIds = () => new Map();
 const withWindowDisplayIds = payload => payload;
+const readPermanentWindowIds = () => new Map();
+const withPermanentWindowIds = payload => payload;
 const scopePayloadToWindows = payload => payload;
 const activeTaskEstimates = () => [];
 const longestTaskEstimate = () => ({});
@@ -2842,7 +2923,7 @@ emit(JSON.stringify({passed: true}));
     assert_eq!(result["passed"], true);
     let refresh = extract_method(&source, "_refresh");
     assert!(refresh.contains("get_child('outline_window_index.json')"));
-    assert!(!refresh.contains("cli_window_ids.json"));
+    assert!(refresh.contains("cli_window_ids.json"));
     println!("None");
 }
 

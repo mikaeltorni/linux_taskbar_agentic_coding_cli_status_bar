@@ -982,6 +982,41 @@ function readWindowDisplayIds(file) {
 }
 
 /**
+ * Read the permanent CLI window IDs published by ACC's outline helper.
+ *
+ * The white digits in a terminal's top-left corner are a durable per-window
+ * number (cli_window_ids.json display_id), unlike the per-workspace badge.
+ * Both the note identity and the instance identity key the map, because task
+ * rows may carry either.
+ *
+ * Parameters: file - cli_window_ids.json beside the task payload.
+ * Returns: a map from note/instance identity to its permanent ID and desktop.
+ */
+function readPermanentWindowIds(file) {
+    print(`file=${file}`);
+    const ids = new Map();
+    try {
+        const [ok, bytes] = file.load_contents(null);
+        const parsed = ok ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+        for (const row of Array.isArray(parsed?.windows) ? parsed.windows : []) {
+            const id = row?.display_id;
+            if ((typeof id !== 'number' && typeof id !== 'string') ||
+                !Number.isInteger(Number(id)) || Number(id) <= 0)
+                continue;
+            const entry = {id: Number(id), desktop: row.desktop};
+            for (const identity of [row?.note_id, row?.instance_id]) {
+                if (identity)
+                    ids.set(String(identity), entry);
+            }
+        }
+    } catch (_error) {
+        // Missing or corrupt ledger must not hide open task rows.
+    }
+    print(ids);
+    return ids;
+}
+
+/**
  * Normalize the published display ID, keeping unknown IDs last.
  * Parameters: agent - one task row, optionally joined to its corner badge.
  * Returns: the numeric display ID, or a final-position sentinel.
@@ -1021,6 +1056,26 @@ function withWindowDisplayIds(payload, ids) {
                 indexed.desktop + 1 === Number(agent.workspace) &&
                 (!indexed.x11Id || !agent.windowX11Id || indexed.x11Id === agent.windowX11Id);
             return {...agent, window_display_id: matches ? indexed.id : null};
+        }),
+    }));
+    const result = {...payload, providers};
+    print(result);
+    return result;
+}
+
+/**
+ * Join the permanent CLI window IDs to scoped task rows without changing identity.
+ * Parameters: payload - task rows scoped to live windows; ids - published permanent ID map.
+ * Returns: a copied payload with permanent window IDs on matching desktops.
+ */
+function withPermanentWindowIds(payload, ids) {
+    print(`payload=${payload} ids=${ids}`);
+    const providers = payload.providers.map(provider => ({...provider,
+        agents: (provider.agents || []).map(agent => {
+            const indexed = windowDisplayIndexEntry(agent, ids);
+            const matches = indexed && Number.isInteger(indexed.desktop) &&
+                indexed.desktop + 1 === Number(agent.workspace);
+            return {...agent, window_permanent_id: matches ? indexed.id : null};
         }),
     }));
     const result = {...payload, providers};
@@ -1071,8 +1126,9 @@ function groupWorkspaceEntries(entries) {
  * Build the lowercase search haystack for one agent entry.
  *
  * Joins every human-meaningful field of the row (title, project tag, session
- * and tmux identity, provider label/kind, phase, workspace tag, and the CLI
- * window's top-left corner badge as `#<n>`) so one substring match can hit
+ * and tmux identity, provider label/kind, phase, workspace tag, the CLI
+ * window's top-left corner badge as `#<n>`, and the permanent window ID painted
+ * as white digits beside it as a bare number) so one substring match can hit
  * any of them.
  *
  * Parameters: entry - one {provider, agent} pair from the scoped payload.
@@ -1083,6 +1139,7 @@ function agentSearchHaystack(entry) {
     const agent = entry?.agent || {};
     const provider = entry?.provider || {};
     const cornerId = Number(agent.window_display_id);
+    const permanentId = Number(agent.window_permanent_id);
     const parts = [
         agent.title,
         agent.project_tag,
@@ -1095,6 +1152,7 @@ function agentSearchHaystack(entry) {
         agent.phase,
         agent.workspace ? `w${agent.workspace}` : '',
         Number.isInteger(cornerId) && cornerId > 0 ? `#${cornerId}` : '',
+        Number.isInteger(permanentId) && permanentId > 0 ? `${permanentId}` : '',
     ];
     const result = parts
         .filter(part => part !== null && part !== undefined && part !== '')
@@ -2494,8 +2552,11 @@ class AccModelStatusButton extends PanelMenu.Button {
         const outline = published
             ? readWindowDisplayIds(this._file.get_parent().get_child('outline_window_index.json'))
             : new Map();
+        const permanent = published
+            ? readPermanentWindowIds(this._file.get_parent().get_child('cli_window_ids.json'))
+            : new Map();
         const payload = published
-            ? withWindowDisplayIds(scopePayloadToWindows(published, windows, this._taskRenameWindows, outline), outline)
+            ? withPermanentWindowIds(withWindowDisplayIds(scopePayloadToWindows(published, windows, this._taskRenameWindows, outline), outline), permanent)
             : null;
         const stale = published ? ageSeconds(published.updatedAt) > STALE_SECONDS : false;
         if (payload && recordRateSamples(this._rateHistory, payload, Date.now()))
