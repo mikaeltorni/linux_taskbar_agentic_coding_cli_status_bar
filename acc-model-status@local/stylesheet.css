@@ -3,6 +3,7 @@
  * Layout and state styling for the panel chips and the drop-down rows.
  *   ams-box       the panel button's horizontal segment container
  *   ams-segment   one panel chip (a tok/s rate or the merged running total)
+ *   ams-mute-button clickable announcement bell at the far left of the panel bar
  *   ams-count     the merged running-agent total, right of the tok/s counter
  *   ams-rate      compact panel tok/s (or tok/min), color-coded by rate
  *   ams-stale     payload older than the freshness threshold
@@ -30,6 +31,21 @@
 .ams-segment {
   margin: 0 3px;
   spacing: 2px;
+}
+
+.ams-mute-button .ams-icon {
+  icon-size: 20px;
+}
+
+.ams-mute-button {
+  min-width: 28px;
+  min-height: 24px;
+  border-radius: 4px;
+}
+
+.ams-mute-button:hover,
+.ams-mute-button:focus {
+  background-color: rgba(255, 255, 255, 0.15);
 }
 
 .ams-count {
