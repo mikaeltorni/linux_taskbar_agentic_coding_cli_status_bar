@@ -845,10 +845,12 @@ the taskbar's monitor, above the tiles on a bottom panel. As you type, the
 taskbar shows only matching live sessions, including hidden sessions. Search
 terms are case-insensitive and must all match, so `codex parser` finds a
 Codex session with “parser” in its title. You can also search by model, phase,
-session ID, tmux name, project tag, workspace such as `w4`, or the terminal
-window's top-left corner ID such as `#2` (the number badge painted in the CLI
-window's top-left corner; combine with a workspace like `w3 #2` to disambiguate
-the per-workspace numbering). When nothing
+session ID, tmux name, project tag, workspace such as `w4`, the terminal
+window's top-left corner badge such as `#2` (the per-workspace number from
+`outline_window_index.json`; combine with a workspace like `w3 #2` to
+disambiguate the per-workspace numbering), or the global window ID painted as
+white digits in the same corner such as `376` (the permanent `display_id` from
+ACC's `cli_window_ids.json`, unique across all workspaces). When nothing
 matches, the bar shows **No results** in red.
 Click a matching tile or use **Up** and **Down** to select a tile and
 **Enter** to focus its terminal. To show a hidden search result’s terminal,

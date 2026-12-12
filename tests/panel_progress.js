@@ -203,6 +203,7 @@ const GLib = {mkdir_with_parents: StateGLib.mkdir_with_parents, file_set_content
 let snapshot = null;
 const services = {readPayload: () => snapshot, scopePayloadToWindows: value => value,
     withWindowDisplayIds: value => value, readWindowDisplayIds: () => new Map(),
+    withPermanentWindowIds: value => value, readPermanentWindowIds: () => new Map(),
     ageSeconds: () => 0, STALE_SECONDS: 180, unreadCompletionCount: () => 0,
     saveUnreadStates: () => {}, log: () => {}, workspaceAttentionCounts: () => [{workspace: 5, count: 1, current: false, label: 'W5:1'}], panelHarnessRateRows: () => [],
     recordRateSamples: () => false, saveRateHistory: () => {},
@@ -216,6 +217,7 @@ ${snippets.join('\n')}
     ${source.match(/^const INSTANCE_TAG_LAST_RGB = .+;$/m)[0]}
     const {harborCountText, formatHarborEstimate} = Harbor;
     const {readPayload, scopePayloadToWindows, withWindowDisplayIds, readWindowDisplayIds,
+        withPermanentWindowIds, readPermanentWindowIds,
         ageSeconds, STALE_SECONDS,
         unreadCompletionCount, saveUnreadStates, log, workspaceAttentionCounts, panelHarnessRateRows,
         recordRateSamples, saveRateHistory} = services;
