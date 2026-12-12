@@ -122,19 +122,24 @@ highlight the account, then use one of these gestures:
   otherwise the first eligible CX account. Cross-provider destinations
   have a subtle tint, with an amber identifier and color Mistral mark
   for Vibe.
+- **Super+Alt+left-click** cycles the same provider destinations and lets an
+  exhausted 5h window trigger the handoff as well as an exhausted weekly
+  window. Look for a small red `5h` after the source identifier. Plain Alt
+  selects a weekly-only route and clears the marker.
 - **Right-click** opens usage details. Cursor is a spending monitor and
   has no ACC console to transfer.
 
-The arrow updates immediately. ACC applies the schedule when a console
-on that account reaches its quota. It resumes the native conversation for
-a Codex account switch and carries context through its transfer flow for a
-provider switch. To schedule one specific console, use its top-left badge.
+The arrow updates immediately. Same-provider Codex switches resume the
+native conversation when a source quota is exhausted. Provider switches
+use ACC's context transfer after weekly exhaustion, or 5h exhaustion if
+enabled on the route. Monthly-only providers can use immediate transfer. To schedule one specific console, use its top-left badge.
 For an immediate transfer, use the console's **F6** transfer menu in Linux
 Keyboard Workflows.
 
 The indicator calls `agentic-cli-status codex-failover-click account CX1`
 for a plain click or `agentic-cli-status codex-failover-click provider AG1`
-for Alt+click. Both modes also accept numeric CX IDs. The legacy `single
+for Alt+click. Super+Alt+click uses `agentic-cli-status codex-failover-click
+provider-5h CX1`. All three modes also accept numeric CX IDs. The legacy `single
 BADGE` and `all` helper modes remain available to scripts that use the
 mixed destination cycle. The helper uses the poller's `status.json` for
 eligibility and stores destinations in ACC's session registry. It releases
