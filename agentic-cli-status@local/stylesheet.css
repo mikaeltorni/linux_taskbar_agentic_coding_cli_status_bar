@@ -45,3 +45,7 @@
 .acs-cx-weekly-strike {
   background-color: rgba(255, 60, 60, 0.4);
 }
+
+.acs-failover-mark {
+  margin-left: 1px;
+}

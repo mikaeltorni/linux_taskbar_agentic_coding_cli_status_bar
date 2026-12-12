@@ -83,6 +83,7 @@ install_agentic_status_core() {
   run_as_target mkdir -p "$ext_dst"
   run_as_target cp "$EXTENSION_SRC/extension.js" "$EXTENSION_SRC/metadata.json" \
     "$EXTENSION_SRC/stylesheet.css" "$ext_dst/"
+  run_as_target cp "$SCRIPT_DIR/acc-model-status@local/icons/mistral.svg" "$ext_dst/"
 
   # Seed the default config only when absent so reinstalls never clobber the
   # user's tuned polling rate or per-CLI options.

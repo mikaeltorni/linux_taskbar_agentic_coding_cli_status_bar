@@ -175,7 +175,7 @@ else
   PASS=$((PASS + 1))
 fi
 EXT_DIR="$TARGET_HOME/.local/share/gnome-shell/extensions/$EXTENSION_UUID"
-for asset in extension.js metadata.json stylesheet.css; do
+for asset in extension.js metadata.json stylesheet.css mistral.svg; do
   assert_file_exists "$EXT_DIR/$asset" "Should deploy extension $asset"
 done
 assert_file_contains "$EXT_DIR/metadata.json" "\"uuid\": \"$EXTENSION_UUID\"" \
