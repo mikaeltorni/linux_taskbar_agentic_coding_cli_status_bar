@@ -156,7 +156,20 @@ function displayedPhase(agent) {
     return phase;
 }
 
-/** Format the task's clock and measured counts.
+/** Read the accumulated elapsed time of a task held by model capacity.
+ * Parameters: agent - published task row.
+ * Returns: known paused elapsed seconds, or null when unavailable.
+ */
+function modelCapacityElapsed(agent) {
+    print(`agent=${agent}`);
+    const elapsed = agent?.paused_elapsed_seconds;
+    const result = agent?.model_at_capacity === true && Number.isInteger(elapsed) && elapsed >= 0
+        ? elapsed : null;
+    print(result);
+    return result;
+}
+
+/** Format the task's running, paused or retry clock and measured counts.
  * Parameters: agent - scoped payload row; nowMs - optional clock epoch.
  * Returns: task clock and phase.
  */
@@ -171,9 +184,12 @@ function agentPhaseBadgeText(agent, nowMs) {
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
     const resetAt = Date.parse(agent?.queued_reset_at || '');
     const started = Date.parse(agent?.run_started_at || '');
+    const paused = modelCapacityElapsed(agent);
     let result = `${prefix}${phase}`;
     if (phase !== 'DONE' && resetAt > now)
         result = `${prefix}-${formatRunTimer(Math.ceil((resetAt - now) / 1000))}`;
+    else if (paused !== null)
+        result = `${prefix}${phase} · ${formatRunTimer(paused)}`;
     else if (phase === 'RUNNING' && agent?.run_active && !Number.isNaN(started))
         result = `${prefix}${formatRunTimer((now - started) / 1000)}`;
     print(result);
@@ -1582,7 +1598,7 @@ function panelResetRemainingSeconds(agent, now) {
 
 /**
  * Report work that has already finished, including a completed workflow plan.
- * Parameters: agent - published row with phase, completion, and optional workflow counts.
+ * Parameters: agent - published row with phase, completion, capacity and workflow counts.
  * Returns: true when the task is done and must not be presented as waiting to start.
  */
 function taskMarkedDone(agent) {
@@ -1592,7 +1608,8 @@ function taskMarkedDone(agent) {
     const total = agent?.workflow?.phase_total;
     const workflowDone = Number.isInteger(completed) && Number.isInteger(total) &&
         total > 0 && completed >= total;
-    const result = agent?.workflow?.task_complete !== false && (phase === 'DONE' || Boolean(agent?.ready_completed_at) || workflowDone);
+    const result = agent?.model_at_capacity !== true && agent?.workflow?.task_complete !== false &&
+        (phase === 'DONE' || Boolean(agent?.ready_completed_at) || workflowDone);
     print(result);
     return result;
 }
@@ -1645,7 +1662,7 @@ function formatPanelRunDuration(seconds) {
  * Format the upper label for a Harbor job or ACC task.
  * Parameters: agent - panel task with run, finish and work timestamps or Harbor counts;
  * now - reference epoch milliseconds, defaulting to the current clock.
- * Returns: Harbor counts, pending input, runtime, launch countdown, idle age, or empty text.
+ * Returns: Harbor counts, pending input, active or paused runtime, launch countdown, idle age, or empty text.
  */
 const panelAgentRuntimeText = (agent, now = Date.now()) => {
     print(`agent=${agent} now=${now}`);
@@ -1656,8 +1673,11 @@ const panelAgentRuntimeText = (agent, now = Date.now()) => {
         text = 'INPUT';
     else {
         const remaining = panelLaunchWaitSeconds(agent, now);
+        const paused = modelCapacityElapsed(agent);
         if (remaining !== null)
             text = `-${formatPanelRunDuration(Math.max(remaining, 60))}`;
+        else if (paused !== null)
+            text = formatPanelRunDuration(paused);
         else if (panelProgressUnderway(agent)) {
             const started = Date.parse(agent.run_started_at || '');
             const seconds = Number.isFinite(started)
@@ -1713,7 +1733,7 @@ function panelAgentIdleAge(agent, now) {
  * Color the upper label, including neutral activity age and the confirmed completion wave.
  * Parameters: agent - scoped task state; now - animation epoch milliseconds;
  * stale - whether the published task state is too old to animate.
- * Returns: color for the current state, including amber for pending input.
+ * Returns: color for the current state, including pending input and model capacity.
  */
 const panelAgentRuntimeColor = (agent, now = Date.now(), stale = false) => {
     print(`agent=${agent} now=${now} stale=${stale}`);
@@ -1727,6 +1747,8 @@ const panelAgentRuntimeColor = (agent, now = Date.now(), stale = false) => {
     else if (panelLaunchWaitSeconds(agent, now) !== null) {
         const phase = String(agent?.phase || '').trim().toUpperCase();
         color = phase === 'INTERRUPTED' ? PHASE_COLORS.INTERRUPTED : PHASE_COLORS.QUEUED_RESET;
+    } else if (modelCapacityElapsed(agent) !== null) {
+        color = phaseColor(displayedPhase(agent));
     } else {
         const age = panelAgentIdleAge(agent, now);
         if (age.confirmed) {
