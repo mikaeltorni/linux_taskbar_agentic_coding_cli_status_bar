@@ -290,12 +290,35 @@ fn is_badge_tag(tag: &str) -> bool {
     result
 }
 
+/// Resolve the Codex account recorded for a launch, matching ACC's tracker.
+/// Parameters: row - registry row; accounts - registered Codex homes;
+///   user_home - home used for the built-in CX1 fallback on a primary-only install.
+/// Returns: the pinned or home-matched account, or None without a binding.
+pub(crate) fn bound_codex_instance(
+    row: &Value,
+    accounts: &[CodexAccountInstance],
+    user_home: &Path,
+) -> Option<i64> {
+    // This also runs under ACC's registry lock; keep it free of I/O.
+    let env = &row["launch_env"];
+    if let Some(raw) = env["ACC_CODEX_INSTANCE"].as_str().map(str::trim) {
+        if !raw.is_empty() && raw.bytes().all(|byte| byte.is_ascii_digit()) {
+            return raw.parse::<i64>().ok().filter(|id| *id > 0);
+        }
+    }
+    let home = Path::new(env["CODEX_HOME"].as_str()?.trim());
+    if accounts.is_empty() {
+        return (home == user_home.join(".codex")).then_some(1);
+    }
+    accounts.iter().find(|account| account.home == home).map(|account| account.id)
+}
+
 /// Map each live Codex instance id to the failover target its consoles use.
 ///
 /// Reads ACC's `sessions/registry.json`: every live Codex console row (one
 /// with a tmux name that was not transferred away) contributes its stored
 /// `cli_failover_target`/`codex_failover_target` for the instance it runs on
-/// (`launch_env.ACC_CODEX_INSTANCE`, else the persisted selection). This is
+/// (the launch pin or recorded `CODEX_HOME`). This is
 /// the mapping ACC applies automatically on quota exhaustion and that the
 /// taskbar cycles with left-click / Alt+left-click.
 /// Parameters: home - user home used to resolve the ACC tracker state dir.
@@ -313,7 +336,7 @@ pub fn codex_failover_targets(home: &Path) -> HashMap<i64, Value> {
         println!("{{}}");
         return HashMap::new();
     };
-    let (_, selected) = load_codex_account_registry(home);
+    let accounts = load_codex_account_instances(home);
     let mut targets = HashMap::new();
     let Some(sessions) = document.get("sessions").and_then(Value::as_object) else {
         println!("{{}}");
@@ -338,13 +361,9 @@ pub fn codex_failover_targets(home: &Path) -> HashMap<i64, Value> {
         }) {
             continue;
         }
-        let launch_env = row.get("launch_env").and_then(Value::as_object);
-        let pinned = launch_env
-            .and_then(|env| env.get("ACC_CODEX_INSTANCE"))
-            .and_then(Value::as_str)
-            .and_then(|raw| raw.parse::<i64>().ok())
-            .filter(|id| *id > 0);
-        let current = pinned.unwrap_or(selected);
+        let Some(current) = bound_codex_instance(row, &accounts, home) else {
+            continue;
+        };
         let target = ["cli_failover_target", "codex_failover_target"]
             .iter()
             .find_map(|field| row.get(field).and_then(parse_failover_target));
@@ -1973,7 +1992,7 @@ mod tests {
             }),
         );
         let targets = codex_failover_targets(&sandbox.home);
-        // CX2 consoles (pinned and via the selected fallback) fail over 2->1;
+        // Pinned CX2 consoles fail over 2->1;
         // the CX1 legacy int target 1->2 is kept; self-targets and moved-away
         // rows contribute nothing.
         assert_eq!(targets.get(&2), Some(&json!(1)));

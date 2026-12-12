@@ -14,7 +14,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 
 use crate::collectors::codex::{
-    load_codex_account_registry, tracker_state_dir, TRANSFERRED_SOURCE_SESSION_TAG,
+    bound_codex_instance, load_codex_account_registry, tracker_state_dir, CodexAccountInstance,
+    TRANSFERRED_SOURCE_SESSION_TAG,
 };
 
 /// Session registry path relative to the ACC tracker state dir.
@@ -152,20 +153,6 @@ fn next_choice(target: &str, choices: &[String]) -> Option<String> {
     choices.get(position).cloned()
 }
 
-/// The Codex instance a live console row runs on.
-/// Parameters: row - one ACC session registry entry; selected - persisted selection id.
-/// Returns: the `launch_env.ACC_CODEX_INSTANCE` pin, else the selection, else 0.
-fn current_instance(row: &Value, selected: i64) -> i64 {
-    let pinned = row
-        .get("launch_env")
-        .and_then(Value::as_object)
-        .and_then(|env| env.get("ACC_CODEX_INSTANCE"))
-        .and_then(Value::as_str)
-        .and_then(|raw| raw.parse::<i64>().ok())
-        .filter(|id| *id > 0);
-    pinned.unwrap_or(selected)
-}
-
 /// Persist one destination on a row, mirroring ACC's `_store_cli_target`:
 /// a CX-to-CX destination keeps the legacy integer `codex_failover_target`
 /// form, any other badge tag uses the string `cli_failover_target` form, and
@@ -290,9 +277,9 @@ fn weekly_restricted_accounts(state_dir: &Path, now: f64) -> HashSet<i64> {
 }
 
 /// Resolve an active registry row's source account badge.
-/// Parameters: row - registry row; selected - persisted CX selection fallback.
+/// Parameters: row - registry row; accounts - registered CX accounts; home - user home.
 /// Returns: the source badge, or None for an unsupported or detached row.
-fn live_source_tag(row: &Value, selected: i64) -> Option<String> {
+fn live_source_tag(row: &Value, accounts: &[CodexAccountInstance], home: &Path) -> Option<String> {
     // Also called under registry.lock, where printing could block the tracker.
     let tmux = row["tmux_name"].as_str().unwrap_or("");
     let moved = row["session_tags"]
@@ -303,8 +290,7 @@ fn live_source_tag(row: &Value, selected: i64) -> Option<String> {
     }
     let kind = row["kind"].as_str()?;
     if kind == "codex" {
-        let id = current_instance(row, selected);
-        return (id > 0).then(|| format!("CX{id}"));
+        return bound_codex_instance(row, accounts, home).map(|id| format!("CX{id}"));
     }
     PROVIDER_ACCOUNTS
         .iter()
@@ -324,7 +310,7 @@ pub(crate) fn provider_failover_targets(home: &Path) -> HashMap<String, String> 
     let mut targets = HashMap::new();
     if let Some(rows) = document["sessions"].as_object() {
         for row in rows.values().filter(|row| row["kind"] != "codex") {
-            if let Some(source) = live_source_tag(row, 0) {
+            if let Some(source) = live_source_tag(row, &[], home) {
                 let target = target_tag(row);
                 if !target.is_empty() && target != source {
                     targets.entry(source).or_insert(target);
@@ -420,7 +406,8 @@ pub fn cycle_failover_targets(
             .and_then(Value::as_object_mut)
             .ok_or_else(|| format!("{} has no sessions object", registry_path.display()))?;
         let matching_source = |row: &Value| {
-            live_source_tag(row, selected).filter(|source| choices_by_source.contains_key(source))
+            live_source_tag(row, &accounts, home)
+                .filter(|source| choices_by_source.contains_key(source))
         };
         // One next destination per source, using the same first non-self
         // target that the status poller publishes for its arrow.
@@ -936,7 +923,8 @@ mod tests {
         let home = &sandbox.home;
         let root = tracker_state_dir(home);
         let rows = json!({
-            "cx": {"kind":"codex","tmux_name":"acc-cx","launch_env":{"ACC_CODEX_INSTANCE":"1"}},
+            "cx": {"kind":"codex","tmux_name":"acc-cx","launch_env":{"CODEX_HOME":home.join(".codex")}},
+            "unbound": {"kind":"codex","tmux_name":"acc-unknown","cli_failover_target":"AG1"},
             "cx2": {"kind":"codex","tmux_name":"acc-cx2","launch_env":{"ACC_CODEX_INSTANCE":"2"}},
             "vb": {"kind":"vibe","tmux_name":"acc-vb"},
             "ag": {"kind":"antigravity","tmux_name":"acc-ag"}
@@ -977,8 +965,20 @@ mod tests {
             assert_eq!(records[0]["from"], source);
             assert_eq!(records[0]["target"], target);
         }
+        let projection = crate::collectors::codex::codex_failover_targets(home);
+        assert!(
+            projection.is_empty(),
+            "unbound rows must not show an arrow: {projection:?}"
+        );
+        assert_eq!(
+            cycle_failover_targets("provider", Some("CX1"), home).unwrap()[0]["target"],
+            "VB1"
+        );
+        let projection = crate::collectors::codex::codex_failover_targets(home);
+        assert_eq!(projection, HashMap::from([(1, json!("VB1"))]));
         let before = read_registry(home);
         assert!(before["sessions"]["cx2"].get(CLI_FAILOVER_FIELD).is_none());
+        assert_eq!(before["sessions"]["unbound"], rows["unbound"]);
         for source in ["VB1", "AG1"] {
             assert!(cycle_failover_targets("account", Some(source), home)
                 .unwrap()
