@@ -735,12 +735,12 @@ line, aligned with the standard separators and with minimal vertical spacing,
 marks each monitor change within that ID order; single-monitor workspaces
 have no internal separator. Each row starts with the compact project
 label from Linux Keyboard Workflows's project catalog (for example `INS`), followed by
-the harness's symbolic icon instead of a repeated provider name. Codex rows
-place their `CX1`, `CX2`, … account name immediately to the right
-of that icon, using the same blue-to-purple identity color as the main
-rate-limit indicator. Other live ACC kinds place `GK1`, `CC1`, `QA1`, `OA1`,
-`NA1`, `OC1`, `CL1`, or `AP1` in that same spot even when only one of that
-kind is open. Only the
+the harness's symbolic icon instead of a repeated provider name. Each row then
+shows its CLI window's permanent numeric id — the same white digits ACC paints
+at the terminal's top-left corner (`cli_window_ids.json` `display_id`, e.g.
+`390`) — in place of the lettered `CX1`/`GK1`/`VA2` badge; the lettered badge
+keeps the same blue-to-purple identity color only as a fallback when no window
+id is published for that row. Only the
 active workspace heading gets a translucent teal background. Agent rows keep
 their text and CX instance colors, with measured task progress behind the text. A finished agent that
 has not been opened since its turn ended pulses from green toward white on its

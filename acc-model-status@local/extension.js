@@ -3714,14 +3714,20 @@ class AccModelStatusButton extends PanelMenu.Button {
             y_align: Clutter.ActorAlign.CENTER,
         }));
 
+        // The popup row leads with the CLI window's permanent numeric id (the
+        // white digits at the terminal's top-left corner, cli_window_ids.json
+        // display_id) instead of the lettered CX/VA/AG badge; the lettered tag
+        // remains only as the fallback when no window id is published.
+        const permanentId = Number(agent.window_permanent_id);
+        const hasWindowId = Number.isInteger(permanentId) && permanentId > 0;
         const instanceLabel = codexInstanceLabel(agent, codexInstanceCount);
-        if (instanceLabel) {
+        if (hasWindowId || instanceLabel) {
             const tag = new St.Label({
-                text: instanceLabel[0],
+                text: hasWindowId ? String(permanentId) : instanceLabel[0],
                 style_class: 'ams-instance-tag',
                 y_align: Clutter.ActorAlign.CENTER,
             });
-            tag.set_style(`color: ${instanceLabel[1]};`);
+            tag.set_style(`color: ${instanceLabel ? instanceLabel[1] : '#9ebfec'};`);
             row.add_child(tag);
         }
 
