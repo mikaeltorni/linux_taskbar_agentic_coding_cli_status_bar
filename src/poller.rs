@@ -1729,33 +1729,47 @@ fn span_rate(history: &[(f64, f64)], since: f64) -> Option<f64> {
     result
 }
 
-/// Estimate the current burn rate from the retained history, detecting sudden changes.
+/// Estimate the current burn rate and spread measured consumption over trailing flat time.
 /// Parameters: history - retained samples in time order.
-/// Returns: adaptive burn rate in percentage points per second (None without a usable interval) and whether the newest interval deviates from the established rate.
+/// Returns: adaptive percentage points per second (None without a usable interval) and whether the rate shifted sharply.
 fn adaptive_burn_rate(history: &[(f64, f64)]) -> (Option<f64>, bool) {
     println!("history={history:?}");
     let intervals = interval_rates(history);
-    let long_rate = span_rate(history, f64::NEG_INFINITY);
+    let moving_intervals = intervals.iter().rposition(|(_, rate)| *rate > 0.0)
+        .map_or(intervals.as_slice(), |end| &intervals[..=end]);
+    let plateau = intervals.last().zip(moving_intervals.last())
+        .filter(|((last, _), (last_rise, _))| last > last_rise);
+    let measured_history = plateau.map_or(history, |(_, (last_rise, _))| {
+        &history[..history.partition_point(|(at, _)| at <= last_rise)]
+    });
+
+    let long_rate = span_rate(measured_history, f64::NEG_INFINITY);
     let mut established = long_rate;
-    for (_, rate) in intervals.iter().take(intervals.len().saturating_sub(1)) {
+    for (_, rate) in moving_intervals.iter().take(moving_intervals.len().saturating_sub(1)) {
         established = Some(match established {
             Some(current) => FORECAST_EWMA_ALPHA_CALM * rate + (1.0 - FORECAST_EWMA_ALPHA_CALM) * current,
             None => *rate,
         });
     }
-    let changed = match (established, intervals.last()) {
-        (Some(base), Some((_, latest))) if intervals.len() >= FORECAST_MIN_RECENT_INTERVALS && base > 0.0 => {
+    let mut changed = match (established, moving_intervals.last()) {
+        (Some(base), Some((_, latest))) if moving_intervals.len() >= FORECAST_MIN_RECENT_INTERVALS && base > 0.0 => {
             *latest > base * FORECAST_CHANGE_RATIO || *latest < base / FORECAST_CHANGE_RATIO
         }
         _ => false,
     };
     let alpha = if changed { FORECAST_EWMA_ALPHA_CHANGE } else { FORECAST_EWMA_ALPHA_CALM };
     let mut ewma = long_rate;
-    for (_, rate) in &intervals {
+    for (_, rate) in moving_intervals {
         ewma = Some(match ewma {
             Some(current) => alpha * rate + (1.0 - alpha) * current,
             None => *rate,
         });
+    }
+    if let Some(((last, _), (last_rise, _))) = plateau {
+        let first = history[0].0;
+        let fraction = (last_rise - first) / (last - first);
+        ewma = ewma.map(|rate| rate * fraction);
+        changed = fraction < 1.0 / FORECAST_CHANGE_RATIO;
     }
     let result = (ewma.filter(|rate| rate.is_finite()), changed);
     println!("{result:?}");
@@ -1810,20 +1824,12 @@ fn forecast_account_limits(
             if let (Some(started), Some(reset), Some(used)) = (sample_start, reset, used) {
                 sample = json!({"used_percent": used, "observed_at": observed});
                 history = retain_usage_history(history, (observed, used), started, now);
-                let intervals = interval_rates(&history);
-                let flat = intervals.last().is_some_and(|(_, latest)| *latest <= 0.0);
-                let (adaptive, detected) = adaptive_burn_rate(&history);
-                changed = detected;
-                if flat {
-                    rate = Some(0.0);
-                } else {
-                    rate = adaptive.filter(|value| *value > 0.0);
-                    if let Some(value) = rate {
-                        let at = observed + (100.0 - used) / value;
-                        deadline = (at.is_finite() && at > now).then_some(at);
-                    }
-                }
-                if rate.is_some() || deadline.is_some() {
+                (rate, changed) = adaptive_burn_rate(&history);
+                deadline = rate.filter(|value| *value > 0.0).and_then(|value| {
+                    let at = observed + (100.0 - used) / value;
+                    (at.is_finite() && at > now).then_some(at)
+                });
+                if rate == Some(0.0) || deadline.is_some() {
                     baseline = history.first()
                         .map(|(at, used)| json!({"observed_at": at, "used_percent": used}))
                         .unwrap_or(Value::Null);
@@ -2798,7 +2804,7 @@ printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{
         println!("None");
     }
 
-    /// Distinguish rising, flat and unavailable rates across observations of one Codex account.
+    /// Keep measuring quota exhaustion through a plateau and reset the estimate with a new window.
     /// Parameters: none.
     /// Returns: None.
     #[test]
@@ -2845,25 +2851,51 @@ printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{
         write_forecast_activity(&sandbox.home, NOW + 120.0, running(NOW - 10.0));
         let flat = poll_once(Some(&sandbox.home), Some(&second), Some(NOW + 120.0), None, None, &second_hooks);
         let flat_window = window(flat.clone());
-        assert_eq!(flat_window["exhaustion_state"], "flat");
+        // Spread the measured burn over the rising minute and the following flat minute.
+        assert_eq!(flat_window["usage_rate"], json!(10.0 / 120.0));
+        assert_eq!(flat_window["exhaustion_state"], "after_reset");
         assert_eq!(flat_window["exhaustion_valid_until"], json!(NOW + 150.0));
-        assert!(flat_window["exhaustion_at"].is_null());
+        assert_eq!(flat_window["exhaustion_at"], json!(NOW + 1080.0));
         assert!(flat_window["exhaustion_seconds"].is_null());
 
         let repeated = poll_once(Some(&sandbox.home), Some(&flat), Some(NOW + 125.0), None, None, &second_hooks);
-        assert_eq!(window(repeated)["exhaustion_state"], "flat");
+        assert_eq!(window(repeated)["exhaustion_at"], json!(NOW + 1080.0));
 
         let expired = poll_once(Some(&sandbox.home), Some(&flat), Some(NOW + 150.0), None, None, &second_hooks);
         assert_eq!(window(expired)["exhaustion_state"], "idle");
 
-        write_forecast_activity(&sandbox.home, NOW + 121.0, running(NOW + 121.0));
-        let resumed = poll_once(Some(&sandbox.home), Some(&flat), Some(NOW + 121.0), None, None, &second_hooks);
+        write_forecast_activity(&sandbox.home, NOW + 155.0, running(NOW + 155.0));
+        let resumed = poll_once(Some(&sandbox.home), Some(&flat), Some(NOW + 155.0), None, None, &second_hooks);
         assert_eq!(window(resumed)["exhaustion_state"], "estimating");
 
-        let reset_hooks = PollHooks { codex_metadata_reader: Some(Arc::new(|_, _| Ok(json!({"resets_available": 1, "timer_windows": [{"label":"5h", "used_percent":2, "resets_at": NOW + 5000.0}]})))), ..PollHooks::default() };
         write_forecast_activity(&sandbox.home, NOW + 180.0, running(NOW - 10.0));
-        let reset = poll_once(Some(&sandbox.home), Some(&flat), Some(NOW + 180.0), None, None, &reset_hooks);
-        assert_eq!(window(reset)["exhaustion_state"], "estimating");
+        let plateau = poll_once(Some(&sandbox.home), Some(&flat), Some(NOW + 180.0), None, None, &second_hooks);
+        let plateau_window = window(plateau.clone());
+        assert_eq!(plateau_window["usage_history"].as_array().unwrap().len(), 4);
+        assert_eq!(plateau_window["usage_rate"], json!(10.0 / 180.0));
+        assert_eq!(plateau_window["exhaustion_at"], json!(NOW + 1620.0));
+
+        let rising_hooks = PollHooks { codex_metadata_reader: Some(Arc::new(|_, _| Ok(json!({
+            "resets_available": 1,
+            "timer_windows": [{"label": "5h", "used_percent": 30, "resets_at": NOW + 1000.0}]
+        })))), ..PollHooks::default() };
+        write_forecast_activity(&sandbox.home, NOW + 240.0, running(NOW - 10.0));
+        let rising = poll_once(Some(&sandbox.home), Some(&plateau), Some(NOW + 240.0), None, None, &rising_hooks);
+        let rising_window = window(rising);
+        assert!(rising_window["usage_rate"].as_f64().unwrap() > 10.0 / 180.0);
+        assert!(rising_window["exhaustion_at"].as_f64().unwrap() < NOW + 1620.0);
+
+        let reset_hooks = PollHooks { codex_metadata_reader: Some(Arc::new(|_, _| Ok(json!({"resets_available": 1, "timer_windows": [{"label":"5h", "used_percent":2, "resets_at": NOW + 5000.0}]})))), ..PollHooks::default() };
+        write_forecast_activity(&sandbox.home, NOW + 300.0, running(NOW - 10.0));
+        let reset = poll_once(Some(&sandbox.home), Some(&flat), Some(NOW + 300.0), None, None, &reset_hooks);
+        assert_eq!(window(reset.clone())["exhaustion_state"], "estimating");
+
+        write_forecast_activity(&sandbox.home, NOW + 360.0, running(NOW - 10.0));
+        let still_flat = poll_once(Some(&sandbox.home), Some(&reset), Some(NOW + 360.0), None, None, &reset_hooks);
+        let still_flat_window = window(still_flat);
+        assert_eq!(still_flat_window["usage_rate"], json!(0.0));
+        assert_eq!(still_flat_window["exhaustion_state"], "flat");
+        assert!(still_flat_window["exhaustion_at"].is_null());
         println!("None");
     }
 
