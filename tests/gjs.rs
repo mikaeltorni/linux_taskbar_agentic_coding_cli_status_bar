@@ -964,7 +964,7 @@ fn codex_failover_panel_click_routing() {
         .map(|name| extract_function(&source, name))
         .collect::<Vec<_>>()
         .join("\n");
-    let constants = ["MOD1_MASK", "SHIFT_MASK", "CONTROL_MASK"]
+    let constants = ["MOD1_MASK", "SUPER_MASK", "SHIFT_MASK", "CONTROL_MASK"]
         .iter()
         .map(|name| extract_constant(&source, name))
         .collect::<Vec<_>>()
@@ -989,7 +989,7 @@ fn codex_failover_panel_click_routing() {
         const priority = [];
         button._runCodexPriorityClick = id => priority.push(id);
         const calls = [];
-        button._runCodexFailoverClick = (id, crossProvider) => calls.push([id, crossProvider]);
+        button._runCodexFailoverClick = (id, crossProvider, on5h) => calls.push([id, crossProvider, on5h]);
         const mkEvent = (button_, state, x) => ({{
           type: () => 1, get_button: () => button_, get_state: () => state, get_coords: () => [x, 4298],
         }});
@@ -1005,6 +1005,8 @@ fn codex_failover_panel_click_routing() {
         assertEq(button.handlePanelClick(mkEvent(1, 4, 1210)), true, 'Ctrl first tile consumed');
         assertEq(button.handlePanelClick(mkEvent(1, 4, 1350)), true, 'Ctrl second tile consumed');
         assertEq(button.handlePanelClick(mkEvent(1, 4, 1325)), true, 'Ctrl separator consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 72, 1210)), true, 'Mod4+Alt click consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 67108872, 1350)), true, 'Super+Alt click consumed');
         // Shift+Alt+left-click on the second tile -> still cross-provider mode.
         assertEq(button.handlePanelClick(mkEvent(1, 9, 1350)), true, 'shift+alt click consumed');
         assertEq(button.handlePanelClick(mkEvent(1, 0, 1325)), true, 'separator consumed');
@@ -1051,7 +1053,7 @@ fn codex_failover_panel_click_routing() {
     let result = run_gjs(&[], &probe);
     assert_eq!(
         result["calls"],
-        serde_json::json!([["2", false], ["1", true], ["2", true], ["VB1", true], ["AG1", true], ["2", false]])
+        serde_json::json!([["2", false, false], ["1", true, false], ["1", true, true], ["2", true, true], ["2", true, false], ["VB1", true, false], ["AG1", true, false], ["2", false, false]])
     );
     assert_eq!(result["priority"], serde_json::json!(["1", "2", "1", "2"]));
     assert_eq!(result["toggles"], serde_json::json!(2));

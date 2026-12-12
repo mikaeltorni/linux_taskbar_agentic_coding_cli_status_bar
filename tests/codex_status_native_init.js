@@ -49,7 +49,7 @@ button.menu = {removeAll: () => {}, isEmpty: () => true};
 const verified = {enabled: true, available: true, windows: [{label: '5h', used_percent: 5}]};
 const snapshot = {generated_at: 2000, clis: {
     vibe: {...verified, failover_target: 'CX1'},
-    antigravity: {...verified, failover_target: 'VB1'},
+    antigravity: {...verified, failover_target: 'VB1', failover_on_5h: true},
     claude_code: {...verified},
     grok: {...verified},
     opencode_go: {...verified},
@@ -69,6 +69,8 @@ for (const [provider, badge] of providers) {
         throw Error(`${provider} must be an individually hoverable tile with its persisted destination`);
 }
 const ag = button._segments.get('antigravity');
+if (!ag.markup.includes('AG<span foreground="#ff0000" size="50%">5h</span>'))
+    throw Error('short quota marker must immediately follow the provider identifier');
 const Pango = imports.gi.Pango;
 const [parsed, , text] = Pango.parse_markup(ag.markup, -1, '');
 if (!parsed || !text.includes('→VB1') || !ag._failoverTile.track_hover ||
@@ -84,7 +86,7 @@ if (!button._segments.get('vibe').markup.includes('foreground="#7ec8ff"') ||
 applyRecords(snapshot, [{from: 'VB1', target: 'AG1'}, {from: 'AG1', target: 0}]);
 button.render(snapshot);
 if (!button._segments.get('vibe').markup.includes('→AG1') ||
-    ag.markup.includes('→') || ag._mistralMark?.visible)
+    ag.markup.includes('→') || ag.markup.includes('>5h<') || ag._mistralMark?.visible)
     throw Error('provider arrows must update and clear immediately from click records');
 if (button._segments.get('cursor').reactive)
     throw Error('Cursor has no ACC transfer source');
