@@ -78,15 +78,10 @@ nearest minute to avoid endpoint timestamp jitter. Otherwise the CLI tag takes t
 color of its 5h window (Grok: its weekly window), dashes and separators stay
 neutral gray, and stale data is dimmed with a trailing `?` — e.g.
 `CX 43·57  CC 88·60·38  GK 12  OG 100·17·8  OR 58  CRS 77·55·88`.
-When Agent Command Center is installed, each tile instead leads with its
-console window's permanent numeric CLI window id — the same white digits ACC
-paints at the terminal's top-left corner (`cli_window_ids.json`
-`display_id`, a counter that starts at 0 and never recycles) — rather than
-the lettered tag: `392 43·57` instead of `CX1 43·57`. With extra ChatGPT
-logins (`acc ca instance create`), the Codex segment lists every account's
-window id with a gray pipe: `391 43·57 | 392 12`. The ids use the same
-light-blue→purple identity gradient (first account blue, last account
-purple); remaining-percent
+When Agent Command Center has extra ChatGPT logins (`acc ca instance create`),
+the Codex segment lists every account as `CX1`, `CX2`, … with a gray pipe:
+`CX1 43·57 | CX2 12`. The `CXN` tags use a light-blue→purple identity
+gradient (first account blue, last account purple); remaining-percent
 digits keep the usual green→red usage colors. A full `100` for a Codex 5h or
 weekly window flashes white when that window is confirmed idle and needs usage
 to start its timer. A running timer stays steady, even while its displayed
