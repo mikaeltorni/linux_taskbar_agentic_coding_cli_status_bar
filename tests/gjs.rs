@@ -1496,8 +1496,8 @@ fn panel_shows_only_rate_chips_and_merged_total() {
         "every refresh measures tok/s into the persisted sample history"
     );
     assert!(
-        !source.contains("_syncMuteIndicator") && !source.contains("_muteButton"),
-        "the panel bar no longer renders the bell indicator"
+        source.contains("_syncMuteIndicator") && source.contains("_muteButton"),
+        "the panel bar keeps the clickable bell indicator left of the counters"
     );
 }
 
@@ -2186,6 +2186,8 @@ class Base {
     _syncGlowTimer() {}
     _updateTaskRows() {}
     _syncRunClockTimer() {}
+    // The panel bell itself is covered by tests/muted_bell.rs.
+    _syncMuteIndicator() {}
 }
 "#
     );
@@ -2809,6 +2811,8 @@ const button = Object.assign({_file: {get_parent: () => ({get_child: () => ({})}
     _renderPanelHarnessRates: payload => { if (payload?.providers?.length) box.add_child({style_class: 'ams-rate'}); },
     _renderMenu: () => {}, _renderEmpty: () => {},
     _syncRunClockTimer: () => {}, _updateTaskRows: () => {},
+    // The panel bell itself is covered by tests/muted_bell.rs; keep box indexes stable here.
+    _syncMuteIndicator: () => {},
     _renderTotalCount: payload => { if (payload?.providers?.length) box.add_child({style_class: 'ams-count'}); },
     _updatePanelProgress: () => {}}, methods);
 button._refresh();

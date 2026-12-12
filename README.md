@@ -499,11 +499,13 @@ and [Enterprise organization usage metrics](https://docs.mistral.ai/admin/admin-
 
 ### Optional: Agent Command Center model status bar
 
-The ACC status indicator no longer carries a bell in the panel bar. Muting or
-unmuting announcements across all ACC instances moved into the indicator's
-drop-down menu ("Mute ACC announcements" / "Unmute ACC announcements"): it runs
-the installed `agent-command-center silent toggle`, the same shared control as
-`acc silent on` / `acc silent off`. The menu reads ACC's published
+The ACC status indicator leads its panel bar with a clickable announcement
+bell (`preferences-system-notifications-symbolic`, or
+`notifications-disabled-symbolic` while muted). Clicking the bell — like the
+drop-down menu's "Mute ACC announcements" / "Unmute ACC announcements" item —
+runs the installed `agent-command-center silent toggle` to mute or unmute
+announcements across all ACC instances, the same shared control as
+`acc silent on` / `acc silent off`. Both read ACC's published
 `announcements_muted` setting on every refresh. ACC's per-invocation
 `ATTS_SILENT` / legacy `ACC_SILENT` environment overrides still apply.
 

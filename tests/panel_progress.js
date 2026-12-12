@@ -232,6 +232,8 @@ ${snippets.join('\n')}
             ...(source.includes('\n    _renderWorkspaceAttention(') ? ['_renderWorkspaceAttention'] : [])].map(name => declaration(name, true)).join(',')}}};`);
 const owners = makeOwners(St, Clutter, GLib, services, print, imports.cairo, Harbor, Gio, imports.gi.Pango,
     BoxPointer, Main, PopupMenu, shell, {ActionMode: {POPUP: 1}}, {is_wayland_compositor: () => true});
+// The panel bell is covered by tests/muted_bell.rs; keep panel child indexes stable here.
+owners.updater._syncMuteIndicator = () => {};
 const check = (condition, message) => { if (!condition) throw Error(message); };
 const visibleBars = container => container.children.flatMap(child =>
     child.style_class === 'ams-panel-workspace-group' ? child.children[1].children.filter(cell => cell.style_class === 'ams-panel-task-cell').map(cell => cell._amsBar) : []);

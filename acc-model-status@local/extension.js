@@ -5,6 +5,8 @@
  * per-harness breakdown) — color-coded from red at
  * 0 to green at the peak of its persisted 15s moving average — and, on its right,
  * a single merged total of currently running agents (omitted when none run).
+ * A clickable announcement bell at the far left mirrors the published
+ * `announcements_muted` state and toggles ACC's TTS announcements on click.
  *
  * Separation of concerns (same contract as agentic-cli-status@local):
  *   - Agent Command Center's monitor OWNS the data: it publishes the document
@@ -2574,6 +2576,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         if (previousUnreadCount !== this._unreadCount)
             log(`acc-model-status: unread completions ${previousUnreadCount} -> ${this._unreadCount}`);
         if (this.menu.isOpen) {
+            this._syncMuteIndicator(Boolean(payload?.announcementsMuted));
             // Preserve row identities while refreshing progress and glow together.
             this._updateTaskRows(payload);
             this._updatePanelProgress(payload, stale);
@@ -2587,13 +2590,15 @@ class AccModelStatusButton extends PanelMenu.Button {
             if (this._panelProgress) {
                 // Detaching a hovered subtree clears its highlight, even if reattached.
                 for (const child of this._box.get_children()) {
-                    if (child !== this._panelProgress)
+                    if (child !== this._panelProgress && child !== this._muteButton)
                         child.destroy();
                 }
             } else {
                 this._box.destroy_all_children();
+                this._muteIcon = null;
             }
         }
+        this._syncMuteIndicator(Boolean(payload?.announcementsMuted));
         this.menu.removeAll();
         // Run clocks are re-collected on every repaint; never keep stale ones.
         this._runClockActors = [];
@@ -3396,6 +3401,41 @@ class AccModelStatusButton extends PanelMenu.Button {
                 }
             }
         }
+        print(undefined);
+    }
+
+    /**
+     * Keep a clickable announcement bell before the counters in either mute state.
+     * Parameters: this - status button; muted - effective published speech mute.
+     * Returns: undefined.
+     */
+    _syncMuteIndicator(muted) {
+        print(`this=${Object.prototype.toString.call(this)} muted=${muted}`);
+        const iconName = muted
+            ? 'notifications-disabled-symbolic' : 'preferences-system-notifications-symbolic';
+        if (!this._muteIcon) {
+            this._muteIcon = new St.Icon({
+                icon_name: iconName,
+                style_class: 'ams-icon',
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            this._muteButton = new St.Button({
+                style_class: 'ams-mute-button',
+                can_focus: true,
+                reactive: true,
+                track_hover: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            this._muteButton.set_child(this._muteIcon);
+            this._muteButton.connect('clicked', () => this._toggleAnnouncements());
+            this._box.insert_child_at_index(this._muteButton, 0);
+        }
+        this._muteIcon.icon_name = iconName;
+        this._muteIcon.style_class = muted ? 'ams-icon ams-muted' : 'ams-icon';
+        this._muteButton.accessible_name = muted
+            ? 'Unmute ACC announcements' : 'Mute ACC announcements';
+        this._muteIcon.visible = true;
+        this._muteButton.visible = true;
         print(undefined);
     }
 

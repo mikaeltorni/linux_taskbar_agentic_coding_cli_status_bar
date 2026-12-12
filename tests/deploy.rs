@@ -532,8 +532,8 @@ fn panel_shows_only_rate_chips_and_merged_total() {
         "every refresh measures tok/s into the persisted sample history"
     );
     assert!(
-        !js.contains("_syncMuteIndicator") && !js.contains("_muteButton"),
-        "the panel bar no longer renders the bell indicator"
+        js.contains("_syncMuteIndicator") && js.contains("_muteButton"),
+        "the panel bar keeps the clickable bell indicator left of the counters"
     );
     let helper = extract_method(&js, "_providerIcon");
     assert!(
