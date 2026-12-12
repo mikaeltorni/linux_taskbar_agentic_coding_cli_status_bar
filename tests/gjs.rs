@@ -235,7 +235,6 @@ fn agentic_results() -> Option<Value> {
         "codexInstanceTileMarkup",
         "failoverTagText",
         "failoverTargetMarkup",
-        "hoveredTileSelect",
         "applyFailoverRecords",
         "codexInstanceIdAtX",
         "codexFailoverClickArgv",
@@ -711,28 +710,24 @@ fn codex_failover_click_tiles() {
         combined.contains(">CX2 ") && combined.contains("→CX1"),
         "{combined}"
     );
-    assert_eq!(js["hover_select_enter"], "2");
-    assert!(js["hover_select_leave"].is_null());
-    assert_eq!(js["hover_select_takeover"], "2");
-    assert_eq!(js["hover_select_other_leave"], "2");
     assert_eq!(js["click_hit_second_tile"], "2");
     assert_eq!(js["click_hit_first_tile_edge"], "1");
     assert!(js["click_miss_outside_tiles"].is_null());
     assert_eq!(
-        js["click_argv_single"],
+        js["click_argv_account"],
         serde_json::json!([
             "/home/x/.local/bin/agentic-cli-status",
             "codex-failover-click",
-            "single",
+            "account",
             "2"
         ])
     );
     assert_eq!(
-        js["click_argv_all"],
+        js["click_argv_provider"],
         serde_json::json!([
             "/home/x/.local/bin/agentic-cli-status",
             "codex-failover-click",
-            "all"
+            "provider", "2"
         ])
     );
     assert_eq!(js["records_apply_tag"], "VB1");
@@ -774,8 +769,6 @@ fn codex_failover_click_tiles() {
     assert!(source.contains("state & MOD1_MASK"));
     assert!(source.contains("this.menu.toggle()"));
     assert!(source.contains("codexInstanceIdAtX(tiles, x)"));
-    assert!(source.contains("this._hoveredInstanceId"));
-    assert!(source.contains("hoveredTileSelect("));
     assert!(source.contains("track_hover = false"));
     assert!(source.contains("acs-tile"));
     assert!(source.contains("Gio.Subprocess.new(argv"));
@@ -986,7 +979,6 @@ fn codex_failover_panel_click_routing() {
         const button = new Button();
         button._segments = new Map([['codex', {{visible: true}}]]);
         button._codexStatus = {{clis: {{codex: {{selected: 2}}}}}};
-        button._hoveredInstanceId = null;
         button.get_transformed_position = () => [1200, 4290];
         button.get_width = () => 400;
         button.get_height = () => 48;
@@ -997,7 +989,7 @@ fn codex_failover_panel_click_routing() {
         const priority = [];
         button._runCodexPriorityClick = id => priority.push(id);
         const calls = [];
-        button._runCodexFailoverClick = (id, all) => calls.push([id, all]);
+        button._runCodexFailoverClick = (id, crossProvider) => calls.push([id, crossProvider]);
         const mkEvent = (button_, state, x) => ({{
           type: () => 1, get_button: () => button_, get_state: () => state, get_coords: () => [x, 4298],
         }});
@@ -1005,7 +997,7 @@ fn codex_failover_panel_click_routing() {
         child.get_parent = () => button;
         // Plain left-click on the second tile -> single cycle of instance 2.
         assertEq(button.handlePanelClick(mkEvent(1, 0, 1350)), true, 'plain click consumed');
-        // Alt+left-click on the first tile -> all-instances mode.
+        // Alt+left-click on the first tile -> cross-provider mode.
         assertEq(button.handlePanelClick(mkEvent(1, 8, 1210)), true, 'alt click consumed');
         assertEq(button.handlePanelClick(mkEvent(1, 1, 1210)), true, 'shift first tile consumed');
         assertEq(button.handlePanelClick(mkEvent(1, 1, 1350)), true, 'shift second tile consumed');
@@ -1013,17 +1005,10 @@ fn codex_failover_panel_click_routing() {
         assertEq(button.handlePanelClick(mkEvent(1, 4, 1210)), true, 'Ctrl first tile consumed');
         assertEq(button.handlePanelClick(mkEvent(1, 4, 1350)), true, 'Ctrl second tile consumed');
         assertEq(button.handlePanelClick(mkEvent(1, 4, 1325)), true, 'Ctrl separator consumed');
-        // Shift+Alt+left-click on the second tile -> still all-instances mode.
+        // Shift+Alt+left-click on the second tile -> still cross-provider mode.
         assertEq(button.handlePanelClick(mkEvent(1, 9, 1350)), true, 'shift+alt click consumed');
-        // Left-click outside every tile falls back to the selected instance.
-        assertEq(button.handlePanelClick(mkEvent(1, 0, 2000)), true, 'fallback consumed');
-        // A hover-selected tile wins over the selected-instance fallback when
-        // the click lands outside every tile.
-        button._codexStatus = {{clis: {{codex: {{selected: 1}}}}}};
-        button._hoveredInstanceId = '2';
-        assertEq(button.handlePanelClick(mkEvent(1, 0, 2000)), true, 'hover fallback consumed');
-        button._hoveredInstanceId = null;
-        button._codexStatus = {{clis: {{codex: {{selected: 2}}}}}};
+        assertEq(button.handlePanelClick(mkEvent(1, 0, 1325)), true, 'separator consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 8, 1325)), true, 'Alt separator consumed');
         // Provider labels use their own badge identities, even with no Codex segment.
         const vibe = {{visible: true, reactive: true, _failoverTag: 'VB1',
           get_transformed_position: () => [1460, 4290], get_width: () => 55}};
@@ -1033,6 +1018,7 @@ fn codex_failover_panel_click_routing() {
         button._segments.set('antigravity', ag);
         assertEq(button.handlePanelClick(mkEvent(1, 0, 1480)), true, 'Vibe click consumed');
         assertEq(button.handlePanelClick(mkEvent(1, 0, 1530)), true, 'AG click consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 8, 1480)), true, 'Vibe Alt-click consumed');
         assertEq(button.handlePanelClick(mkEvent(1, 8, 1530)), true, 'AG Alt-click consumed');
         assertEq(button.handlePanelClick(mkEvent(1, 4, 1480)), true, 'Vibe Ctrl-click consumed');
         button._segments.get('codex').visible = false;
@@ -1065,7 +1051,7 @@ fn codex_failover_panel_click_routing() {
     let result = run_gjs(&[], &probe);
     assert_eq!(
         result["calls"],
-        serde_json::json!([["2", false], ["1", true], ["2", true], [2, false], ["2", false], ["VB1", false], ["AG1", false], ["AG1", true], ["AG1", false], ["2", false]])
+        serde_json::json!([["2", false], ["1", true], ["2", true], ["VB1", true], ["AG1", true], ["2", false]])
     );
     assert_eq!(result["priority"], serde_json::json!(["1", "2", "1", "2"]));
     assert_eq!(result["toggles"], serde_json::json!(2));

@@ -9,7 +9,7 @@
 //!     agentic-cli-status --show     # pretty-print the status file
 //!     agentic-cli-status config-get KEY
 //!     agentic-cli-status config-set KEY JSON_VALUE
-//!     agentic-cli-status codex-failover-click single <badge or CX id> | all
+//!     agentic-cli-status codex-failover-click account|provider|single <badge or CX id> | all
 
 use std::fs;
 use std::path::PathBuf;
@@ -76,11 +76,11 @@ enum Command {
     WriteCursorCreds { path: PathBuf, cookie: String },
     /// Exit 0 when Cursor spending credentials in PATH are valid.
     CursorCredsValid { path: PathBuf },
-    /// Cycle a CLI tile's persisted ACC failover target (Alt+click cycles all).
+    /// Cycle a CLI tile's persisted ACC failover destination.
     CodexFailoverClick {
-        /// `single <badge>` cycles consoles on that instance; `all` cycles all.
+        /// `account` cycles same-provider accounts; `provider` cycles other CLIs. Legacy modes: `single` and `all`.
         mode: String,
-        /// Clicked badge (e.g. AG1) or numeric CX id, required with `single`.
+        /// Clicked badge (e.g. AG1) or numeric CX id, required except with `all`.
         instance_id: Option<String>,
     },
 }

@@ -37,10 +37,11 @@ const Parent = GObject.registerClass(class CodexStatusNativeParent extends GObje
         print(null);
     }
 });
-const {Button, applyRecords} = new Function('GObject', 'PanelMenu', 'Extension', 'St', 'Clutter', 'GLib',
-    `${source}\nreturn {Button: AgenticCliStatusButton, applyRecords: applyFailoverRecords};`)(GObject, {Button: Parent}, class {},
-    {BoxLayout: Actor, Label: Actor}, {ActorAlign: {CENTER: 0}}, {get_real_time: () => 2000000000});
-const button = new Button();
+const {Button, applyRecords, arrowMarkup} = new Function('GObject', 'PanelMenu', 'Extension', 'St', 'Clutter', 'GLib',
+    `${source}\nreturn {Button: AgenticCliStatusButton, applyRecords: applyFailoverRecords, arrowMarkup: failoverTargetMarkup};`)(GObject, {Button: Parent}, class {},
+    {BoxLayout: Actor, Label: Actor, Icon: Actor}, {ActorAlign: {CENTER: 0}}, {get_real_time: () => 2000000000});
+const mistralIcon = new Gio.FileIcon({file: Gio.File.new_for_path(`${ARGV[0]}/acc-model-status@local/icons/mistral.svg`)});
+const button = new Button(mistralIcon);
 if (!(button._codexTracking instanceof Map) || button._segments.size !== 8 || !button._segments.has('vibe') || !button._segments.has('antigravity'))
     throw Error('Codex tracking and all status labels must initialize on a native button');
 button._appendMenuSection = () => {};
@@ -67,10 +68,23 @@ for (const [provider, badge] of providers) {
         (target && !tile.markup.includes(`→${target}`)))
         throw Error(`${provider} must be an individually hoverable tile with its persisted destination`);
 }
+const ag = button._segments.get('antigravity');
+const Pango = imports.gi.Pango;
+const [parsed, , text] = Pango.parse_markup(ag.markup, -1, '');
+if (!parsed || !text.includes('→VB1') || !ag._failoverTile.track_hover ||
+    arrowMarkup(2, 'CX1') !== '<span foreground="#9a9996">→CX2</span>')
+    throw Error('branded markup parses and native CX destinations stay neutral');
+if (!ag.markup.includes('foreground="#ffaf01"') ||
+    !ag.markup.includes('background="#ffaf01"') ||
+    !ag.markup.includes('background_alpha="18%"') || !ag._mistralMark?.visible)
+    throw Error('AG to Vibe shows a translucent amber identifier and the Mistral mark');
+if (!button._segments.get('vibe').markup.includes('foreground="#7ec8ff"') ||
+    button._segments.get('vibe')._mistralMark?.visible)
+    throw Error('Vibe to CX destination uses the Codex palette');
 applyRecords(snapshot, [{from: 'VB1', target: 'AG1'}, {from: 'AG1', target: 0}]);
 button.render(snapshot);
 if (!button._segments.get('vibe').markup.includes('→AG1') ||
-    button._segments.get('antigravity').markup.includes('→'))
+    ag.markup.includes('→') || ag._mistralMark?.visible)
     throw Error('provider arrows must update and clear immediately from click records');
 if (button._segments.get('cursor').reactive)
     throw Error('Cursor has no ACC transfer source');

@@ -27,8 +27,8 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 //   - AgenticCliStatusButton Panel button: per-CLI colored segments + details
 //     menu opened by right-click; each Codex instance is its own tile —
 //     hovering a tile selects only that instance, left-click cycles the
-//     selected tile's failover target, Alt+left-click applies it to every
-//     instance, via the poller's codex-failover-click subcommand. Ctrl-click
+//     tile's same-provider destination, while Alt+left-click cycles other
+//     providers through the poller's codex-failover-click subcommand. Ctrl-click
 //     sets or clears the routing priority through Agent Command Center.
 //   - AgenticCliStatusExtension  Lifecycle: enable/disable, file monitor, timer.
 
@@ -92,8 +92,8 @@ const ACTIVE_LOG_LEVEL = LOG_LEVELS.info;
 
 // Modifier mask for the Codex failover click (Clutter.ModifierType value,
 // spelled out so the routing stays testable without a live Clutter): plain
-// left-click on a Codex instance tile cycles that instance's failover target,
-// Alt (Mod1) + left-click applies it to every instance. Right-click opens the
+// left-click cycles accounts on the same CLI, while Alt (Mod1) + left-click
+// cycles other providers for the clicked tile. Right-click opens the
 // details menu; plain left-click never does.
 const MOD1_MASK = 8;
 const SHIFT_MASK = 1;
@@ -823,20 +823,32 @@ function failoverTagText(target) {
   return '';
 }
 
+// Destination colors match the panel's provider identifiers. Mistral uses
+// the amber from the bundled full-color mark.
+const FAILOVER_PROVIDER_COLORS = {
+  CX: '#7ec8ff',
+  VB: '#ffaf01',
+  AG: '#8ab4f8',
+  CC: '#d97757',
+  GK: '#c4b5fd',
+  OC: '#a7cf8e',
+  OA: '#e7c675',
+};
+
 /**
- * Render the failover arrow shown on a Codex instance tile.
- *
- * The poller publishes `failover_target` (a Codex instance id or a badge tag
- * such as `VB1`) for accounts whose live ACC consoles have a scheduled
- * destination — the mapping applied automatically when the ratelimit is hit
- * and cycled by left-click / Alt+left-click on the tile.
- *
- * @param {?number|string} target - Destination from status.json.
- * @returns {string} Pango markup `→CXn` or `→VB1`, or '' when none is scheduled.
+ * Render one destination identifier, with a translucent brand tint on handoffs.
+ * Parameters: target - persisted account id or badge; source - source provider badge.
+ * Returns: Pango markup for the arrow and destination, or an empty string.
  */
-function failoverTargetMarkup(target) {
+function failoverTargetMarkup(target, source = '') {
+  print(`target=${target}, source=${source}`);
   const tag = failoverTagText(target);
-  return tag ? `<span foreground="${NEUTRAL_COLOR}">→${tag}</span>` : '';
+  const provider = tag.slice(0, 2);
+  const brand = source && !source.startsWith(provider) ? FAILOVER_PROVIDER_COLORS[provider] : null;
+  const background = brand ? ` background="${brand}" background_alpha="18%"` : '';
+  const result = tag ? `<span foreground="${brand || NEUTRAL_COLOR}"${background}>→${tag}</span>` : '';
+  print(result);
+  return result;
 }
 
 /**
@@ -862,7 +874,8 @@ function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_
     nowEpoch,
     instanceTagColor(id, count),
   );
-  const failover = blocked ? '' : failoverTargetMarkup(instance?.failover_target);
+  const target = instance?.failover_target;
+  const failover = !blocked && target ? failoverTargetMarkup(target, 'CX') : '';
   const reserveMarkup = lunaReserveMarkup(
     codexLunaReserveWindow(snapshot, id),
     nowEpoch,
@@ -870,29 +883,6 @@ function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_
   return reserveMarkup
     ? `${base}${failover}<span foreground="${NEUTRAL_COLOR}">·</span>${reserveMarkup}`
     : `${base}${failover}`;
-}
-
-/**
- * Track the hover-selected Codex tile for the next click.
- *
- * Hovering a tile selects only that instance (the first step of the
- * click-to-cycle flow); leaving a tile clears the selection only when no
- * other tile took over in the meantime.
- *
- * @param {?string} current - currently hovered instance id, or null.
- * @param {string} id - tile instance id whose hover state changed.
- * @param {boolean} hovered - the tile's new hover state.
- * @returns {?string} The new hovered instance id, or null.
- */
-function hoveredTileSelect(current, id, hovered) {
-  print(`current=${current}, id=${id}, hovered=${hovered}`);
-  let result = current;
-  if (hovered)
-    result = id;
-  else if (current === id)
-    result = null;
-  print(result);
-  return result;
 }
 
 /**
@@ -916,14 +906,12 @@ function codexInstanceIdAtX(tiles, x) {
 /**
  * Build the failover-helper argv for one taskbar click.
  * Parameters: poller - absolute helper path; instanceId - clicked instance;
- *   all - whether to apply the change across instances.
+ *   crossProvider - true to cycle other CLIs, false to cycle accounts of this CLI.
  * Returns: subprocess argv.
  */
-function codexFailoverClickArgv(poller, instanceId, all) {
-  printerr(`poller=${poller}, instanceId=${instanceId}, all=${all}`);
-  const result = all
-    ? [poller, CODEX_FAILOVER_SUBCOMMAND, 'all']
-    : [poller, CODEX_FAILOVER_SUBCOMMAND, 'single', String(instanceId)];
+function codexFailoverClickArgv(poller, instanceId, crossProvider) {
+  printerr(`poller=${poller}, instanceId=${instanceId}, crossProvider=${crossProvider}`);
+  const result = [poller, CODEX_FAILOVER_SUBCOMMAND, crossProvider ? 'provider' : 'account', String(instanceId)];
   printerr(JSON.stringify(result));
   return result;
 }
@@ -1290,16 +1278,16 @@ function cliSectionHeading(name, snapshot) {
 const AgenticCliStatusButton = GObject.registerClass(
 class AgenticCliStatusButton extends PanelMenu.Button {
   /** Initialize the status button.
-   * Parameters: self - button instance.
+   * Parameters: self - button instance; mistralIcon - bundled color mark.
    * Returns: None.
    */
-  _init() {
-    print(`self=${this}`);
+  _init(mistralIcon = null) {
+    print(`self=${this}, mistralIcon=${mistralIcon}`);
     super._init(0.5, 'Agentic CLI Status');
     // Hover selects a single CXn tile, never the whole button: the button
     // itself stops tracking hover and each tile tracks its own hover state.
     this.track_hover = false;
-    this._hoveredInstanceId = null;
+    this._mistralIcon = mistralIcon;
     this._codexTracking = new Map();
     this._codexFlashId = 0;
     this._codexStatus = null;
@@ -1307,7 +1295,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     this._codexTiles = new Map();
     this._box = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER });
     this._segments = new Map();
-    for (const [cliId, tag] of CLI_TAGS) {
+    for (const [cliId, tag, badge] of CLI_TAGS) {
       if (cliId === 'codex') {
         const tiles = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER });
         tiles.visible = false;
@@ -1328,18 +1316,40 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       });
       label._divider = divider;
       this._segments.set(cliId, label);
-      this._box.add_child(label);
+      const tile = badge && this._mistralIcon ? this._wrapFailoverLabel(label) : label;
+      this._box.add_child(tile);
     }
     this.add_child(this._box);
     print(null);
   }
 
+  /** Add the optional Mistral mark inside the same clickable tile as its identifier.
+   * Parameters: self - button instance; label - source and destination text.
+   * Returns: tile actor containing the text and the initially hidden mark.
+   */
+  _wrapFailoverLabel(label) {
+    print(`self=${this}, label=${label}`);
+    const tile = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER });
+    const mark = new St.Icon({
+      gicon: this._mistralIcon,
+      icon_size: 15,
+      y_align: Clutter.ActorAlign.CENTER,
+      style_class: 'acs-failover-mark',
+    });
+    mark.visible = false;
+    tile.add_child(label);
+    tile.add_child(mark);
+    label._failoverTile = tile;
+    label._mistralMark = mark;
+    print(tile);
+    return tile;
+  }
+
   /** Handle one stage-level click that landed on this button.
      *
      * Right-click toggles the details menu; plain left-click cycles the
-     * failover target of the clicked (or hover-selected) CLI instance
-     * through the available accounts (mirroring the CLI-side banner's
-     * left-click) and Alt+left-click applies the change to every instance.
+     * failover target through other accounts on the clicked CLI.
+     * Alt+left-click cycles other providers for that same tile.
      * Ctrl+left-click or Shift+left-click toggles the clicked CX tile’s priority.
      * Called from the stage's captured-event handler (a vfunc_event override
      * on this PanelMenu.Button subclass is not reliably invoked by this Shell
@@ -1383,7 +1393,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         return true;
       }
       const state = event.get_state() ?? 0;
-      const all = (state & MOD1_MASK) !== 0;
+      const crossProvider = (state & MOD1_MASK) !== 0;
       const [x] = event.get_coords();
       const codexVisible = this._segments.get('codex')?.visible;
       const labels = codexVisible ? [...this._codexTiles] : [];
@@ -1394,30 +1404,24 @@ class AgenticCliStatusButton extends PanelMenu.Button {
           labels.push(['', label._divider]);
       }
       const tiles = labels.map(([id, label]) => {
-        const [tx] = label.get_transformed_position();
-        return {id, x: tx, width: label.get_width()};
+        const actor = label._failoverTile ?? label;
+        const [tx] = actor.get_transformed_position();
+        return {id, x: tx, width: actor.get_width()};
       });
-      let instanceId = codexInstanceIdAtX(tiles, x);
-      if (instanceId === '' || this._blockedCodexAccounts?.has(String(instanceId))) {
+      const instanceId = codexInstanceIdAtX(tiles, x);
+      if (!instanceId || this._blockedCodexAccounts?.has(String(instanceId))) {
         print(true);
         return true;
       }
-      if (!all && (state & (CONTROL_MASK | SHIFT_MASK)) !== 0) {
+      if (!crossProvider && (state & (CONTROL_MASK | SHIFT_MASK)) !== 0) {
         if (instanceId != null && /^\d+$/.test(instanceId))
           this._runCodexPriorityClick(instanceId);
         print(true);
         return true;
       }
-      if (instanceId == null && !codexVisible) {
-        print(true);
-        return true;
-      }
-      if (instanceId == null)
-        instanceId = this._hoveredInstanceId;
-      if (instanceId == null)
-        instanceId = this._codexStatus?.clis?.codex?.selected ?? 1;
-      if (all || !this._blockedCodexAccounts?.has(String(instanceId)))
-        this._runCodexFailoverClick(instanceId, all);
+      if (crossProvider || (/^\d+$/.test(instanceId) &&
+          [...this._codexTiles.keys()].some(id => id !== instanceId && !this._blockedCodexAccounts?.has(id))))
+        this._runCodexFailoverClick(instanceId, crossProvider);
       print(true);
       return true;
     }
@@ -1450,12 +1454,12 @@ class AgenticCliStatusButton extends PanelMenu.Button {
 
   /** Spawn the failover helper for one taskbar click (fire and forget).
    * Parameters: self - button instance; instanceId - clicked CX number or CLI badge;
-   *   all - true for Alt+left-click (every instance), false for plain left-click.
+   *   crossProvider - true for Alt+left-click, false for same-provider account cycling.
    * Returns: None.
    */
-  _runCodexFailoverClick(instanceId, all) {
-    print(`self=${this}, instanceId=${instanceId}, all=${all}`);
-    const argv = codexFailoverClickArgv(codexFailoverPollerPath(), instanceId, all);
+  _runCodexFailoverClick(instanceId, crossProvider) {
+    print(`self=${this}, instanceId=${instanceId}, crossProvider=${crossProvider}`);
+    const argv = codexFailoverClickArgv(codexFailoverPollerPath(), instanceId, crossProvider);
     try {
       // stdout is piped and read asynchronously: the helper releases ACC's
       // registry lock before printing, so the click never blocks a launch.
@@ -1524,9 +1528,6 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         style_class: 'acs-segment acs-tile' + (instance?.stale ? ' acs-stale' : '') +
           (id === priority && !blocked ? ' acs-cx-priority' : ''),
       });
-      label.connect('notify::hover', () => {
-        this._hoveredInstanceId = hoveredTileSelect(this._hoveredInstanceId, id, label.hover);
-      });
       let markup = codexInstanceTileMarkup(instance, snapshot, count, nowEpoch, blocked);
       if (bright && !instance?.error)
         markup = flashCodexInstanceChunk(markup, instance, snapshot, nowEpoch, this._codexTracking);
@@ -1546,6 +1547,14 @@ class AgenticCliStatusButton extends PanelMenu.Button {
           x_align: Clutter.ActorAlign.FILL,
           y_align: Clutter.ActorAlign.CENTER,
         }));
+        box.add_child(tile);
+      } else if (this._mistralIcon && failoverTagText(instance.failover_target).startsWith('VB')) {
+        const tile = this._wrapFailoverLabel(label);
+        label._mistralMark.visible = true;
+        tile.reactive = true;
+        tile.track_hover = true;
+        tile.style_class = label.style_class;
+        label.style_class = '';
         box.add_child(tile);
       } else {
         box.add_child(label);
@@ -1580,6 +1589,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       // Without a reading no provider has been verified yet.
       for (const label of this._segments.values()) {
         label.visible = false;
+        if (label._failoverTile)
+          label._failoverTile.visible = false;
         if (label._divider)
           label._divider.visible = false;
       }
@@ -1607,6 +1618,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       const label = this._segments.get(cliId);
       if (cliId === 'codex' ? !snapshot : !hasVerifiedUsage(snapshot)) {
         label.visible = false;
+        if (label._failoverTile)
+          label._failoverTile.visible = false;
         if (label._divider)
           label._divider.visible = false;
         continue;
@@ -1626,9 +1639,18 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         label._failoverTag = badge;
         label.reactive = eligible;
         label.track_hover = eligible;
-        label.style_class = 'acs-segment' + (eligible ? ' acs-tile' : '') +
+        const tile = label._failoverTile ?? label;
+        tile.visible = true;
+        tile.reactive = eligible;
+        tile.track_hover = eligible;
+        tile.style_class = 'acs-segment' + (eligible ? ' acs-tile' : '') +
           (snapshot.stale ? ' acs-stale' : '');
-        const arrow = badge && snapshot.failover_target ? failoverTargetMarkup(snapshot.failover_target) : '';
+        const target = badge && snapshot.failover_target;
+        const arrow = target ? failoverTargetMarkup(target, badge) : '';
+        if (label._mistralMark) {
+          label.style_class = '';
+          label._mistralMark.visible = !badge.startsWith('VB') && failoverTagText(target).startsWith('VB');
+        }
         label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + markup + arrow);
       }
       hasVisibleSegment = true;
@@ -1798,7 +1820,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
 export default class AgenticCliStatusExtension extends Extension {
   enable() {
     log('info', 'enabling');
-    this._button = new AgenticCliStatusButton();
+    const mistralIcon = new Gio.FileIcon({file: this.dir.get_child('mistral.svg')});
+    this._button = new AgenticCliStatusButton(mistralIcon);
     Main.panel.addToStatusArea('agentic-cli-status', this._button);
     // Click routing listens at stage capture level: it fires before the
     // button's own event handler, so right-click opens the details menu and
