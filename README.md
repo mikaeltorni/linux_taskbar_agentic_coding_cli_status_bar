@@ -598,6 +598,11 @@ six pixels of space on each side (twice the normal spacing, plus the one-pixel
 line). Windows on the same monitor keep their normal gap. Monitor moves update
 these boundaries automatically without changing terminal-number order. The outline follows window
 focus; other terminals on the same workspace stay unoutlined.
+When a terminal's window is minimized on its workspace, its tile instead gets
+a faint **red background** — a full square at 20% opacity (`rgba(239, 68, 68,
+0.2)`) with no outline — on the bar and in the hidden-tasks popup. Hidden login
+terminals start minimized, so their popup tiles show the red square by
+default. Restoring the window to the desktop clears the shading on the tile.
 Hover an individual agent bar to show its colored task detail row in a separate
 box anchored above that bar: project tag, provider icon, Codex instance, phase
 or run clock, task title, branch, and any remaining estimate. Vibe task
@@ -634,7 +639,8 @@ footer instance numbers use a 13.75 px monospace font.
 **Ctrl+left-click** an instance on the taskbar to hide it temporarily. Its
 task keeps running while it is hidden, and its CLI window is minimized at the
 same time. When ACC restores a hidden task at login, its terminal starts
-minimized. Hidden tasks stay out of automatic tiling. Click the
+minimized, so its popup tile carries the red minimized shading until you open
+it. Hidden tasks stay out of automatic tiling. Click the
 workspace label area, such as **W2** or **W4**, to show that workspace's
 hidden instances in a popup above the bar. The target includes the padding around the label across the full
 taskbar height. Click the same area again to close the popup, or click another

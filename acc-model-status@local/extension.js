@@ -1324,6 +1324,7 @@ function scopePayloadToWindows(payload, windows, renames, outline = new Map()) {
                     workspace: match.workspace,
                     current_workspace: match.current,
                     focused: match.focused,
+                    minimized: match.minimized === true,
                     windowSequence: match.sequence,
                     windowX11Id: match.x11Id,
                 };
@@ -2420,8 +2421,8 @@ class AccModelStatusButton extends PanelMenu.Button {
     }
 
     /**
-     * Track identity, workspace, and position changes until a window is
-     * unmanaged.
+     * Track identity, workspace, position, and minimized changes until a
+     * window is unmanaged.
      *
      * @param {Meta.Window} win - live Shell window.
      */
@@ -2432,6 +2433,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             win.connect('workspace-changed', () => this._queueRefresh()),
             win.connect('position-changed', () => this._queueRefresh()),
             win.connect('notify::title', () => this._queueRefresh()),
+            win.connect('notify::minimized', () => this._queueRefresh()),
             win.connect('unmanaged', () => {
                 const stored = this._windowSignals.get(win) || [];
                 for (const id of stored)
@@ -2444,7 +2446,7 @@ class AccModelStatusButton extends PanelMenu.Button {
     }
 
     /**
-     * Return every open window's title, monitor, actual workspace, and marker.
+     * Return every open window's title, monitor, actual workspace, minimized state, and marker.
      *
      * GNOME monitor and workspace indexes are zero-based; workspace menu
      * headings are one-based. Sorting by monitor index puts monitor 1 first.
@@ -2475,7 +2477,8 @@ class AccModelStatusButton extends PanelMenu.Button {
                 workspace = activeWorkspaceNumber;
             const description = win.get_description();
             const x11Id = /^0x[0-9a-f]+$/i.test(description) ? Number(description) : null;
-            windows.push({title, monitor, workspace, current, x11Id, startupSessionId: hiddenStartupSessionId(win),
+            windows.push({title, monitor, workspace, current, minimized: win.minimized === true, x11Id,
+                startupSessionId: hiddenStartupSessionId(win),
                 focused: win === focusedWindow, sequence: win.get_stable_sequence()});
         }
         print(windows);
@@ -4161,7 +4164,7 @@ class AccModelStatusButton extends PanelMenu.Button {
 
 // Install the callback before GObject invokes _init; class fields initialize too late.
 /**
- * Refresh task progress and clocks, retaining the panel layout during hover and confirmation.
+ * Refresh task progress, clocks and minimized-window tile shading, retaining the panel layout during hover and confirmation.
  * Parameters: this - status button with independent Harbor entries; payload - scoped agent snapshot or null;
  * stale - whether ACC metadata is old; fresh Harbor entries retain their own liveness;
  * forceLayout - whether an explicit visibility gesture requested an immediate rebuild.
@@ -4398,6 +4401,10 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
         else
             cell.remove_style_pseudo_class('search-selected');
         cell._amsSelection.visible = entry.agent.focused === true;
+        if (entry.agent.minimized === true)
+            cell.add_style_class_name('ams-panel-task-minimized');
+        else
+            cell.remove_style_class_name('ams-panel-task-minimized');
         const detail = cell._amsRecoveryDetail;
         if (detail) {
             if (detail._amsTitle)
