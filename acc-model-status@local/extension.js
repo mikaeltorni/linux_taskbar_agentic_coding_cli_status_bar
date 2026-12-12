@@ -2957,8 +2957,28 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
+    /** Route a secondary press on the queued jobs indicator before its menu toggles.
+     * Parameters: this - status button; stage - Shell stage; event - pointer press.
+     * Returns: stop propagation for the queued review gesture, otherwise propagate.
+     */
+    _captureQueuedReview(stage, event) {
+        print(`this=${this} stage=${stage} event=${event}`);
+        if (event.get_button() === Clutter.BUTTON_SECONDARY) {
+            for (let actor = stage.get_event_actor(event); actor; actor = actor.get_parent?.()) {
+                const indicator = actor._indicator;
+                if (indicator?.id === 'phrase-automation-jobs' && /\b\d+ queued\b/.test(indicator.label)) {
+                    this._sendTaskbarInput('review-queue');
+                    print(Clutter.EVENT_STOP);
+                    return Clutter.EVENT_STOP;
+                }
+            }
+        }
+        print(Clutter.EVENT_PROPAGATE);
+        return Clutter.EVENT_PROPAGATE;
+    }
+
     /** Send a local input message to Phrase Automation's existing review socket.
-     * Parameters: this - status button; message - hover update or committed-review identity.
+     * Parameters: this - status button; message - hover, session action or queued review request.
      * Returns: undefined.
      */
     _sendTaskbarInput(message) {
@@ -4473,6 +4493,10 @@ export default class AccModelStatusExtension extends Extension {
         this._button = new AccModelStatusButton(this);
         Main.panel.addToStatusArea('acc-model-status', this._button, 0, 'right');
         this._harborStop = attachHarborStatus(this._button);
+        this._jobsClickId = global.stage.connect('captured-event', (stage, event) =>
+            event.type() === Clutter.EventType.BUTTON_PRESS
+                ? this._button._captureQueuedReview(stage, event)
+                : Clutter.EVENT_PROPAGATE);
         try {
             this._switchGroupSettings = new Gio.Settings({schema_id: SWITCH_GROUP_SCHEMA});
             this._shortcutBackupFile = Gio.File.new_for_path(GLib.build_filenamev([
@@ -4536,6 +4560,10 @@ export default class AccModelStatusExtension extends Extension {
      */
     disable() {
         print(`this=${this}`);
+        if (this._jobsClickId) {
+            global.stage.disconnect(this._jobsClickId);
+            this._jobsClickId = null;
+        }
         this._harborStop?.();
         this._harborStop = null;
         if (this._menuAcceleratorRegistered) {

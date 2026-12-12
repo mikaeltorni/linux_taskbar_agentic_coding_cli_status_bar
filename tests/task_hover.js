@@ -426,3 +426,16 @@ runTimers();
 check(heldBox.destroyed, 'leaving the box closes it after the grace period');
 button._hideTaskHover();
 print('PASS: clicks inside the hover box keep it open, any other click closes it.');
+
+const jobs = {_indicator: {id: 'phrase-automation-jobs', label: '4 queued'}};
+const jobsLabel = {get_parent: () => jobs};
+const clickJobs = (actor, mouseButton) => button._captureQueuedReview(stage, {
+    actor, type: () => clutter.EventType.BUTTON_PRESS, get_button: () => mouseButton,
+});
+clutter.BUTTON_SECONDARY = 3;
+inputMessages.length = 0;
+check(!clickJobs(jobsLabel, 1), 'left-click stays with the jobs menu');
+check(!clickJobs({_indicator: {id: 'other', label: '4 queued'}}, 3), 'other icons retain right-click');
+check(!clickJobs({_indicator: {id: jobs._indicator.id, label: '1 done'}}, 3), 'finished jobs retain their menu');
+check(clickJobs(jobsLabel, 3), 'right-click on a queued label suppresses the expanding menu');
+check(inputMessages.length === 1 && inputMessages[0] === 'review-queue', 'one batch request reaches the review socket');
