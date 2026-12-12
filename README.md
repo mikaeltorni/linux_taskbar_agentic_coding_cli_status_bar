@@ -110,33 +110,26 @@ restricted instance has no live console to fail over. Set the floor with
 `acc cx-weekly-floor 5` and remove the saved
 setting with `acc cx-weekly-floor --clear`.
 
-Each Codex account is its own clickable tile. **Hover** a `CXN` tile first
-selects only that instance (just the tile highlights, never the whole
-indicator); the following **left-click** cycles the failover target of the
-ACC consoles running on that instance
-through every verified account and CLI — `CX1` → `CX2` → `VB1` → off —
-exactly like the left-click on the CLI window's top-left banner, e.g.
-`CX2` → `CX1` shown on the tile as `CX2 12→CX1` (or `CX2 12→VB1` for a
-cross-provider target) and in the menu as `Codex [2] main * → CX1`.
-**Alt+left-click** (hold Alt, then click) applies the same change to every
-instance at once; on the CLI-side console banners a left-click — with or
-without Alt — changes only the clicked console. One instance shows one
-arrow: the click computes the next target from that displayed arrow and
-stores it on every console of the instance, so switching a tile to off
-(no arrow) sticks. The new target is painted on the tile immediately after
-the click, not only after the next poller tick.
-The target is persisted through Agent Command Center's own session registry
-by the poller's `agentic-cli-status codex-failover-click single <id> | all`
-subcommand, which builds the destination list from the poller's status.json
-(the same verified accounts ACC's `available_cli_instances` reports) and
-stores cross-provider targets as the `cli_failover_target` badge tag. It
-releases the shared `registry.lock` before printing its JSON result. Taskbar
-clicks discard the helper's output and check its exit status asynchronously,
-so an unread output stream cannot hold up an ACC session launch. ACC applies
-the persisted destination when the rate limit is hit. A plain left-click
-never opens the details menu; that is the right-click's job. If the Shell
-reports no event actor for a click, the handler falls back to the button's
-own on-screen box, so clicks on the indicator always land.
+Each verified CLI account has its own interactive quota tile. Hover a tile
+to highlight that account. **Left-click** cycles its destination through the
+other verified CLI accounts, then clears the schedule after the last choice.
+For example, CX1 can show `→AG1`, and the AG tile can show `→CX1` or `→VB1`.
+The arrow updates immediately. ACC applies the schedule when a console on
+that account reaches its quota. All ACC consoles on an account share the
+destination selected from its tile. To schedule one specific console, use
+its top-left badge. To transfer a registered console immediately, use its
+**F6** transfer menu in Linux Keyboard Workflows.
+
+**Alt+left-click** cycles each eligible account from its own displayed
+destination. **Right-click** opens the usage details. Cursor is a
+spending monitor and has no ACC console to transfer.
+
+The indicator uses `agentic-cli-status codex-failover-click single BADGE`
+(e.g. `single AG1`) or `agentic-cli-status codex-failover-click all`.
+The compatibility form `single 2` selects CX2. The helper uses the poller's
+`status.json` for eligibility and stores destinations in ACC's session registry.
+It releases the registry lock before returning JSON, which the panel reads
+asynchronously.
 
 **Ctrl+left-click** a CX tile to set its ACC routing priority. A teal
 line under that tile marks the preferred account. Ctrl-click the preferred
