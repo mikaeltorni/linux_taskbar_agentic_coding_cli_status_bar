@@ -556,8 +556,8 @@ check((minimizedCell.styles || []).includes('ams-panel-task-minimized'),
 check(!(openCell.styles || []).includes('ams-panel-task-minimized'),
     'a visible window keeps its plain tile');
 check(!minimizedCell._amsSelection.visible, 'the minimized tile shows no selection outline');
-check(/\.ams-panel-task-cell\.ams-panel-task-minimized\s*\{[^}]*rgba\(239,\s*68,\s*68,\s*0\.2\)[^}]*border-radius:\s*0;/.test(css),
-    'the minimized style is a 20% red full square');
+check(/\.ams-panel-task-cell\.ams-panel-task-minimized\s*\{[^}]*rgba\(239,\s*68,\s*68,\s*0\.08\)[^}]*border-radius:\s*0;/.test(css),
+    'the minimized style is an 8% red full square');
 check(!/\.ams-panel-task-minimized[^{]*\{[^}]*border:/.test(css), 'the minimized style adds no outline border');
 minimizedAgent.minimized = false;
 button._updatePanelProgress(minimizedPayload, false);
@@ -565,7 +565,7 @@ check(button._panelProgressBars.get('minimized').get_parent() === minimizedCell 
     !(minimizedCell.styles || []).includes('ams-panel-task-minimized'),
     'bringing the window to the desktop clears the red tile on the same actor');
 button._updatePanelProgress(null, false);
-print('PASS: minimized windows get a 20% red full-square tile that clears when restored.');
+print('PASS: minimized windows get an 8% red full-square tile that clears when restored.');
 
 // State colors must preserve the measured fill and every existing alpha.
 for (const [state, expected] of [

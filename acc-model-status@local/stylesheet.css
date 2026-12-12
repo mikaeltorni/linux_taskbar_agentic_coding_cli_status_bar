@@ -268,7 +268,7 @@
 
 /* A minimized CLI window shades its whole tile a faint red, full square with no outline. */
 .ams-panel-task-cell.ams-panel-task-minimized {
-  background-color: rgba(239, 68, 68, 0.2);
+  background-color: rgba(239, 68, 68, 0.08);
   border-radius: 0;
 }
 
