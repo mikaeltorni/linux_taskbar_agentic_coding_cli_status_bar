@@ -2329,6 +2329,70 @@ print(JSON.stringify({
     println!("None");
 }
 
+/// Show the CLI window's permanent numeric id in popup menu rows instead of the
+/// lettered instance badge, falling back to the badge without a published id.
+/// Parameters: none.
+/// Returns: None after the tag text assertions.
+#[test]
+fn model_status_menu_rows_show_permanent_window_id() {
+    println!("parameters=none");
+    let model =
+        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+    let menu = extract_method(&model, "_agentMenuItem");
+    let item = format!("const menuBuilder = {{ {} }};", menu);
+    let stubs = r#"
+const PopupMenu = {
+    PopupBaseMenuItem: class extends Actor {
+        constructor(options) { super(options); this.options = options; this.actor = this; }
+    },
+};
+St.BoxLayout = Actor;
+St.Icon = Actor;
+St.Label = Actor;
+Clutter.ActorAlign = {CENTER: 0};
+function codexInstanceLabel(agent) { return agent.kind === 'codex' ? ['CX' + (agent.codex_instance || 1), '#7ec8ff'] : null; }
+function agentPhaseBadgeText() { return 'RUNNING'; }
+function agentPhaseBadgeColor() { return '#fff'; }
+"#
+    .to_string();
+    let extension = format!(
+        "{}\nconst extension = Object.assign({{_runClockActors: [], _taskRows: new Map(), _icon() {{ return {{}}; }}, _providerIcon() {{ return {{}}; }}, _focusAgent() {{}} }}, menuBuilder);",
+        item
+    );
+    let result = run_gjs(
+        &[
+            task_progress_stubs(),
+            stubs,
+            extract_function(&model, "taskProgressValue"),
+            extract_function(&model, "taskProgressRectangles"),
+            extract_function(&model, "taskEstimateText"),
+            extract_function(&model, "sessionContextPresentation"),
+            extract_function(&model, "updateTaskProgress"),
+            extract_function(&model, "buildTaskProgressLayer"),
+            extension,
+        ],
+        r#"
+const findTag = actor => {
+    if (!actor || typeof actor !== 'object') return null;
+    if (actor.style_class === 'ams-instance-tag') return actor;
+    for (const child of actor.children || []) {
+        const found = findTag(child);
+        if (found) return found;
+    }
+    return null;
+};
+const withId = extension._agentMenuItem({windowSequence: 21, kind: 'codex', codex_instance: 2, window_permanent_id: 390, phase: 'RUNNING'}, {}, 3);
+const withoutId = extension._agentMenuItem({windowSequence: 22, kind: 'codex', codex_instance: 2, phase: 'RUNNING'}, {}, 3);
+const vibeId = extension._agentMenuItem({windowSequence: 23, kind: 'vibe', window_permanent_id: 391, phase: 'RUNNING'}, {}, 3);
+const badId = extension._agentMenuItem({windowSequence: 24, kind: 'vibe', window_permanent_id: 0, phase: 'RUNNING'}, {}, 3);
+print(JSON.stringify([findTag(withId)?.text ?? null, findTag(withoutId)?.text ?? null,
+    findTag(vibeId)?.text ?? null, findTag(badId)?.text ?? null]));
+"#,
+    );
+    assert_eq!(result, serde_json::json!(["390", "CX2", "391", null]));
+    println!("None");
+}
+
 #[test]
 /// Keep opt-in CLI taskbar segments hidden until selected.
 ///
