@@ -1290,6 +1290,66 @@ emit(JSON.stringify({
     println!("None");
 }
 
+/// Verify the search haystack carries the CLI window's top-left corner badge ID.
+/// Parameters: none.
+/// Returns: None after corner-ID token matching assertions.
+#[test]
+fn model_status_agent_search_matches_corner_window_id() {
+    println!("parameters=none");
+    if !gjs_available() {
+        eprintln!("gjs not installed; skipping");
+        println!("None");
+        return;
+    }
+    let source = fs::read_to_string(
+        repo_root()
+            .join("acc-model-status@local")
+            .join("extension.js"),
+    )
+    .unwrap();
+    let snippets = vec![
+        extract_function(&source, "agentSearchHaystack"),
+        extract_function(&source, "parseAgentSearchQuery"),
+        extract_function(&source, "filterAgentEntriesForQuery"),
+    ];
+    let js = run_gjs(
+        &snippets,
+        r#"
+const emit = print; print = value => {};
+const entries = [
+  {provider: {kind: 'codex', label: 'Codex'}, agent: {title: 'Fix login bug', session_id: 'abc-1', tmux_name: 'acc-a', workspace: 2, kind: 'codex', window_display_id: 7}},
+  {provider: {kind: 'claude_code', label: 'Claude Code'}, agent: {title: 'Refactor parser', project_tag: 'webapp', session_id: 'def-2', workspace: 1, kind: 'claude_code', window_display_id: 4}},
+  {provider: {kind: 'grok', label: 'Grok CLI'}, agent: {title: 'Investigate crash', session_id: 'ghi-3', workspace: 3, kind: 'grok'}},
+];
+const search = query => filterAgentEntriesForQuery(entries, parseAgentSearchQuery(query));
+const byCornerToken = search('#7');
+const byCornerDigit = search('7');
+const byWorkspaceAndCorner = search('w2 #7');
+const byWrongWorkspaceCorner = search('w1 #7');
+const byMissingCorner = search('#9');
+const haystack = agentSearchHaystack(entries[0]);
+const noIdHaystack = agentSearchHaystack(entries[2]);
+emit(JSON.stringify({
+  byCornerToken: byCornerToken.map(e => e.agent.session_id),
+  byCornerDigit: byCornerDigit.map(e => e.agent.session_id),
+  byWorkspaceAndCorner: byWorkspaceAndCorner.map(e => e.agent.session_id),
+  byWrongWorkspaceCorner: byWrongWorkspaceCorner.length,
+  byMissingCorner: byMissingCorner.length,
+  haystackIncludesCorner: haystack.includes('#7'),
+  noIdHaystackOmitsCorner: !noIdHaystack.includes('#'),
+}));
+"#,
+    );
+    assert_eq!(js["byCornerToken"], serde_json::json!(["abc-1"]));
+    assert_eq!(js["byCornerDigit"], serde_json::json!(["abc-1"]));
+    assert_eq!(js["byWorkspaceAndCorner"], serde_json::json!(["abc-1"]));
+    assert_eq!(js["byWrongWorkspaceCorner"], 0);
+    assert_eq!(js["byMissingCorner"], 0);
+    assert_eq!(js["haystackIncludesCorner"], true);
+    assert_eq!(js["noIdHaystackOmitsCorner"], true);
+    println!("None");
+}
+
 #[test]
 fn model_status_omits_session_worktree_mark() {
     let source =

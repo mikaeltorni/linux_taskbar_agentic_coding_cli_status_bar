@@ -1055,8 +1055,9 @@ function groupWorkspaceEntries(entries) {
  * Build the lowercase search haystack for one agent entry.
  *
  * Joins every human-meaningful field of the row (title, project tag, session
- * and tmux identity, provider label/kind, phase, workspace tag) so one
- * substring match can hit any of them.
+ * and tmux identity, provider label/kind, phase, workspace tag, and the CLI
+ * window's top-left corner badge as `#<n>`) so one substring match can hit
+ * any of them.
  *
  * Parameters: entry - one {provider, agent} pair from the scoped payload.
  * Returns: the single-space-joined lowercase haystack string.
@@ -1065,6 +1066,7 @@ function agentSearchHaystack(entry) {
     print(`entry=${entry}`);
     const agent = entry?.agent || {};
     const provider = entry?.provider || {};
+    const cornerId = Number(agent.window_display_id);
     const parts = [
         agent.title,
         agent.project_tag,
@@ -1076,6 +1078,7 @@ function agentSearchHaystack(entry) {
         provider.kind,
         agent.phase,
         agent.workspace ? `w${agent.workspace}` : '',
+        Number.isInteger(cornerId) && cornerId > 0 ? `#${cornerId}` : '',
     ];
     const result = parts
         .filter(part => part !== null && part !== undefined && part !== '')
