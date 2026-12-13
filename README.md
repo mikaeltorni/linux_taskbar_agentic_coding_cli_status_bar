@@ -1117,6 +1117,24 @@ shape and these defaults:
 `tmux`. Only `codex`, `antigravity`, and the Codex reset forecast are on by
 default; every other CLI is opt-in via its installer component.
 
+Keys are addressed as dotted paths; `config-get` prints the effective value
+(exit 1 with `missing config key …` when unset) and `config-set` takes a JSON
+literal, persists it, and creates intermediate objects as needed. The poller
+re-reads the file on every tick, so changes apply without a restart, though
+out-of-range values (e.g. `poll_interval_seconds` outside `[5, 3600]`) are
+reset to the default with a warning on the next load:
+
+```sh
+agentic-cli-status config-get poll_interval_seconds        # 5
+agentic-cli-status config-get clis.codex.enabled           # true
+agentic-cli-status config-get clis.grok.stale_after_seconds # 1800
+agentic-cli-status config-set poll_interval_seconds 10     # faster polling
+agentic-cli-status config-set clis.grok.enabled true       # opt in to Grok
+agentic-cli-status config-set tmux.session my-status       # rename debug session
+agentic-cli-status config-set clis.openrouter.daily_limit 500
+agentic-cli-status config-set clis.codex.source '"headless"' # skip tmux refresh
+```
+
 API keys and cookies live in `~/.config/agentic-cli-status/.env`
 (`OPENROUTER_MANAGEMENT_API_KEY`), `~/.config/agentic-cli-status/cursor-spending.json`,
 and `~/.config/opencode/opencode-go-usage.json` — all local secret files, never
