@@ -2973,7 +2973,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         if (event.get_button() === Clutter.BUTTON_SECONDARY) {
             for (let actor = stage.get_event_actor(event); actor; actor = actor.get_parent?.()) {
                 const indicator = actor._indicator;
-                if (indicator?.id === 'phrase-automation-jobs' && /\b\d+ queued\b/.test(indicator.label)) {
+                if (queuedReview(indicator)) {
                     this._sendTaskbarInput('review-queue');
                     print(Clutter.EVENT_STOP);
                     return Clutter.EVENT_STOP;
@@ -4366,13 +4366,16 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
                         box.add_child(buildPanelMonitorSeparator());
                     previousMonitor = monitor;
                 }
+                const visibility = asking || searching ? null : hiddenTask ? 'Restore' : 'Hide';
                 const cell = buildPanelTaskCell(entry.agent, sequence => {
                     if (this._searchPopup)
                         this._closeSearch();
                     this._focusAgent(sequence, hiddenTask);
-                }, (asking || searching) ? null : () => this._setPanelTaskHidden(entry.key, !hiddenTask), asking || hiddenTask,
+                }, visibility ? () => this._setPanelTaskHidden(entry.key, !hiddenTask) : null, asking || hiddenTask,
                     (targetCell, agent, provider, count) => this._showTaskConfirmation(targetCell, agent, provider, count));
                 const bar = cell._amsBar;
+                cell._amsVisibility = visibility;
+                cell._amsQuestion = asking;
                 cell.connect('notify::hover', () => {
                     if (!cell.hover && this._panelLayoutDeferred)
                         this._queueRefresh();
@@ -4535,7 +4538,174 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
 };
 
 
+const queuedReview = indicator => indicator?.id === 'phrase-automation-jobs' && /\b\d+ queued\b/.test(indicator.label);
+const quotaActor = label => label._failoverTile ?? label;
+const panelDetails = 'Right-click or Alt+§   Details';
+const taskShortcuts = (cell, agent) => {
+    const lines = [];
+    if (Number.isInteger(agent.windowSequence))
+        lines.push(cell._amsVisibility === 'Restore' ? 'Click   Focus / minimize' : 'Click   Focus terminal');
+    if (cell._amsVisibility)
+        lines.push('Ctrl+Click   ' + cell._amsVisibility);
+    const registered = completionCommand(agent);
+    if (registered)
+        lines.push('Alt+Click   Review & finish');
+    if (registered && Number.isInteger(agent.windowSequence)) {
+        lines.push('Super   Preview prompts  ·  Wheel   Scroll',
+            'F2   Rename  ·  Shift+F2   Blank title');
+        if (agent.note_id || agent.tmux_name)
+            lines.push('F3   Review commits');
+        lines.push('F4   Review / finish  ·  F5   Copy handoff',
+            'F6   Transfer  ·  F7   All stopped Codex',
+            'F8   History  ·  F9   Codex account',
+            'F10   Bind directory',
+            'F11   Archive note  ·  F12   Delete note',
+            'Function keys also work with Super');
+    }
+    if (!cell._amsRecoveryDetail && !cell._amsQuestion)
+        lines.push(panelDetails);
+    return lines.join('\n');
+};
+
+const quotaShortcuts = (quota, actor) => {
+    const lines = ['Right-click   Usage details'];
+    let provider = false;
+    for (const [id, label] of quota._codexTiles) {
+        if (quotaActor(label) !== actor || quota._blockedCodexAccounts?.has(id))
+            continue;
+        if ([...quota._codexTiles.keys()].some(key => key !== id && !quota._blockedCodexAccounts?.has(key)))
+            lines.unshift('Click   Cycle account / clear');
+        lines.push('Ctrl+Click / Shift+Click   Toggle priority');
+        provider = true;
+        break;
+    }
+    if (provider || [...quota._segments.values()].some(label =>
+        quotaActor(label) === actor && label.reactive && label._failoverTag))
+        lines.push('Alt+Click   Cycle provider (weekly)', 'Super+Alt+Click   Include 5h limits');
+    return lines.join('\n');
+};
+
+// Walk from the picked child to its actual control, including icons inside quota tiles.
+const shortcutGuide = (button, quota, picked) => {
+    for (let actor = picked; actor; actor = actor.get_parent?.()) {
+        if (actor._amsBar) {
+            const text = taskShortcuts(actor, actor._amsBar._amsAgent);
+            return [actor, button._searchPopup ? text + '\n↑ ↓   Select  ·  Enter   Focus  ·  Esc   Close' : text];
+        }
+        if (actor === button._muteButton)
+            return [actor, 'Click   ' + actor.accessible_name + '\n' + panelDetails];
+        if (actor.has_style_class_name?.('ams-panel-workspace-target'))
+            return [actor, 'Click   Toggle hidden tasks\n' + panelDetails];
+        if (actor._indicator?.id === 'phrase-automation-jobs')
+            return [actor, 'Click   Job details' + (queuedReview(actor._indicator) ? '\nRight-click   Review queue' : '')];
+        if (actor === button)
+            return [actor, panelDetails + '\nSuper+§   Cycle unread completions' +
+                (button._guideSearchKey ? '\n' + button._guideSearchKey + '   Search tasks' : '')];
+        if (quota?._codexTiles && (actor === quota || [...quota._codexTiles.values(),
+            ...quota._segments.values()].some(label => quotaActor(label) === actor)))
+            return [actor, quotaShortcuts(quota, actor)];
+    }
+    return null;
+};
+
 export default class AccModelStatusExtension extends Extension {
+    /** Observe the right key even when focus belongs to an application.
+     * Parameters: this - enabled status extension.
+     * Returns: undefined.
+     */
+    _watchRightControl() {
+        print(`this=${this}`);
+        if (Meta.is_wayland_compositor()) {
+            this._controlSignal = global.stage.connect('captured-event', (_stage, event) => {
+                const type = event.type();
+                if ((type === Clutter.EventType.KEY_PRESS || type === Clutter.EventType.KEY_RELEASE) &&
+                    event.get_key_symbol() === Clutter.KEY_Control_R)
+                    this._setGuideHeld(type === Clutter.EventType.KEY_PRESS);
+                return Clutter.EVENT_PROPAGATE;
+            });
+        } else {
+            try {
+                const path = this.dir.get_child('acc-popup-clicks').get_path();
+                const process = Gio.Subprocess.new([path, '--right-control'],
+                    Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
+                this._controlProcess = process;
+                const stream = new Gio.DataInputStream({base_stream: process.get_stdout_pipe()});
+                const read = (_, result) => {
+                    if (this._controlProcess !== process)
+                        return;
+                    const [line] = stream.read_line_finish_utf8(result);
+                    this._setGuideHeld(line === '1');
+                    if (line !== null)
+                        stream.read_line_async(GLib.PRIORITY_DEFAULT, null, read);
+                };
+                stream.read_line_async(GLib.PRIORITY_DEFAULT, null, read);
+            } catch (error) {
+                logError(error, 'acc-model-status: Right Ctrl guide unavailable');
+            }
+        }
+        print(undefined);
+    }
+
+    /** Track the hovered object only during a hold, without grabbing input.
+     * Parameters: this - owning extension; held - current Right Ctrl state.
+     * Returns: undefined.
+     */
+    _setGuideHeld(held) {
+        print(`this=${this} held=${held}`);
+        if (!held) {
+            if (this._guideTimer)
+                GLib.source_remove(this._guideTimer);
+            this._guideTimer = null;
+            this._shortcutLabel?.destroy();
+            this._shortcutLabel = null;
+        } else if (!this._guideTimer) {
+            const label = new St.Label({
+                reactive: false, visible: false,
+                style: 'background-color: #18212b; color: #f1f5f9; border: 1px solid #536478; ' +
+                    'border-radius: 9px; padding: 8px 12px; font-size: 13px; font-weight: normal;',
+            });
+            this._shortcutLabel = label;
+            Main.layoutManager.addTopChrome(label, {affectsInputRegion: false});
+            let lastPick, lastAgent, target;
+            const update = () => {
+                const [x, y] = global.get_pointer();
+                const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
+                const button = this._button;
+                const agent = picked?._amsBar?._amsAgent;
+                if (!agent || picked !== lastPick || agent !== lastAgent) {
+                    const quota = Main.panel.statusArea['agentic-cli-status'];
+                    target = shortcutGuide(button, quota, picked);
+                    lastPick = picked;
+                    lastAgent = agent;
+                }
+                if (!target?.[1] || !target[0].mapped || button._taskRename || button._taskConfirmation ||
+                    button.menu.isOpen || Main.panel.statusArea['agentic-cli-status']?.menu?.isOpen) {
+                    label.hide();
+                    return GLib.SOURCE_CONTINUE;
+                }
+                const [anchor, text] = target;
+                const content = text + '\n\nRelease RCtrl for plain shortcuts';
+                if (label.text !== content)
+                    label.text = content;
+                label.show();
+                const [left, top] = anchor.get_transformed_position();
+                const [width, height] = anchor.get_transformed_size();
+                const monitor = Main.layoutManager.findMonitorForActor(anchor);
+                const [, w] = label.get_preferred_width(-1);
+                const [, h] = label.get_preferred_height(w);
+                const above = top - h - 6;
+                label.set_position(Math.round(Math.max(monitor.x, Math.min(left + (width - w) / 2,
+                    monitor.x + monitor.width - w))), Math.round(above >= monitor.y ? above : top + height + 6));
+                if (Main.uiGroup.get_last_child() !== label)
+                    Main.uiGroup.set_child_above_sibling(label, null);
+                return GLib.SOURCE_CONTINUE;
+            };
+            this._guideTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, update);
+            update();
+        }
+        print(undefined);
+    }
+
     /** Add agent and independent Harbor indicators to the panel.
      * Parameters: this - owning extension.
      * Returns: undefined.
@@ -4544,6 +4714,7 @@ export default class AccModelStatusExtension extends Extension {
         print(`this=${this}`);
         this._button = new AccModelStatusButton(this);
         Main.panel.addToStatusArea('acc-model-status', this._button, 0, 'right');
+        this._watchRightControl();
         this._harborStop = attachHarborStatus(this._button);
         this._jobsClickId = global.stage.connect('captured-event', (stage, event) =>
             event.type() === Clutter.EventType.BUTTON_PRESS
@@ -4566,6 +4737,9 @@ export default class AccModelStatusExtension extends Extension {
 
         try {
             this._menuAcceleratorSettings = this.getSettings();
+            this._button._guideSearchKey = this._menuAcceleratorSettings.get_strv('search-accelerator')
+                .map(key => key.replace(/<([^>]+)>/g, '$1+').replace(/([a-z])$/, c => c.toUpperCase()))
+                .join(' / ');
             Main.wm.addKeybinding(
                 'menu-accelerator',
                 this._menuAcceleratorSettings,
@@ -4612,6 +4786,12 @@ export default class AccModelStatusExtension extends Extension {
      */
     disable() {
         print(`this=${this}`);
+        this._setGuideHeld(false);
+        if (this._controlSignal)
+            global.stage.disconnect(this._controlSignal);
+        this._controlSignal = null;
+        this._controlProcess?.force_exit();
+        this._controlProcess = null;
         if (this._jobsClickId) {
             global.stage.disconnect(this._jobsClickId);
             this._jobsClickId = null;

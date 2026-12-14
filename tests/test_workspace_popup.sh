@@ -18,6 +18,12 @@ cp -r "$repo_root/acc-model-status@local/." "$extension/"
 install -m 0755 "$2" "$extension/acc-popup-clicks"
 mv "$extension/extension.js" "$extension/implementation.js"
 glib-compile-schemas "$extension/schemas"
+quota="$XDG_DATA_HOME/gnome-shell/extensions/agentic-cli-status@local"
+cp -r "$repo_root/agentic-cli-status@local" "$quota"
+cp "$extension/icons/mistral.svg" "$quota/"
+mkdir -p "$XDG_STATE_HOME/agentic-cli-status"
+printf '{"generated_at":%s,"clis":{"codex":{"enabled":true,"available":true,"instances":[{"id":1,"available":true},{"id":2,"available":true}]}}}\n' \
+  "$(date +%s)" > "$XDG_STATE_HOME/agentic-cli-status/status.json"
 
 # Export only geometry and visibility. Clicks still go through Clutter and X11.
 cat > "$extension/extension.js" <<'GJS'
@@ -40,6 +46,14 @@ export default class TestStatusExtension extends StatusExtension {
             const popup = this._button._panelRecoveryPopup;
             const actions = this._button._taskConfirmation?.popup.bin.get_child().get_last_child();
             const first = this._button._panelProgressBars.get('hidden-fixture')?.get_parent();
+            const guide = this._shortcutLabel;
+            const anchor = first?.hover ? first : tile;
+            const placed = guide?.mapped && anchor?.mapped &&
+                guide.x >= 0 && guide.x + guide.width <= global.stage.width &&
+                (guide.y + guide.height <= anchor.get_transformed_position()[1] ||
+                 guide.y >= anchor.get_transformed_position()[1] + anchor.height);
+            GLib.file_set_contents(`${GLib.getenv('TMPDIR')}/guide`,
+                guide?.mapped ? (placed && !guide.reactive ? guide.text : 'misplaced') : '');
             const second = this._button._panelProgressBars.get('hidden-second')?.get_parent();
             const center = actor => {
                 if (!actor?.mapped)
@@ -54,7 +68,8 @@ export default class TestStatusExtension extends StatusExtension {
                 [tile?.reactive ? center(tile) : '', center(popup),
                     first && popup?.contains(first) ? center(first) : '',
                     second && popup?.contains(second) ? center(second) : '',
-                    center(actions?.get_last_child()), center(actions?.get_first_child())].join('\n') + '\n');
+                    center(actions?.get_last_child()), center(actions?.get_first_child()),
+                    center(Main.panel.statusArea['agentic-cli-status']?._codexTiles.get('1'))].join('\n') + '\n');
             return GLib.SOURCE_CONTINUE;
         });
         print(undefined);
@@ -103,7 +118,7 @@ printf '%s\n' "$3" >> "$TMPDIR/completed"
 BASH
 chmod +x "$TMPDIR/bin/pa"
 export PATH="$TMPDIR/bin:$PATH"
-gsettings set org.gnome.shell enabled-extensions "['acc-model-status@local']"
+gsettings set org.gnome.shell enabled-extensions "['acc-model-status@local','agentic-cli-status@local']"
 gsettings set org.gnome.shell disable-user-extensions false
 gsettings set org.gnome.desktop.interface enable-animations false
 gnome-shell --x11 --sm-disable > "$TMPDIR/shell.log" 2>&1 &
@@ -148,6 +163,14 @@ wait_for() {
 wait_for 'Hidden task workspace label did not appear' grep -sEq '^[0-9]+ [0-9]+$' "$TMPDIR/geometry"
 sleep .3
 read -r label_x label_y < "$TMPDIR/geometry"
+wait_for 'Missing quota tile' sed -n '7{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
+read -r quota_x quota_y < <(sed -n '7p' "$TMPDIR/geometry")
+xdotool mousemove "$quota_x" "$quota_y" keydown Control_R
+wait_for 'Quota actions missing' grep -q 'Cycle account' "$TMPDIR/guide"
+grep -q 'Super+Alt+Click' "$TMPDIR/guide"
+grep -q 'priority' "$TMPDIR/guide"
+xdotool keyup Control_R
+wait_for 'Quota guide survived release' test ! -s "$TMPDIR/guide"
 xdotool mousemove --sync "$label_x" "$label_y" sleep .1 click 1
 wait_for 'Workspace label click did not open the popup' sed -n '2{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
 read -r popup_x popup_y < <(sed -n '2p' "$TMPDIR/geometry")
@@ -168,6 +191,22 @@ wait_for 'A click on unrelated Shell chrome left the popup open' sed -n '2{/[0-9
 xdotool mousemove --sync "$label_x" "$label_y" click 1
 wait_for 'First hidden task tile did not appear' sed -n '3{/[0-9]/q0;q1;}' "$TMPDIR/geometry"
 read -r task_x task_y < <(sed -n '3p' "$TMPDIR/geometry")
+xdotool mousemove "$task_x" "$task_y" keydown Control_L sleep .2
+test ! -s "$TMPDIR/guide"
+xdotool keydown Control_R
+wait_for 'Missing recovery guide' grep -q Restore "$TMPDIR/guide"
+xdotool mousemove "$label_x" "$label_y"
+wait_for 'Guide did not follow hover' grep -q 'hidden tasks' "$TMPDIR/guide"
+xdotool mousemove 400 300
+wait_for 'Guide survived hover exit' test ! -s "$TMPDIR/guide"
+xdotool mousemove "$task_x" "$task_y"
+wait_for 'Held key did not restore guide' grep -q F12 "$TMPDIR/guide"
+xdotool keyup Control_R
+wait_for 'Guide survived release with left Ctrl held' test ! -s "$TMPDIR/guide"
+xdotool keyup Control_L mousemove 400 300 keydown Control_R mousemove "$task_x" "$task_y"
+wait_for 'Right Ctrl alone did not open guide' grep -q Restore "$TMPDIR/guide"
+xdotool keyup Control_R mousemove 400 300
+wait_for 'Guide survived release' test ! -s "$TMPDIR/guide"
 hidden_id="$(xdotool search --classname '^acc-hidden-startup:hidden-fixture$')"
 wait_for 'The login terminal did not start minimized' bash -c \
   'xprop -id "$1" WM_STATE | grep -q Iconic' _ "$hidden_id"
