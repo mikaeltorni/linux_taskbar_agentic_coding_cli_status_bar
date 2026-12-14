@@ -276,6 +276,11 @@ Console windows are created with `ATTS_SUPPRESS_ANNOUNCEMENTS=1` and
 silent monitoring surfaces: their lifecycle hooks never speak TTS
 announcements and the codex launcher skips agent-tracker registration.
 
+## Requirements
+
+- **Tested on:** Ubuntu 24.04.5 LTS (x86_64) with GNOME Shell 46 on X11 — the workstation VM used for verification.
+- GNOME Shell 45–50 (extension `metadata.json`), a systemd user session for the poller unit, tmux for the debug console, and a Rust toolchain for the `agentic-cli-status` / `harbor-taskbar` binaries
+
 ## Installation
 
 The public setup entrypoint is `bash install.sh`. It accepts these commands:
