@@ -235,6 +235,7 @@ fn agentic_results() -> Option<Value> {
         "codexInstanceTileMarkup",
         "failoverTagText",
         "failoverTargetMarkup",
+        "failoverSourceLabel",
         "applyFailoverRecords",
         "codexInstanceIdAtX",
         "codexFailoverClickArgv",
@@ -711,6 +712,8 @@ fn codex_failover_click_tiles() {
         "{combined}"
     );
     assert_eq!(js["click_hit_second_tile"], "2");
+    assert_eq!(js["click_argv_low"][2], "account-5h");
+    assert!(js["low_marker"].as_str().unwrap().contains("5h"));
     assert_eq!(js["click_hit_first_tile_edge"], "1");
     assert!(js["click_miss_outside_tiles"].is_null());
     assert_eq!(
@@ -997,6 +1000,7 @@ fn codex_failover_panel_click_routing() {
         child.get_parent = () => button;
         // Plain left-click on the second tile -> single cycle of instance 2.
         assertEq(button.handlePanelClick(mkEvent(1, 0, 1350)), true, 'plain click consumed');
+        assertEq(button.handlePanelClick(mkEvent(1, 5, 1350)), true, "Ctrl Shift consumed");
         // Alt+left-click on the first tile -> cross-provider mode.
         assertEq(button.handlePanelClick(mkEvent(1, 8, 1210)), true, 'alt click consumed');
         assertEq(button.handlePanelClick(mkEvent(1, 1, 1210)), true, 'shift first tile consumed');
@@ -1053,7 +1057,7 @@ fn codex_failover_panel_click_routing() {
     let result = run_gjs(&[], &probe);
     assert_eq!(
         result["calls"],
-        serde_json::json!([["2", false, false], ["1", true, false], ["1", true, true], ["2", true, true], ["2", true, false], ["VB1", true, false], ["AG1", true, false], ["2", false, false]])
+        serde_json::json!([["2", false, false], ["2", false, true], ["1", true, false], ["1", true, true], ["2", true, true], ["2", true, false], ["VB1", true, false], ["AG1", true, false], ["2", false, false]])
     );
     assert_eq!(result["priority"], serde_json::json!(["1", "2", "1", "2"]));
     assert_eq!(result["toggles"], serde_json::json!(2));

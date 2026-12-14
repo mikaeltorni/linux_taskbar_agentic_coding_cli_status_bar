@@ -9,7 +9,7 @@
 //!     agentic-cli-status --show     # pretty-print the status file
 //!     agentic-cli-status config-get KEY
 //!     agentic-cli-status config-set KEY JSON_VALUE
-//!     agentic-cli-status codex-failover-click account|provider|provider-5h|single <badge or CX id> | all
+//!     agentic-cli-status codex-failover-click account|account-5h|provider|provider-5h|single <badge or CX id> | all
 
 use std::fs;
 use std::path::PathBuf;
@@ -78,7 +78,7 @@ enum Command {
     CursorCredsValid { path: PathBuf },
     /// Cycle a CLI tile's persisted ACC failover destination.
     CodexFailoverClick {
-        /// `account` cycles same-provider accounts; `provider` cycles other CLIs on weekly exhaustion; `provider-5h` also enables 5h exhaustion. Legacy modes: `single` and `all`.
+        /// `account` cycles same-provider accounts; `account-5h` toggles Codex switching below 5% remaining; `provider` cycles other CLIs on weekly exhaustion; `provider-5h` also enables 5h exhaustion. Legacy modes: `single` and `all`.
         mode: String,
         /// Clicked badge (e.g. AG1) or numeric CX id, required except with `all`.
         instance_id: Option<String>,
