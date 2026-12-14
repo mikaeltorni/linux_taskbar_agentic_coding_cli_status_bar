@@ -1184,9 +1184,23 @@ whose schema `org.gnome.shell.extensions.acc-model-status` has two keys:
 
 ### Panel hotkeys and pointer gestures
 
+With **ACC Model Status** enabled, hold **Right Ctrl** and point at a task
+or CLI quota tile. A small guide follows the hovered control and disappears
+when you release the key or move away. It sits above the control, or below
+when the panel is at the top edge. Try moving from a visible task to its
+workspace's hidden-task count, a hidden task, the announcements bell or the
+Background jobs count. Search results and the Awaiting answers row omit
+the hide action.
+
+Right Ctrl still counts as Ctrl for clicks. Release it before using a plain
+click or a function key. Left Ctrl alone never shows the guide. On X11,
+the extension runs its bundled `acc-popup-clicks --right-control` helper
+to receive held/released state even when a terminal has focus. Without
+arguments the helper continues to report outside clicks for popup dismissal.
+
 | Input | Effect |
 | --- | --- |
-| Left-click a segment/tile | Focus that agent's terminal. |
+| Left-click an agent task | Focus that agent's terminal. |
 | Right-click indicator, or `Alt+§` | Detailed agent status menu. |
 | `Super+Shift+F` | Search bar over live sessions (Up/Down + Enter to focus, Esc to close). |
 | `Super+§` | Cycle through unopened (green-highlighted) completions. |
@@ -1194,7 +1208,10 @@ whose schema `org.gnome.shell.extensions.acc-model-status` has two keys:
 | Hover a tile + `F3` | Open committed-change review. |
 | `F4` `F5` `F6` `F8` `F9` `F10` `F11` `F12` `F7` (with Linux Keyboard Workflows bridging) | Review/completion, handoff confirm, transfer picker, history, account picker, bind directory, archive/delete confirmations, STOPPED batch picker. |
 | `Ctrl`+click a tile | Temporarily hide the instance (recover via the workspace label popup). |
-| `Alt`+click / `Shift`+click / `Ctrl`+click on a model bar | Cross-provider failover / routing priority / unhide (see the model status bar section). |
+| Hidden task in a workspace popup | Click to focus or minimize, Ctrl+click to restore to the panel. |
+| Left Alt+click a registered task | Review and confirm completion. |
+| Click a CX quota tile | Cycle eligible accounts or clear the schedule. Ctrl+click or Shift+click toggles priority. |
+| Alt+click an eligible CLI quota tile | Cycle weekly provider failover. Super+Alt+click includes five-hour limits. Right-click opens usage details. |
 | `Super` held over a tile, wheel scroll | Show first/latest prompts from console history; scroll a long prompt. |
 
 
