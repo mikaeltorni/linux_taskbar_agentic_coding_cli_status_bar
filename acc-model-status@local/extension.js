@@ -2292,8 +2292,10 @@ function setStatusMenuActionMode(manager, isOpen, originalActionMode) {
  * Returns: public session-only pa completion argv, or null when the session id is absent.
  */
 function completionCommand(agent) {
+    print(`agent=${agent}`);
     const sessionId = typeof agent?.session_id === 'string' ? agent.session_id.trim() : '';
     const result = sessionId ? ['pa', 'mark-in-progress-done', '--close-session', sessionId] : null;
+    print(result);
     return result;
 }
 
