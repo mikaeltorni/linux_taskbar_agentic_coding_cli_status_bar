@@ -407,6 +407,8 @@ const results = {
   click_hit_first_tile_edge: codexInstanceIdAtX(
     [{id: '2', x: 54, width: 50}, {id: '1', x: 0, width: 50}], 0),
   click_miss_outside_tiles: codexInstanceIdAtX([{id: '1', x: 0, width: 50}], 80),
+  click_argv_low: codexFailoverClickArgv("poller", 2, false, true),
+  low_marker: failoverSourceLabel("CX2", "CX2", {failover_target: 1}),
   click_argv_account: codexFailoverClickArgv('/home/x/.local/bin/agentic-cli-status', 2, false),
   click_argv_provider: codexFailoverClickArgv('/home/x/.local/bin/agentic-cli-status', 2, true),
   records_apply_tag: applyFailoverRecords({clis: {codex: {selected: 1, instances: [{id: 1, failover_target: 2}]}}}, [{from: 'CX1', target: 'VB1'}]).clis.codex.instances[0].failover_target,

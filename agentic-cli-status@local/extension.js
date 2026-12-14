@@ -857,12 +857,12 @@ function failoverTargetMarkup(target, source = '') {
  * Add a small red 5h marker directly after the source identifier.
  * Parameters: tag - displayed source identifier; source - its ACC badge;
  *   snapshot - account status including saved destination and trigger.
- * Returns: the source identifier with a marker for a 5h-enabled provider route.
+ * Returns: the source identifier with a marker for a 5h-enabled route.
  */
 function failoverSourceLabel(tag, source, snapshot) {
   print(`tag=${tag}, source=${source}, snapshot=${snapshot}`);
   const target = failoverTagText(snapshot.failover_target);
-  const marker = target && !target.startsWith(source.slice(0, 2))
+  const marker = target && target !== source
     ? `<span foreground="${EMPTY_COLOR}" size="50%">5h</span>` : '';
   const result = tag + marker;
   print(result);
@@ -930,7 +930,7 @@ function codexInstanceIdAtX(tiles, x) {
  */
 function codexFailoverClickArgv(poller, instanceId, crossProvider, on5h = false) {
   printerr(`poller=${poller}, instanceId=${instanceId}, crossProvider=${crossProvider}, on5h=${on5h}`);
-  const mode = crossProvider ? (on5h ? 'provider-5h' : 'provider') : 'account';
+  const mode = crossProvider ? (on5h ? 'provider-5h' : 'provider') : (on5h ? 'account-5h' : 'account');
   const result = [poller, CODEX_FAILOVER_SUBCOMMAND, mode, String(instanceId)];
   printerr(JSON.stringify(result));
   return result;
@@ -1375,7 +1375,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
      * Right-click toggles the details menu; plain left-click cycles the
      * failover target through other accounts on the clicked CLI.
      * Alt+left-click cycles weekly provider handoffs. Super+Alt also enables 5h.
-     * Ctrl+left-click or Shift+left-click toggles the clicked CX tile’s priority.
+     * Ctrl+Shift toggles native 5h routing. Ctrl or Shift alone toggles the clicked CX tile’s priority.
      * Called from the stage's captured-event handler (a vfunc_event override
      * on this PanelMenu.Button subclass is not reliably invoked by this Shell
      * build), so every left/right press on the button is consumed before the
@@ -1439,7 +1439,14 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         print(true);
         return true;
       }
-      if (!crossProvider && (state & (CONTROL_MASK | SHIFT_MASK)) !== 0) {
+      const modifiers = state & (CONTROL_MASK | SHIFT_MASK);
+      if (!crossProvider && modifiers === (CONTROL_MASK | SHIFT_MASK)) {
+        if (/^\d+$/.test(instanceId))
+          this._runCodexFailoverClick(instanceId, false, true);
+        print(true);
+        return true;
+      }
+      if (!crossProvider && modifiers !== 0) {
         if (instanceId != null && /^\d+$/.test(instanceId))
           this._runCodexPriorityClick(instanceId);
         print(true);
@@ -1480,7 +1487,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
 
   /** Spawn the failover helper for one taskbar click (fire and forget).
    * Parameters: self - button instance; instanceId - clicked CX number or CLI badge;
-   *   crossProvider - true for Alt+left-click; on5h - Super modifier opts into 5h.
+   *   crossProvider - true for Alt+left-click; on5h - provider exhaustion or native low quota toggle.
    * Returns: None.
    */
   _runCodexFailoverClick(instanceId, crossProvider, on5h) {

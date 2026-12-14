@@ -372,7 +372,7 @@ pub fn codex_failover_targets(home: &Path) -> HashMap<i64, FailoverSchedule> {
         if let Some(target) = target {
             if target != current {
                 targets.entry(current).or_insert(FailoverSchedule {
-                    on_5h: target.is_string() && row[FAILOVER_ON_5H_FIELD] == true,
+                    on_5h: row[FAILOVER_ON_5H_FIELD] == true,
                     target,
                 });
             }

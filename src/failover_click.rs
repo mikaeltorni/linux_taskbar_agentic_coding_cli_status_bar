@@ -66,9 +66,9 @@ fn parse_mode(
     let result = match (mode, instance_id) {
         ("all", None) => Ok((DestinationScope::Any, None, false)),
         ("all", Some(_)) => Err("all mode takes no instance id".to_string()),
-        ("account" | "provider" | "provider-5h" | "single", Some(raw)) => {
+        ("account" | "account-5h" | "provider" | "provider-5h" | "single", Some(raw)) => {
             let scope = match mode {
-                "account" => DestinationScope::Account,
+                "account" | "account-5h" => DestinationScope::Account,
                 "provider" | "provider-5h" => DestinationScope::Provider,
                 _ => DestinationScope::Any,
             };
@@ -83,11 +83,12 @@ fn parse_mode(
                     .map(|id| format!("CX{id}"))
             };
             badge
-                .map(|badge| (scope, Some(badge), mode == "provider-5h"))
+                .filter(|badge| mode != "account-5h" || badge.starts_with("CX"))
+                .map(|badge| (scope, Some(badge), matches!(mode, "provider-5h" | "account-5h")))
                 .ok_or_else(|| format!("invalid account badge: {raw}"))
         }
         _ => Err(
-            "usage: codex-failover-click account|provider|provider-5h|single <badge or CX id> | all"
+            "usage: codex-failover-click account|account-5h|provider|provider-5h|single <badge or CX id> | all"
                 .to_string(),
         ),
     };
@@ -340,7 +341,7 @@ pub(crate) fn provider_failover_targets(home: &Path) -> HashMap<String, Failover
 }
 
 /// Advance the chosen accounts' schedules under ACC's registry lock.
-/// Parameters: mode - account, provider, provider-5h, single or all; instance_id - selected badge or legacy CX id;
+/// Parameters: mode - account, account-5h, provider, provider-5h, single or all; instance_id - selected badge or legacy CX id;
 ///   home - user home used to resolve ACC and poller state.
 /// Returns: one record per affected console, or an error.
 pub fn cycle_failover_targets(
@@ -350,6 +351,7 @@ pub fn cycle_failover_targets(
 ) -> Result<Vec<Value>, String> {
     eprintln!("mode={mode}, instance_id={instance_id:?}, home={home:?}");
     let (scope, wanted, on_5h) = parse_mode(mode, instance_id)?;
+    let toggle = scope == DestinationScope::Account && on_5h;
     let state_dir = tracker_state_dir(home);
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -383,7 +385,7 @@ pub fn cycle_failover_targets(
         .filter_map(|badge| {
             let choices = scoped_choices(badge, scope, &tags, selected);
             // A scoped click with no alternative preserves any existing schedule.
-            (scope == DestinationScope::Any || !choices.is_empty())
+            (toggle || scope == DestinationScope::Any || !choices.is_empty())
                 .then_some((badge.clone(), choices))
         })
         .collect();
@@ -429,6 +431,7 @@ pub fn cycle_failover_targets(
         // One next destination per source, using the same first non-self
         // target that the status poller publishes for its arrow.
         let mut displayed = HashMap::new();
+        let mut enabled = false;
         for row in sessions.values() {
             let Some(source) = matching_source(row) else {
                 continue;
@@ -436,6 +439,7 @@ pub fn cycle_failover_targets(
             let target = target_tag(row);
             let current = displayed.entry(source.clone()).or_insert_with(String::new);
             if current.is_empty() && target != source {
+                enabled = target.starts_with("CX") && row[FAILOVER_ON_5H_FIELD] == true;
                 *current = target;
             }
         }
@@ -451,7 +455,11 @@ pub fn cycle_failover_targets(
                 } else {
                     previous.as_str()
                 };
-                let next = next_choice(previous, choices);
+                let next = if toggle && previous.starts_with("CX") {
+                    Some(previous.to_owned())
+                } else {
+                    next_choice(previous, choices)
+                };
                 (source, next)
             })
             .collect();
@@ -462,7 +470,13 @@ pub fn cycle_failover_targets(
                 continue;
             };
             let next = next_by_source[&source].as_deref();
+            if toggle && next.is_none() {
+                continue;
+            }
             let target = store_target(row, &source, next, on_5h);
+            if toggle && !enabled {
+                row[FAILOVER_ON_5H_FIELD] = json!(true);
+            }
             records.push(json!({
                 "session_id": row.get("id").cloned().unwrap_or(Value::String(key.clone())),
                 "from": source,
@@ -967,6 +981,19 @@ mod tests {
                 "antigravity":available, "vibe":available
             }),
         );
+        for enabled in [true, false] {
+            let records = cycle_failover_targets("account-5h", Some("2"), home).unwrap();
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0]["target"], 1);
+            assert_eq!(records[0]["on_5h"], enabled);
+            let projection = crate::collectors::codex::codex_failover_targets(home);
+            assert_eq!(projection[&2].on_5h, enabled);
+            assert_eq!(read_registry(home)["sessions"]["cx"], rows["cx"]);
+        }
+        assert!(cycle_failover_targets("account-5h", Some("VB1"), home).is_err());
+        assert_eq!(cycle_failover_targets("account", Some("2"), home).unwrap()[0]["target"], 3);
+        assert_eq!(cycle_failover_targets("account-5h", Some("CX2"), home).unwrap()[0]["target"], 3);
+        assert_eq!(cycle_failover_targets("account", Some("2"), home).unwrap()[0]["target"], 0);
         for (mode, source, target) in [
             ("account", "CX1", json!(2)),
             ("account", "CX1", json!(3)),
