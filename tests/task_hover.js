@@ -127,8 +127,8 @@ const spawn = {SubprocessFlags: {STDOUT_PIPE: 4, STDOUT_SILENCE: 8, STDERR_PIPE:
         }, {})};
     };
 }};
-const [Button, scopePayloadToWindows, readWindowDisplayIds] = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'print',
-    'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', 'Pango', `${source}\nreturn [AccModelStatusButton, scopePayloadToWindows, readWindowDisplayIds];`)(
+const [Button, scopePayloadToWindows, readWindowDisplayIds, shortcutGuide] = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'print',
+    'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', 'Pango', `${source}\nreturn [AccModelStatusButton, scopePayloadToWindows, readWindowDisplayIds, shortcutGuide];`)(
     {registerClass: value => value}, {Button: class {}}, class {},
     {BoxPointer: Pointer, PopupAnimation: {NONE: 0}}, {Side: {BOTTOM: 3}, Entry, BoxLayout: Stack, ScrollView: Scroll, Label, PolicyType: {NEVER: 0, AUTOMATIC: 1}}, main, print,
     {stage, display, get_pointer: () => [0, 0, modifiers]}, {KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}, external_binding_name_for_action: String},
@@ -439,3 +439,35 @@ check(!clickJobs({_indicator: {id: 'other', label: '4 queued'}}, 3), 'other icon
 check(!clickJobs({_indicator: {id: jobs._indicator.id, label: '1 done'}}, 3), 'finished jobs retain their menu');
 check(clickJobs(jobsLabel, 3), 'right-click on a queued label suppresses the expanding menu');
 check(inputMessages.length === 1 && inputMessages[0] === 'review-queue', 'one batch request reaches the review socket');
+
+{
+    const taskGuide = (agent, visibility) => shortcutGuide(button, null, {
+        _amsBar: {_amsAgent: agent}, _amsVisibility: visibility,
+    })[1];
+    const registered = {...agent, session_id: 'a', windowSequence: 4};
+    const normal = taskGuide(registered, 'Hide');
+    for (const key of ['Click', 'Ctrl+Click', 'Hide', 'Alt+Click', 'Right-click', 'Super', 'Wheel',
+        'F2', 'Shift+F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'])
+        check(normal.includes(key), key);
+    check(taskGuide(registered, 'Restore').includes('Restore'), 'recovery action');
+    check(!taskGuide(registered, null).includes('Ctrl+Click'), 'search and questions cannot hide');
+    check(!/Alt\+Click|F2|F8/.test(taskGuide(agent, 'Hide')), 'no registered shortcuts');
+    const cx = {reactive: true}, other = {reactive: true, _failoverTag: 'AG1'};
+    const quota = {_segments: new Map([['ag', other]]), _codexTiles: new Map([['1', cx], ['2', {}]]),
+        _blockedCodexAccounts: new Set(), menu: {}, contains: () => true};
+    const quotaText = actor => shortcutGuide(button, quota, actor)[1];
+    check(/priority/.test(quotaText(cx)) && /account/.test(quotaText(cx)), 'CX actions');
+    quota._blockedCodexAccounts.add('2');
+    check(!quotaText(cx).includes('Cycle account'), 'single eligible login');
+    check(!quotaText(other).includes('priority') && quotaText(other).includes('Super+Alt+Click'), 'provider');
+    other.reactive = false;
+    check(quotaText(other) === 'Right-click   Usage details', 'details only');
+    quota._blockedCodexAccounts.add('1');
+    check(quotaText(cx) === 'Right-click   Usage details', 'blocked CX');
+    button._searchPopup = {};
+    check(taskGuide(registered, null).includes('Enter'), 'search navigation');
+    check(shortcutGuide(button, null, jobsLabel)[1].includes('Review queue'), 'queued actions');
+    button._muteButton = {accessible_name: 'Unmute ACC announcements'};
+    check(shortcutGuide(button, null, button._muteButton)[1].includes('Unmute'), 'bell state');
+    check(shortcutGuide(button, null, null) === null, 'off panel');
+}
