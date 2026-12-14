@@ -116,6 +116,16 @@ highlight the account, then use one of these gestures:
 - **Left-click** cycles accounts on the same CLI. CX1 can select CX2, then
   CX3, then clear the schedule. Plain clicks on single-account CLIs such
   as Vibe and Antigravity leave the saved schedule alone.
+- **Ctrl+Shift+left-click** a CX tile to toggle the red `5h` marker.
+  Use the left Ctrl and Shift keys together. This keeps the CX arrow
+  or chooses the first eligible CX alternative. Below 5% remaining
+  in the active five-hour window, ACC interrupts the source and reopens
+  the conversation on that account in the same pane. At exactly 5%
+  the trigger waits. The next low-quota switch goes to CX1 and stops,
+  even with circular arrows. An unavailable or low intermediate account
+  is skipped. Repeat the gesture to restore normal exhaustion rules
+  while keeping the arrow. A plain click changes the arrow and resets
+  the marker. The toggle applies to registered consoles on that tile.
 - **Alt+left-click** cycles other verified CLI providers for the clicked
   tile. For example, CX1 can schedule `→VB1`, then `→AG1`, then clear the
   schedule. A transfer into Codex uses the selected account if eligible,
@@ -139,7 +149,9 @@ Keyboard Workflows.
 The indicator calls `agentic-cli-status codex-failover-click account CX1`
 for a plain click or `agentic-cli-status codex-failover-click provider AG1`
 for Alt+click. Super+Alt+click uses `agentic-cli-status codex-failover-click
-provider-5h CX1`. All three modes also accept numeric CX IDs. The legacy `single
+provider-5h CX1`. Ctrl+Shift+click runs
+`agentic-cli-status codex-failover-click account-5h CX2` for CX2.
+All four modes also accept numeric CX IDs. The legacy `single
 BADGE` and `all` helper modes remain available to scripts that use the
 mixed destination cycle. The helper uses the poller's `status.json` for
 eligibility and stores destinations in ACC's session registry. It releases
@@ -1109,7 +1121,7 @@ journalctl --user -u agentic-cli-status.service      # poller logs (installed)
 | `write-opencode-creds PATH WS COOKIE` / `opencode-creds-valid PATH` / `opencode-workspace-id PATH` | Write / validate OpenCode Go credentials; print the stored workspace ID. |
 | `crs setup` | Enable the Cursor spending monitor from `CRS_AUTH_COOKIE` / `CRS_FETCH_INTERVAL_SECONDS` (no TTY). |
 | `write-cursor-creds PATH COOKIE` / `cursor-creds-valid PATH` | Write / validate the Cursor spending session cookie. |
-| `codex-failover-click MODE [ID]` | Cycle a CLI tile's persisted ACC failover destination. `MODE` is `account` (same-provider accounts), `provider`, `provider-5h`, or legacy `single`/`all`; `ID` is a badge like `AG1` or numeric CX id (required except with `all`). |
+| `codex-failover-click MODE [ID]` | Cycle a CLI tile's persisted ACC failover destination. `MODE` is `account` (same-provider accounts), `account-5h` (toggle early CX switching), `provider`, `provider-5h`, or legacy `single`/`all`; `ID` is a badge like `AG1` or numeric CX id (required except with `all`). |
 
 The sibling `harbor-taskbar` binary observes Harbor job directories:
 `--once`, `--jobs-dir DIR` (repeatable, default `~/jobs`), `--state-dir`
