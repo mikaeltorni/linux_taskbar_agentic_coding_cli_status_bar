@@ -2203,7 +2203,12 @@ function updateTaskProgress(widgets, agent) {
         widgets.item.actor.remove_style_class_name('ams-agent-unread');
     const model = typeof agent.model === 'string' ? agent.model.trim() : '';
     const effort = typeof agent.reasoning_effort === 'string' ? agent.reasoning_effort.trim() : '';
-    const modelDetails = [model, effort].filter(Boolean).join(' · ');
+    const category = widgets.compactContext && ({
+        __proto__: null,
+        feature: 'Feature', bugfix: 'Bugfix', docs: 'Docs', config: 'Config',
+        query: 'Question', refactor: 'Refactor', test: 'Testing', other: 'Other',
+    })[agent.category];
+    const modelDetails = [model, effort, category].filter(Boolean).join(' · ');
     if (widgets.modelLabel) {
         widgets.modelLabel.text = modelDetails;
         widgets.modelLabel.visible = Boolean(modelDetails);
