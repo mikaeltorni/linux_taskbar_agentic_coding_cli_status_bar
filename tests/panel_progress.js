@@ -222,7 +222,7 @@ ${snippets.join('\n')}
         unreadCompletionCount, saveUnreadStates, log, workspaceAttentionCounts, panelHarnessRateRows,
         recordRateSamples, saveRateHistory} = services;
     class Destroyer extends St.BoxLayout { _closeSearch = () => {}; _hideTaskConfirmation = () => {}; ${declaration('_hideTaskHover', true)} ${declaration('destroy', true)} }
-    return {agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
+    return {updateTaskProgress, agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
         Destroyer, paintPanelWorkspaceSeparator, focus: {${declaration('_focusAgent', true)}},
         confirmation: {${['_showTaskConfirmation', '_hideTaskConfirmation', '_confirmTaskCompletion', '_queueRefresh']
             .map(name => declaration(name, true)).join(',')}},
@@ -1356,6 +1356,13 @@ const capacityAgent = {
 const capacityProvider = {kind: 'codex', agents: [capacityAgent]};
 button._updatePanelProgress({providers: [capacityProvider]}, false);
 const capacityTimer = button._panelProgressBars.get('capacity-wait')._amsRuntimeLabel;
+const hoverTask = {...capacityAgent, model: 'GPT-6.3 Astra', reasoning_effort: 'high', category: 'bugfix'};
+const hoverDetails = button._agentMenuItem(hoverTask, capacityProvider, 1, false)._amsTaskProgress;
+check(hoverDetails.modelLabel.text === 'GPT-6.3 Astra · high · Bugfix', 'category shares the hover model line');
+owners.updateTaskProgress(hoverDetails, {...hoverTask, category: 'unknown'});
+check(hoverDetails.modelLabel.text === 'GPT-6.3 Astra · high', 'unknown category clears the previous label');
+owners.updateTaskProgress(hoverDetails, {...hoverTask, category: 'config', model: '', reasoning_effort: ''});
+check(hoverDetails.modelLabel.visible && hoverDetails.modelLabel.text === 'Config', 'category alone has no separators');
 const capacityBadge = button._agentMenuItem(capacityAgent, capacityProvider, 1, false)._amsTaskProgress.badge;
 check(capacityTimer.text === '00:54' && capacityBadge.text === '[2/3] RATE · 54:47',
     `capacity wait keeps its timer on the tile and popup; got ${capacityTimer.text}, ${capacityBadge.text}`);
