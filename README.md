@@ -573,7 +573,8 @@ neutral track. The progress fills contain no percentage text.
 
 Hover an agent’s progress tile to see its model and reasoning effort when ACC
 has those values. The workspace menu and hidden-task recovery rows show the same
-details. For running sessions, the hover preview and workspace menu also show
+details. Hover cards and hidden-task previews append the category when known,
+for example `GPT-6.3 Astra · high · Bugfix`. For running sessions, the hover preview and workspace menu also show
 the active goal or latest human prompt when available. Goal text is purple,
 prompt text is gray, and hover previews use the available row width before
 ellipsizing longer text.
