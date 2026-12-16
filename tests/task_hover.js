@@ -115,11 +115,14 @@ const main = {
 const clutter = {ModifierType: {MOD4_MASK: 64, SUPER_MASK: 1 << 26}, ActorAlign: {CENTER: 0}, GrabState: {KEYBOARD: 2},
     EventType: {KEY_PRESS: 1, BUTTON_PRESS: 2}, KEY_Escape: 27, KEY_Return: 13,
     KEY_KP_Enter: 14, EVENT_STOP: true, EVENT_PROPAGATE: false};
+const kittyGuides = [];
 const spawn = {SubprocessFlags: {STDOUT_PIPE: 4, STDOUT_SILENCE: 8, STDERR_PIPE: 16, STDERR_SILENCE: 32}, SubprocessLauncher: class {
     setenv = (key, value, overwrite) => { this.state = [key, value, overwrite]; };
     spawnv = argv => {
         if (argv[1] === 'prompt-history')
             return {communicate_utf8_async: (_stdin, _cancel, callback) => history.push({argv, complete: callback})};
+        if (argv[1] === 'kitty-guide')
+            return {communicate_utf8_async: (_stdin, _cancel, callback) => kittyGuides.push({argv, complete: callback})};
         launches.push({argv, state: this.state});
         return {communicate_utf8_async: (_stdin, _cancellable, callback) => callback({
             get_successful: () => exitOk,
@@ -525,4 +528,106 @@ check(inputMessages.length === 1 && inputMessages[0] === 'review-queue', 'one ba
     check(!label.visible, 'untracked window hides guide');
     guide._setGuideHeld(false);
     check(label.destroyed && !guide._guideTimer, 'release clears guide');
+}
+
+{
+    const guide = new Guide();
+    guide._button = button;
+    button._searchPopup = null;
+    button._panelProgressPayload = {providers: [{agents: [
+        {title: 'Tracked', windowSequence: 7, session_id: 'tracked-session', tmux_name: 'acc-t'},
+    ]}]};
+    const makeWindow = (seq, wmClass, pid, frame) => ({
+        mapped: true,
+        meta_window: {
+            get_stable_sequence: () => seq,
+            get_wm_class: () => wmClass,
+            get_wm_class_instance: () => wmClass,
+            get_pid: () => pid,
+            showing_on_its_workspace: () => true,
+            get_frame_rect: () => frame,
+        },
+        get_transformed_position: () => [frame.x, frame.y],
+        get_transformed_size: () => [frame.width, frame.height],
+    });
+    const kittyHovered = makeWindow(11, 'kitty', 4242, {x: 0, y: 0, width: 1000, height: 600});
+    const kittyFocused = makeWindow(12, 'kitty', 5151, {x: 100, y: 50, width: 900, height: 500});
+    const trackedKitty = makeWindow(7, 'kitty', 7777, {x: 0, y: 0, width: 1000, height: 600});
+    const otherWindow = makeWindow(13, 'firefox', 9999, {x: 0, y: 0, width: 1000, height: 600});
+    stage.windows = [kittyHovered];
+    display.focus_window = null;
+    let picked = {get_parent: () => kittyHovered};
+    stage.get_actor_at_pos = () => picked;
+    clutter.PickMode = {REACTIVE: 1};
+    main.panel = {statusArea: {}};
+    main.uiGroup = {get_last_child: () => guide._shortcutLabel};
+    main.layoutManager.findMonitorForActor = () => ({x: 0, y: 0, width: 1200, height: 800});
+    main.layoutManager.addTopChrome = label => Object.assign(label, {
+        show: () => { label.visible = true; }, hide: () => { label.visible = false; },
+        destroy: () => { label.destroyed = true; },
+        get_preferred_width: () => [0, 420], get_preferred_height: () => [0, 300],
+        set_position: (x, y) => { label.position = [x, y]; },
+    });
+
+    kittyGuides.length = 0;
+    guide._setGuideHeld(true);
+    const label = guide._shortcutLabel;
+    check(kittyGuides.length === 1 && kittyGuides[0].argv.slice(1).join(' ') === 'kitty-guide --pid 4242',
+        'Right Ctrl over untracked Kitty window queries kitty-guide with its PID');
+    timers.get(guide._guideTimer)();
+    check(kittyGuides.length === 1, 'holding Right Ctrl on the same Kitty window does not re-spawn kitty-guide');
+    kittyGuides[0].complete({
+        get_successful: () => true,
+        communicate_utf8_finish: () => [true, 'cx1 — Codex · account 1\nModels & reasoning efforts\n  -gpt-6.3-astra [l/m/h/xh/max]\n', ''],
+    }, {});
+    check(label.visible && label.text.includes('cx1 — Codex') && label.text.includes('-gpt-6.3-astra'),
+        'kitty-guide response displays launcher models and efforts tooltip');
+
+    // Empty kitty-guide output (plain shell prompt) hides the tooltip.
+    stage.windows = [kittyFocused];
+    picked = {get_parent: () => kittyFocused};
+    timers.get(guide._guideTimer)();
+    check(kittyGuides.length === 2 && kittyGuides[1].argv.slice(1).join(' ') === 'kitty-guide --pid 5151',
+        'moving to another Kitty window queries its PID');
+    kittyGuides[1].complete({
+        get_successful: () => true,
+        communicate_utf8_finish: () => [true, '', ''],
+    }, {});
+    check(!label.visible, 'empty kitty-guide output keeps tooltip hidden');
+
+    // Focused untracked Kitty window fallback when pointer is over an unrelated window.
+    stage.windows = [kittyHovered, otherWindow];
+    picked = {get_parent: () => otherWindow};
+    display.focus_window = kittyHovered.meta_window;
+    timers.get(guide._guideTimer)();
+    check(kittyGuides.length === 3 && kittyGuides[2].argv.slice(1).join(' ') === 'kitty-guide --pid 4242',
+        'focused untracked Kitty window shows launcher tooltip even when pointer is elsewhere');
+    kittyGuides[2].complete({
+        get_successful: () => true,
+        communicate_utf8_finish: () => [true, 'va2 — Mistral Vibe\n  -ml4 [l/m/h]\n', ''],
+    }, {});
+    check(label.visible && label.text.includes('va2 — Mistral Vibe'),
+        'focused Kitty tooltip renders over the focused Kitty window');
+
+    // Tracked ACC agent Kitty window keeps its existing shortcut guide without calling kitty-guide.
+    stage.windows = [trackedKitty];
+    picked = {get_parent: () => trackedKitty};
+    display.focus_window = trackedKitty.meta_window;
+    timers.get(guide._guideTimer)();
+    check(kittyGuides.length === 3 && label.visible && label.text.includes('On the taskbar tile'),
+        'tracked ACC agent Kitty window preserves its shortcut guide');
+
+    // Releasing Right Ctrl discards an in-flight kitty-guide callback cleanly.
+    stage.windows = [kittyHovered];
+    picked = {get_parent: () => kittyHovered};
+    display.focus_window = kittyHovered.meta_window;
+    timers.get(guide._guideTimer)();
+    check(kittyGuides.length === 4, 'switching back starts a fresh kitty-guide query');
+    guide._setGuideHeld(false);
+    kittyGuides[3].complete({
+        get_successful: () => true,
+        communicate_utf8_finish: () => [true, 'stale tooltip', ''],
+    }, {});
+    check(label.destroyed && !guide._shortcutLabel, 'releasing Right Ctrl ignores stale kitty-guide callbacks');
+    display.focus_window = null;
 }
