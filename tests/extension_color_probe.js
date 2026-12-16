@@ -381,7 +381,7 @@ const results = {
   failover_tag_text_off: failoverTagText(0),
   instance_title_failover_tag: codexInstanceTitle({id: 2, label: 'main', selected: true, failover_target: 'VB1'}),
   tile_with_failover: codexInstanceTileMarkup(
-    {id: 2, label: 'main', failover_target: 1,
+    {id: 2, label: 'main', failover_target: 1, failover_on_5h: true,
       windows: [{label: '5h', used_percent: 57, resets_at: NOW + 3600}]},
     {selected: 2, instances: [
       {id: 1, windows: [{label: '5h', used_percent: 43, resets_at: NOW + 3600}]},
@@ -420,7 +420,16 @@ const results = {
     [{id: '2', x: 54, width: 50}, {id: '1', x: 0, width: 50}], 0),
   click_miss_outside_tiles: codexInstanceIdAtX([{id: '1', x: 0, width: 50}], 80),
   click_argv_low: codexFailoverClickArgv("poller", 2, false, true),
-  low_marker: failoverSourceLabel("CX2", "CX2", {failover_target: 1}),
+  menu_suffix_5h: failover5hMenuSuffix({failover_on_5h: true, failover_target: 1}, 'CX2'),
+  menu_suffix_weekly_only: failover5hMenuSuffix({failover_target: 1}, 'CX2'),
+  menu_suffix_self_target: failover5hMenuSuffix({failover_on_5h: true, failover_target: 2}, 'CX2'),
+  menu_suffix_no_target: failover5hMenuSuffix({failover_on_5h: true, failover_target: 0}, 'CX2'),
+  heading_5h_failover: cliSectionHeading(
+    codexInstanceTitle({id: 2, label: 'main', selected: true, failover_target: 1}),
+    {plan: 'team', resets_available: 2, failover_on_5h: true, failover_target: 1}, 'CX2'),
+  heading_weekly_only: cliSectionHeading(
+    codexInstanceTitle({id: 2, label: 'main', selected: true, failover_target: 1}),
+    {plan: 'team', resets_available: 2, failover_target: 1}, 'CX2'),
   click_argv_account: codexFailoverClickArgv('/home/x/.local/bin/agentic-cli-status', 2, false),
   click_argv_provider: codexFailoverClickArgv('/home/x/.local/bin/agentic-cli-status', 2, true),
   records_apply_tag: applyFailoverRecords({clis: {codex: {selected: 1, instances: [{id: 1, failover_target: 2}]}}}, [{from: 'CX1', target: 'VB1'}]).clis.codex.instances[0].failover_target,

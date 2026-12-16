@@ -37,8 +37,8 @@ const Parent = GObject.registerClass(class CodexStatusNativeParent extends GObje
         print(null);
     }
 });
-const {Button, applyRecords, arrowMarkup} = new Function('GObject', 'PanelMenu', 'Extension', 'St', 'Clutter', 'GLib',
-    `${source}\nreturn {Button: AgenticCliStatusButton, applyRecords: applyFailoverRecords, arrowMarkup: failoverTargetMarkup};`)(GObject, {Button: Parent}, class {},
+const {Button, applyRecords, arrowMarkup, heading} = new Function('GObject', 'PanelMenu', 'Extension', 'St', 'Clutter', 'GLib',
+    `${source}\nreturn {Button: AgenticCliStatusButton, applyRecords: applyFailoverRecords, arrowMarkup: failoverTargetMarkup, heading: cliSectionHeading};`)(GObject, {Button: Parent}, class {},
     {BoxLayout: Actor, Label: Actor, Icon: Actor}, {ActorAlign: {CENTER: 0}}, {get_real_time: () => 2000000000});
 const mistralIcon = new Gio.FileIcon({file: Gio.File.new_for_path(`${ARGV[0]}/acc-model-status@local/icons/mistral.svg`)});
 const button = new Button(mistralIcon);
@@ -69,8 +69,11 @@ for (const [provider, badge] of providers) {
         throw Error(`${provider} must be an individually hoverable tile with its persisted destination`);
 }
 const ag = button._segments.get('antigravity');
-if (!ag.markup.includes('AG<span foreground="#ff0000" size="50%">5h</span>'))
-    throw Error('short quota marker must immediately follow the provider identifier');
+if (ag.markup.includes('>5h<'))
+    throw Error('tile must hide the 5h marker; the details-menu heading carries it');
+const agHeading = heading('Antigravity → VB1', snapshot.clis.antigravity, 'AG1');
+if (!agHeading.includes('— 5h failover'))
+    throw Error(`details-menu heading must show the 5h failover indication: ${agHeading}`);
 const Pango = imports.gi.Pango;
 const [parsed, , text] = Pango.parse_markup(ag.markup, -1, '');
 if (!parsed || !text.includes('→VB1') || !ag._failoverTile.track_hover ||

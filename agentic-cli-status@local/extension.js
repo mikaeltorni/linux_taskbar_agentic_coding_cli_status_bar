@@ -876,17 +876,18 @@ function failoverTargetMarkup(target, source = '') {
 }
 
 /**
- * Add a small red 5h marker directly after the source identifier.
- * Parameters: tag - displayed source identifier; source - its ACC badge;
- *   snapshot - account status including saved destination and trigger.
- * Returns: the source identifier with a marker for a 5h-enabled route.
+ * Details-menu suffix marking a route that fails over on 5h exhaustion.
+ * The panel tile stays compact without the 5h marker; the sub menu where all
+ * details are shown carries the indication instead.
+ * Parameters: snapshot - account status including saved destination and trigger;
+ *   source - the source badge (e.g. `CX2`, `AG1`) owning the menu section.
+ * Returns: ` — 5h failover` for an armed 5h-enabled route, else empty text.
  */
-function failoverSourceLabel(tag, source, snapshot) {
-  print(`tag=${tag}, source=${source}, snapshot=${snapshot}`);
-  const target = failoverTagText(snapshot.failover_target);
-  const marker = target && target !== source
-    ? `<span foreground="${EMPTY_COLOR}" size="50%">5h</span>` : '';
-  const result = tag + marker;
+function failover5hMenuSuffix(snapshot, source) {
+  print(`snapshot=${snapshot}, source=${source}`);
+  const target = failoverTagText(snapshot?.failover_target);
+  const result = snapshot?.failover_on_5h === true && target && target !== source
+    ? ' — 5h failover' : '';
   print(result);
   return result;
 }
@@ -910,7 +911,7 @@ function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_
   const id = instance?.id ?? snapshot?.selected ?? 1;
   const tag = `CX${id}`;
   const base = segmentMarkup(
-    !blocked && instance?.failover_on_5h === true ? failoverSourceLabel(tag, tag, instance) : tag,
+    tag,
     instance,
     nowEpoch,
     instanceTagColor(id, count),
@@ -1313,13 +1314,17 @@ function resetAvailabilityText(count) {
 /**
  * Details-menu heading for one CLI or Codex account section.
  *
+ * The heading carries the `5h failover` indication that the compact panel
+ * tile no longer shows, so the sub menu keeps the armed 5h route visible.
+ *
  * @param {string} name - Human-readable CLI or instance title.
  * @param {object} snapshot - One CLI or instance entry from status.json.
- * @returns {string} Heading such as "Codex [1] (team) — 2 resets available".
+ * @param {string} [source] - Source badge (e.g. `CX2`, `AG1`) owning the section.
+ * @returns {string} Heading such as "Codex [1] — 5h failover (team) — 2 resets available".
  */
-function cliSectionHeading(name, snapshot) {
+function cliSectionHeading(name, snapshot, source = '') {
   const plan = snapshot.error ? '' : (snapshot.plan ? ` (${snapshot.plan})` : '');
-  return `${name}${plan}${resetAvailabilityText(snapshot.resets_available)}`;
+  return `${name}${failover5hMenuSuffix(snapshot, source)}${plan}${resetAvailabilityText(snapshot.resets_available)}`;
 }
 
 const AgenticCliStatusButton = GObject.registerClass(
@@ -1696,8 +1701,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       } else {
         const markup = cliId === 'cursor'
           ? cursorBarMarkup(tag, snapshot)
-          : segmentMarkup(badge && snapshot.failover_on_5h === true
-            ? failoverSourceLabel(tag, badge, snapshot) : tag, snapshot);
+          : segmentMarkup(tag, snapshot);
         if (label._divider)
           label._divider.visible = hasVisibleSegment;
         const eligible = Boolean(badge && snapshot.enabled === true && snapshot.available === true &&
@@ -1730,7 +1734,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
           const targetId = String(instance.failover_target ?? '').replace(/^CX/, '');
           const choice = this._blockedCodexAccounts.has(targetId)
             ? {...instance, failover_target: null} : instance;
-          this._appendMenuSection(codexInstanceTitle(choice), choice);
+          this._appendMenuSection(codexInstanceTitle(choice), choice, `CX${choice?.id ?? snapshot.selected ?? 1}`);
         }
         continue;
       }
@@ -1739,7 +1743,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       if (!this.menu.isEmpty())
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
       const target = badge && snapshot.failover_target ? failoverTagText(snapshot.failover_target) : '';
-      this._appendMenuSection(target ? `${names[cliId]} → ${target}` : names[cliId], snapshot);
+      this._appendMenuSection(target ? `${names[cliId]} → ${target}` : names[cliId], snapshot, badge || '');
     }
     print(null);
   }
@@ -1829,16 +1833,17 @@ class AgenticCliStatusButton extends PanelMenu.Button {
   /**
    * Append one CLI's detail lines to the popup menu.
    *
-   * Parameters: self - button; name - CLI title; snapshot - usage data for this CLI or account.
+   * Parameters: self - button; name - CLI title; snapshot - usage data for this CLI or account;
+   *   source - source badge (e.g. `CX2`, `AG1`) whose 5h failover state the heading shows.
    * Returns: None.
    */
-  _appendMenuSection(name, snapshot) {
-    print(`self=${this}, name=${name}, snapshot=${JSON.stringify(snapshot)}`);
+  _appendMenuSection(name, snapshot, source = '') {
+    print(`self=${this}, name=${name}, snapshot=${JSON.stringify(snapshot)}, source=${source}`);
     // A carried plan can belong to the subscription state from before an
     // endpoint error; do not present it as current while the reading is
     // unknown.
     this.menu.addMenuItem(new PopupMenu.PopupMenuItem(
-      cliSectionHeading(name, snapshot), { reactive: false }));
+      cliSectionHeading(name, snapshot, source), { reactive: false }));
     if (snapshot.error) {
       this.menu.addMenuItem(new PopupMenu.PopupMenuItem(
         `   ⚠ ${snapshot.error}`, { reactive: false }));
