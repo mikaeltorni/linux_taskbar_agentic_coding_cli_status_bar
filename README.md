@@ -1203,6 +1203,14 @@ while holding the key to change guides. Release it or move to an unrelated
 window to dismiss the guide. This leaves focus unchanged. Actions labeled
 for the taskbar tile still require pointing at that tile.
 
+Hold **Right Ctrl** while hovering over or typing in a plain (untracked) Kitty
+console window where an ACC launcher command is being typed (for example
+`cd /path/to/repo && cx1 `, `ca`, `va2`, `cca`, `ga`, `aa`, etc.) to show a
+compact tooltip of that command's models, per-model reasoning efforts, and
+launcher options pulled live from ACC's parameter configuration via
+`agent-command-center kitty-guide --pid <PID>`. Release Right Ctrl to dismiss
+the tooltip; plain shell prompts without an ACC launcher command stay quiet.
+
 With **ACC Model Status** enabled, hold **Right Ctrl** and point at a task
 or CLI quota tile. A small guide follows the hovered control and disappears
 when you release the key or move away. It sits above the control, or below
