@@ -1197,6 +1197,12 @@ whose schema `org.gnome.shell.extensions.acc-model-status` has two keys:
 
 ### Panel hotkeys and pointer gestures
 
+Hold **Right Ctrl** anywhere over a registered ACC terminal window to see
+the same shortcut guide centered over the window. Move between terminals
+while holding the key to change guides. Release it or move to an unrelated
+window to dismiss the guide. This leaves focus unchanged. Actions labeled
+for the taskbar tile still require pointing at that tile.
+
 With **ACC Model Status** enabled, hold **Right Ctrl** and point at a task
 or CLI quota tile. A small guide follows the hovered control and disappears
 when you release the key or move away. It sits above the control, or below
