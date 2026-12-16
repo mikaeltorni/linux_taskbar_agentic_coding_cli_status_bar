@@ -1205,6 +1205,19 @@ workspace's hidden-task count, a hidden task, the announcements bell or the
 Background jobs count. Search results and the Awaiting answers row omit
 the hide action.
 
+On a registered session tile, the guide separates hover actions from
+focused-terminal and desktop shortcuts. **Ctrl+Super+←/↑/↓/→** moves from
+the focused terminal to its neighbor. Hovering alone leaves focus unchanged.
+Use **Ctrl+Super+1…0** for badges 1–10 or add **Shift** for 11–20.
+In focused Kitty, **Ctrl+F1** opens ACC commands and **Alt+F1** shows the
+active harness flags and reasoning guide. ACC assigns no bare F1 action.
+
+The guide shows your configured task search key and ACC desktop defaults.
+**Super+S** opens sessions and **Super+F** opens the AFK dashboard.
+On a Nordic layout, **§** hides rate-limited terminals and **Super+´**
+(the key left of Backspace) restores them. These shortcuts require their
+corresponding ACC components. F7 always targets the stopped Codex batch.
+
 Right Ctrl still counts as Ctrl for clicks. Release it before using a plain
 click or a function key. Left Ctrl alone never shows the guide. On X11,
 the extension runs its bundled `acc-popup-clicks --right-control` helper
