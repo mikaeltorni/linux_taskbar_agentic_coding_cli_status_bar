@@ -2999,16 +2999,30 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Route a secondary press on the queued jobs indicator before its menu toggles.
+    /** Route queued review and failed-job clear clicks on the jobs indicator before its menu toggles.
      * Parameters: this - status button; stage - Shell stage; event - pointer press.
-     * Returns: stop propagation for the queued review gesture, otherwise propagate.
+     * Returns: stop propagation for a handled jobs gesture, otherwise propagate.
      */
     _captureQueuedReview(stage, event) {
         print(`this=${this} stage=${stage} event=${event}`);
-        if (event.get_button() === Clutter.BUTTON_SECONDARY) {
+        const button = event.get_button();
+        const state = event.get_state?.() ?? 0;
+        const mod1 = Clutter.ModifierType?.MOD1_MASK ?? 8;
+        const mod5 = Clutter.ModifierType?.MOD5_MASK ?? 128;
+        const altHeld = (state & (mod1 | mod5)) !== 0;
+        const rightAltHeld = (state & mod5) !== 0;
+        const clearGesture = (altHeld && button === Clutter.BUTTON_SECONDARY) ||
+            (rightAltHeld && button === (Clutter.BUTTON_PRIMARY ?? 1));
+        const reviewGesture = !altHeld && button === Clutter.BUTTON_SECONDARY;
+        if (clearGesture || reviewGesture) {
             for (let actor = stage.get_event_actor(event); actor; actor = actor.get_parent?.()) {
                 const indicator = actor._indicator;
-                if (queuedReview(indicator)) {
+                if (clearGesture && failedJobs(indicator)) {
+                    this._sendTaskbarInput('clear-failed-jobs');
+                    print(Clutter.EVENT_STOP);
+                    return Clutter.EVENT_STOP;
+                }
+                if (reviewGesture && queuedReview(indicator)) {
                     this._sendTaskbarInput('review-queue');
                     print(Clutter.EVENT_STOP);
                     return Clutter.EVENT_STOP;
@@ -4581,6 +4595,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
 
 
 const queuedReview = indicator => indicator?.id === 'phrase-automation-jobs' && /\b\d+ queued\b/.test(indicator.label);
+const failedJobs = indicator => indicator?.id === 'phrase-automation-jobs' && /\b\d+ failed\b/.test(indicator.label);
 const quotaActor = label => label._failoverTile ?? label;
 const panelDetails = 'Right-click or Alt+§   Details';
 const taskNavigation = searchKey => [
@@ -4716,8 +4731,14 @@ const shortcutGuide = (button, quota, picked) => {
             return [actor, 'Click   ' + actor.accessible_name + '\n' + panelDetails];
         if (actor.has_style_class_name?.('ams-panel-workspace-target'))
             return [actor, 'Click   Toggle hidden tasks\n' + panelDetails];
-        if (actor._indicator?.id === 'phrase-automation-jobs')
-            return [actor, 'Click   Job details' + (queuedReview(actor._indicator) ? '\nRight-click   Review queue' : '')];
+        if (actor._indicator?.id === 'phrase-automation-jobs') {
+            const lines = ['Click   Job details'];
+            if (queuedReview(actor._indicator))
+                lines.push('Right-click   Review queue');
+            if (failedJobs(actor._indicator))
+                lines.push('Alt+Right-click   Clear failed');
+            return [actor, lines.join('\n')];
+        }
         if (actor === button)
             return [actor, [panelDetails, ...taskNavigation(button._guideSearchKey)].join('\n')];
         if (quota?._codexTiles && (actor === quota || [...quota._codexTiles.values(),
