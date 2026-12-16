@@ -236,7 +236,7 @@ fn agentic_results() -> Option<Value> {
         "codexInstanceTileMarkup",
         "failoverTagText",
         "failoverTargetMarkup",
-        "failoverSourceLabel",
+        "failover5hMenuSuffix",
         "applyFailoverRecords",
         "codexInstanceIdAtX",
         "codexFailoverClickArgv",
@@ -698,6 +698,10 @@ fn codex_failover_click_tiles() {
     assert!(tile.contains(">CX2 "), "tile tag missing: {tile}");
     assert!(tile.contains("→CX1"), "failover arrow missing: {tile}");
     assert!(tile.contains(">43<"), "remaining percent missing: {tile}");
+    assert!(
+        !tile.contains(">5h<"),
+        "tile must hide the 5h marker even on an armed route: {tile}"
+    );
     let plain = js["tile_without_failover"].as_str().unwrap();
     assert!(plain.contains(">CX1 "), "{plain}");
     assert!(!plain.contains("→"), "unexpected failover arrow: {plain}");
@@ -719,7 +723,18 @@ fn codex_failover_click_tiles() {
     );
     assert_eq!(js["click_hit_second_tile"], "2");
     assert_eq!(js["click_argv_low"][2], "account-5h");
-    assert!(js["low_marker"].as_str().unwrap().contains("5h"));
+    assert_eq!(js["menu_suffix_5h"], " — 5h failover");
+    assert_eq!(js["menu_suffix_weekly_only"], "");
+    assert_eq!(js["menu_suffix_self_target"], "");
+    assert_eq!(js["menu_suffix_no_target"], "");
+    assert_eq!(
+        js["heading_5h_failover"],
+        "Codex [2] main * → CX1 — 5h failover (team) — 2 resets available"
+    );
+    assert_eq!(
+        js["heading_weekly_only"],
+        "Codex [2] main * → CX1 (team) — 2 resets available"
+    );
     assert_eq!(js["click_hit_first_tile_edge"], "1");
     assert!(js["click_miss_outside_tiles"].is_null());
     assert_eq!(
