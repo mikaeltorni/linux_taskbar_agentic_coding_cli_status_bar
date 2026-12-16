@@ -4606,6 +4606,39 @@ const quotaShortcuts = (quota, actor) => {
     return lines.join('\n');
 };
 
+// X11 may pick the stage instead of the client surface. Stop at the first
+// visible frame, even when it is an unrelated window covering a terminal.
+const guideWindow = (picked, x, y) => {
+    for (let actor = picked; actor; actor = actor.get_parent?.()) {
+        if (actor.meta_window)
+            return actor;
+        if (actor === global.stage || actor === global.window_group)
+            break;
+        if (actor === Main.uiGroup || actor._amsBar || actor === Main.panel)
+            return null;
+    }
+    return global.get_window_actors().reverse().find(actor => {
+        const win = actor.meta_window;
+        if (!actor.mapped || !win?.showing_on_its_workspace())
+            return false;
+        const frame = win.get_frame_rect();
+        return x >= frame.x && x < frame.x + frame.width &&
+            y >= frame.y && y < frame.y + frame.height;
+    });
+};
+
+const guideAgent = (button, windowActor) => {
+    const sequence = windowActor?.meta_window.get_stable_sequence();
+    if (!Number.isInteger(sequence))
+        return null;
+    for (const provider of button._panelProgressPayload?.providers || []) {
+        const agent = provider.agents?.find(item => item.windowSequence === sequence);
+        if (agent)
+            return agent;
+    }
+    return null;
+};
+
 // Walk from the picked child to its actual control, including icons inside quota tiles.
 const shortcutGuide = (button, quota, picked) => {
     for (let actor = picked; actor; actor = actor.get_parent?.()) {
@@ -4691,10 +4724,15 @@ export default class AccModelStatusExtension extends Extension {
                 const [x, y] = global.get_pointer();
                 const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
                 const button = this._button;
-                const agent = picked?._amsBar?._amsAgent;
-                if (!agent || picked !== lastPick || agent !== lastAgent) {
+                const windowActor = guideWindow(picked, x, y);
+                const agent = picked?._amsBar?._amsAgent ?? guideAgent(button, windowActor);
+                if (!agent || picked !== lastPick || agent !== lastAgent || (windowActor && target?.[0] !== windowActor)) {
                     const quota = Main.panel.statusArea['agentic-cli-status'];
                     target = shortcutGuide(button, quota, picked);
+                    if (!target && windowActor && agent?.session_id) {
+                        const text = taskShortcuts({}, agent, button._guideSearchKey);
+                        target = [windowActor, 'On the taskbar tile\n' + text];
+                    }
                     lastPick = picked;
                     lastAgent = agent;
                 }
@@ -4710,12 +4748,18 @@ export default class AccModelStatusExtension extends Extension {
                 label.show();
                 const [left, top] = anchor.get_transformed_position();
                 const [width, height] = anchor.get_transformed_size();
-                const monitor = Main.layoutManager.findMonitorForActor(anchor);
+                const monitor = Main.layoutManager.monitors?.find(m =>
+                    x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + m.height) ??
+                    Main.layoutManager.findMonitorForActor(anchor);
                 const [, w] = label.get_preferred_width(-1);
                 const [, h] = label.get_preferred_height(w);
                 const above = top - h - 6;
+                const center = (Math.max(top, monitor.y) +
+                    Math.min(top + height, monitor.y + monitor.height) - h) / 2;
+                const yPos = anchor === windowActor ? center : above >= monitor.y ? above : top + height + 6;
                 label.set_position(Math.round(Math.max(monitor.x, Math.min(left + (width - w) / 2,
-                    monitor.x + monitor.width - w))), Math.round(above >= monitor.y ? above : top + height + 6));
+                    monitor.x + monitor.width - w))), Math.round(
+                    Math.max(monitor.y, Math.min(yPos, monitor.y + monitor.height - h))));
                 if (Main.uiGroup.get_last_child() !== label)
                     Main.uiGroup.set_child_above_sibling(label, null);
                 return GLib.SOURCE_CONTINUE;
