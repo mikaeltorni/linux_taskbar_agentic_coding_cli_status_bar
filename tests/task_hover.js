@@ -127,11 +127,11 @@ const spawn = {SubprocessFlags: {STDOUT_PIPE: 4, STDOUT_SILENCE: 8, STDERR_PIPE:
         }, {})};
     };
 }};
-const [Button, scopePayloadToWindows, readWindowDisplayIds, shortcutGuide] = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'print',
-    'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', 'Pango', `${source}\nreturn [AccModelStatusButton, scopePayloadToWindows, readWindowDisplayIds, shortcutGuide];`)(
+const [Button, scopePayloadToWindows, readWindowDisplayIds, shortcutGuide, Guide] = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'print',
+    'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', 'Pango', `${source}\nreturn [AccModelStatusButton, scopePayloadToWindows, readWindowDisplayIds, shortcutGuide, AccModelStatusExtension];`)(
     {registerClass: value => value}, {Button: class {}}, class {},
     {BoxPointer: Pointer, PopupAnimation: {NONE: 0}}, {Side: {BOTTOM: 3}, Entry, BoxLayout: Stack, ScrollView: Scroll, Label, PolicyType: {NEVER: 0, AUTOMATIC: 1}}, main, print,
-    {stage, display, get_pointer: () => [0, 0, modifiers]}, {KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}, external_binding_name_for_action: String},
+    {stage, display, get_window_actors: () => [...stage.windows], get_pointer: () => [0, 0, modifiers]}, {KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}, external_binding_name_for_action: String},
     {ActionMode: {NONE: 0, NORMAL: 1, POPUP: 128}}, clutter, spawn, glib, {WrapMode: {WORD_CHAR: 2}, EllipsizeMode: {NONE: 0}});
 const button = new Button();
 button.menu = {isOpen: false};
@@ -477,4 +477,52 @@ check(inputMessages.length === 1 && inputMessages[0] === 'review-queue', 'one ba
     button._muteButton = {accessible_name: 'Unmute ACC announcements'};
     check(shortcutGuide(button, null, button._muteButton)[1].includes('Unmute'), 'bell state');
     check(shortcutGuide(button, null, null) === null, 'off panel');
+}
+
+{
+    const guide = new Guide();
+    guide._button = button;
+    button._searchPopup = null;
+    button._panelProgressPayload = {providers: [{agents: [
+        {title: 'Same', windowSequence: 4, session_id: 'focused'},
+        {title: 'Same', windowSequence: 7, session_id: 'hovered', tmux_name: 'acc-b'},
+    ]}]};
+    let sequence = 7;
+    const windowActor = {mapped: true, meta_window: {
+        get_stable_sequence: () => sequence, showing_on_its_workspace: () => true,
+        get_frame_rect: () => ({x: 0, y: 0, width: 1200, height: 800}),
+    }, get_transformed_position: () => [0, 0], get_transformed_size: () => [1200, 800]};
+    stage.windows = [windowActor];
+    let picked = {get_parent: () => windowActor};
+    stage.get_actor_at_pos = () => picked;
+    clutter.PickMode = {REACTIVE: 1};
+    main.panel = {statusArea: {}};
+    main.uiGroup = {get_last_child: () => guide._shortcutLabel};
+    main.layoutManager.findMonitorForActor = () => ({x: 0, y: 0, width: 1200, height: 800});
+    main.layoutManager.addTopChrome = label => Object.assign(label, {
+        show: () => { label.visible = true; }, hide: () => { label.visible = false; },
+        destroy: () => { label.destroyed = true; },
+        get_preferred_width: () => [0, 400], get_preferred_height: () => [0, 500],
+        set_position: (x, y) => { label.position = [x, y]; },
+    });
+    guide._setGuideHeld(true);
+    const label = guide._shortcutLabel;
+    check(label.visible && label.text.includes('F3') && label.text.includes('Ctrl+Super+←'),
+        'Right Ctrl over the actual terminal shows its guide');
+    const [x, y] = label.position;
+    check(x >= 0 && x <= 800 && y >= 0 && y <= 300, 'guide fits over maximized window');
+    picked = stage;
+    sequence = 4;
+    timers.get(guide._guideTimer)();
+    check(label.visible && !label.text.includes('F3'), 'X11 stage pick follows exact window');
+    stage.windows.push({...windowActor, meta_window: {...windowActor.meta_window,
+        get_stable_sequence: () => 9}});
+    timers.get(guide._guideTimer)();
+    check(!label.visible, 'unrelated foreground window blocks the terminal');
+    stage.windows.pop();
+    sequence = 9;
+    timers.get(guide._guideTimer)();
+    check(!label.visible, 'untracked window hides guide');
+    guide._setGuideHeld(false);
+    check(label.destroyed && !guide._guideTimer, 'release clears guide');
 }
