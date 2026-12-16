@@ -1601,6 +1601,30 @@ function panelProgressHostOpacity(agent, now, stale, ready) {
 }
 
 /**
+ * Pulse the background logo with its tile's flash, keeping the instance number steady.
+ * Parameters: agent - published agent; baseOpacity - the logo's subdued base opacity (tinted 104, neutral 62); now - animation epoch milliseconds; stale - old data; ready - unread completion flag.
+ * Returns: compositor opacity byte for the logo actor on the same three-second wave as its bar.
+ */
+function panelLogoFlashOpacity(agent, baseOpacity, now, stale, ready) {
+    print(`agent=${agent} baseOpacity=${baseOpacity} now=${now} stale=${stale} ready=${ready}`);
+    const asking = panelAgentAwaitingAnswer(agent);
+    const underway = asking || panelProgressUnderway(agent);
+    let result;
+    if (stale)
+        result = baseOpacity / 2;
+    else if (panelProgressGoalActive(agent))
+        result = baseOpacity;
+    else if (underway && !ready)
+        result = Math.round(baseOpacity * (1 - 0.7 * panelProgressWave(now)));
+    else if (ready && !asking)
+        result = Math.round(baseOpacity + (255 - baseOpacity) * panelProgressWave(now));
+    else
+        result = baseOpacity;
+    print(result);
+    return result;
+}
+
+/**
  * Paint the measured progress track and fill.
  * Parameters: area - taskbar DrawingArea carrying its current agent.
  * Returns: undefined after releasing the Cairo drawing context.
@@ -3428,6 +3452,8 @@ class AccModelStatusButton extends PanelMenu.Button {
             }
             if ((bar._amsUnderway || bar._amsReady || bar._amsAsking) && !bar._amsStale) {
                 bar.opacity = panelProgressHostOpacity(bar._amsAgent, now, false, bar._amsReady);
+                bar._amsLogo.opacity = panelLogoFlashOpacity(bar._amsAgent,
+                    bar._amsLogoBaseOpacity ?? 62, now, false, bar._amsReady);
                 if (bar._amsReady || panelProgressGoalActive(bar._amsAgent)) {
                     bar._amsPulseAt = now;
                     bar.queue_repaint();
@@ -4509,7 +4535,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
         const tinted = typeof color === 'string' && /^[0-9a-f]{6}$/i.test(color);
         bar._amsLogo.style = tinted ? `color: #${color};` : null;
         const logoOpacity = tinted ? 104 : 62;
-        bar._amsLogo.opacity = entryStale ? logoOpacity / 2 : logoOpacity;
+        bar._amsLogoBaseOpacity = logoOpacity;
         cell.can_focus = Number.isInteger(entry.agent.windowSequence);
         cell.track_hover = cell.can_focus;
         const estimate = bar._amsEstimateLabel;
@@ -4542,6 +4568,8 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
         bar._amsStale = entryStale;
         bar._amsPulseAt = now;
         bar.opacity = panelProgressHostOpacity(entry.agent, bar._amsPulseAt, entryStale, bar._amsReady);
+        bar._amsLogo.opacity = panelLogoFlashOpacity(entry.agent, logoOpacity,
+            bar._amsPulseAt, entryStale, bar._amsReady);
         bar.queue_repaint();
         if (cell.hover)
             this._syncTaskHover(cell, entry.agent, entry.provider, payload?.codexInstanceCount);

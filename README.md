@@ -605,7 +605,10 @@ the runtime text and teal tile outline stay steady. Stale goal bars still use
 the usual dimmed appearance. A finished, unopened instance keeps full opacity
 while its green fill smoothly turns white and back over the same three-second cycle.
 Ready bars stay at least as bright as their original green rather than fading.
-Other idle bars stay steady, and stale snapshots stay dimmed. Each progress
+Other idle bars stay steady, and stale snapshots stay dimmed. The background
+logo joins the same flash: it dims with a running or asking bar and brightens
+toward full with an unread finish on the three-second cycle, while the
+instance number and remaining estimate stay steady. Each progress
 cell centers a large, subdued harness logo behind its runtime, progress track,
 instance number and remaining estimate. The logo is clearest through the
 unfilled track. At 100%, the solid fill covers the middle of the logo while

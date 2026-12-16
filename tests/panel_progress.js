@@ -166,7 +166,7 @@ const Clutter = {ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8},
     GrabState: {KEYBOARD: 1}, EventType: {KEY_PRESS: 1, BUTTON_PRESS: 2},
     KEY_Escape: 27, KEY_Return: 13, KEY_Up: 38, KEY_Down: 40, EVENT_STOP: 1, EVENT_PROPAGATE: 0};
 const snippets = ['phaseColor', 'formatRunTimer', 'modelCapacityElapsed', 'agentPhaseBadgeText', 'sessionContextPresentation', 'buildTaskProgressLayer',
-    'updateTaskProgress', 'completionCommand', 'instanceTagColor', 'codexInstanceLabel', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelAgentAwaitingAnswer', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
+    'updateTaskProgress', 'completionCommand', 'instanceTagColor', 'codexInstanceLabel', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelAgentAwaitingAnswer', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'panelLogoFlashOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
     'workspaceSortValue', 'windowDisplaySortValue', 'monitorSortValue', 'compareWorkspaceEntries', 'groupWorkspaceEntries',
     'paintPanelWorkspaceSeparator', 'buildPanelWorkspaceSeparator', 'taskEstimateText',
     ...(source.includes('function buildPanelTaskCell(') ? ['panelAgentEstimateText', 'panelInstanceNumbers', 'buildPanelTaskCell'] : []),
@@ -222,7 +222,7 @@ ${snippets.join('\n')}
         unreadCompletionCount, saveUnreadStates, log, workspaceAttentionCounts, panelHarnessRateRows,
         recordRateSamples, saveRateHistory} = services;
     class Destroyer extends St.BoxLayout { _closeSearch = () => {}; _hideTaskConfirmation = () => {}; ${declaration('_hideTaskHover', true)} ${declaration('destroy', true)} }
-    return {updateTaskProgress, agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
+    return {updateTaskProgress, agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, panelLogoFlashOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
         Destroyer, paintPanelWorkspaceSeparator, focus: {${declaration('_focusAgent', true)}},
         confirmation: {${['_showTaskConfirmation', '_hideTaskConfirmation', '_confirmTaskCompletion', '_queueRefresh']
             .map(name => declaration(name, true)).join(',')}},
@@ -980,6 +980,62 @@ numberedButton._updatePanelProgress({codexInstanceCount: 1, providers: [
 check(['cx-one', 'cx-two'].every(key => !badgeFor(key).visible && badgeFor(key).text === ''),
     'multiple Codex sessions sharing one login have no account badges');
 numberedButton._updatePanelProgress(null, false);
+
+// The background logo joins its tile's three-second flash while the instance number stays steady.
+const logoDateNow = Date.now;
+const logoFlashNow = Date.parse('2026-10-14T10:00:00Z');
+const waveAt = offset => (1 - Math.cos(2 * Math.PI * ((logoFlashNow + offset) % 3000) / 3000)) / 2;
+const flashRunning = {session_id: 'flash-running', kind: 'codex', codex_instance: 1, workspace: 1,
+    phase: 'RUNNING', run_active: true, run_started_at: '2026-10-14T09:00:00Z',
+    workflow: {available: true, fraction: .5}};
+const flashReady = {session_id: 'flash-ready', kind: 'codex', codex_instance: 2, workspace: 1,
+    phase: 'DONE', run_active: false, ready_completed_at: '2026-10-14T10:00:00Z',
+    unread_completion: true, workflow: {available: true, fraction: 1, task_complete: true}};
+const flashPayload = {codexInstanceCount: 2,
+    providers: [{kind: 'codex', agents: [flashRunning, flashReady]}]};
+const brokenQuotaFile = {load_contents: () => { throw Error('absent'); }};
+const flashLogoButton = Object.assign({_iconsDir: iconsDir, _box: new Actor(), _syncTaskHover: () => {},
+    _codexLimitFile: brokenQuotaFile}, owners.updater);
+Date.now = () => logoFlashNow;
+flashLogoButton._updatePanelProgress(flashPayload, false);
+const flashBarRunning = flashLogoButton._panelProgressBars.get('flash-running');
+const flashBarReady = flashLogoButton._panelProgressBars.get('flash-ready');
+const flashLogoRunning = flashBarRunning._amsLogo;
+const flashNumberRunning = flashBarRunning._amsInstanceLabel;
+const flashNumberReady = flashBarReady._amsInstanceLabel;
+check(flashNumberRunning.text === '1' && flashNumberReady.text === '2', 'both codex tiles carry their instance number');
+for (const offset of [0, 750, 1500, 2250, 3000]) {
+    flashLogoButton._applyPanelProgressPulse(logoFlashNow + offset);
+    const wave = waveAt(offset);
+    check(flashBarRunning.opacity === Math.round(255 * (1 - 0.7 * wave)),
+        `running bar keeps its dim wave at offset ${offset}`);
+    check(flashLogoRunning.opacity === Math.round(62 * (1 - 0.7 * wave)),
+        `background logo flashes in sync with the running bar at offset ${offset}`);
+    check(flashNumberRunning.opacity === 255 && !flashNumberRunning.style,
+        `instance number stays steady while the logo flashes at offset ${offset}`);
+    check(flashBarReady.opacity === 255, `ready bar keeps full opacity at offset ${offset}`);
+    check(flashBarReady._amsLogo.opacity === Math.round(62 + (255 - 62) * wave),
+        `ready logo brightens on the same wave at offset ${offset}`);
+    check(flashNumberReady.opacity === 255 && !flashNumberReady.style,
+        `ready instance number never flashes at offset ${offset}`);
+}
+check(flashLogoRunning.opacity === 62 && flashBarReady._amsLogo.opacity === 62 && flashBarRunning.opacity === 255,
+    'the wave returns to the steady base after a full cycle');
+check(owners.panelLogoFlashOpacity({...flashRunning, goal_active: true}, 62, logoFlashNow + 1500, false, false) === 62,
+    'an active goal keeps the logo steady, matching its steady bar');
+check(owners.panelLogoFlashOpacity(flashRunning, 104, logoFlashNow + 1500, false, false) === Math.round(104 * (1 - 0.7)),
+    'a tinted logo flashes from its tinted base');
+check(owners.panelLogoFlashOpacity(flashReady, 104, logoFlashNow + 1500, false, true) === 255,
+    'a tinted ready logo flashes to full at the wave peak');
+flashLogoButton._updatePanelProgress(flashPayload, true);
+check(flashLogoRunning.opacity === 31 && flashBarReady._amsLogo.opacity === 31,
+    'stale tiles dim the logo to half and stop flashing');
+flashLogoButton._applyPanelProgressPulse(logoFlashNow + 1500);
+check(flashLogoRunning.opacity === 31 && flashNumberRunning.opacity === 128 && flashBarReady._amsLogo.opacity === 31,
+    'stale animation ticks cannot flash the logo or the instance number');
+Date.now = logoDateNow;
+flashLogoButton._updatePanelProgress(null, false);
+print('PASS: the background logo flashes with its tile while the instance number stays steady.');
 
 
 const retainedEstimateCell = estimateCells[0];
