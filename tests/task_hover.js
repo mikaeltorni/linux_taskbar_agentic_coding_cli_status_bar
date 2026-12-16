@@ -432,16 +432,31 @@ print('PASS: clicks inside the hover box keep it open, any other click closes it
 
 const jobs = {_indicator: {id: 'phrase-automation-jobs', label: '4 queued'}};
 const jobsLabel = {get_parent: () => jobs};
-const clickJobs = (actor, mouseButton) => button._captureQueuedReview(stage, {
-    actor, type: () => clutter.EventType.BUTTON_PRESS, get_button: () => mouseButton,
+const clickJobs = (actor, mouseButton, state = 0) => button._captureQueuedReview(stage, {
+    actor, type: () => clutter.EventType.BUTTON_PRESS, get_button: () => mouseButton, get_state: () => state,
 });
+clutter.BUTTON_PRIMARY = 1;
 clutter.BUTTON_SECONDARY = 3;
+clutter.ModifierType.MOD1_MASK = 8;
+clutter.ModifierType.MOD5_MASK = 128;
 inputMessages.length = 0;
 check(!clickJobs(jobsLabel, 1), 'left-click stays with the jobs menu');
 check(!clickJobs({_indicator: {id: 'other', label: '4 queued'}}, 3), 'other icons retain right-click');
 check(!clickJobs({_indicator: {id: jobs._indicator.id, label: '1 done'}}, 3), 'finished jobs retain their menu');
 check(clickJobs(jobsLabel, 3), 'right-click on a queued label suppresses the expanding menu');
 check(inputMessages.length === 1 && inputMessages[0] === 'review-queue', 'one batch request reaches the review socket');
+
+const failedOnly = {_indicator: {id: 'phrase-automation-jobs', label: '19 failed'}};
+const mixedJobs = {_indicator: {id: 'phrase-automation-jobs', label: '3 queued · 19 failed'}};
+inputMessages.length = 0;
+check(!clickJobs(jobsLabel, 3, clutter.ModifierType.MOD1_MASK), 'Alt+Right-click without failed jobs does not trigger review or clear');
+check(clickJobs(failedOnly, 3, clutter.ModifierType.MOD1_MASK), 'Alt+Right-click on failed jobs clears them');
+check(clickJobs(mixedJobs, 3, clutter.ModifierType.MOD5_MASK), 'Right-Alt+Right-click on mixed jobs clears failed');
+check(clickJobs(mixedJobs, 1, clutter.ModifierType.MOD5_MASK), 'Right-Alt+Left-click on mixed jobs clears failed');
+check(clickJobs(mixedJobs, 3, 0), 'plain Right-click on mixed jobs still opens review queue');
+check(JSON.stringify(inputMessages) === JSON.stringify([
+    'clear-failed-jobs', 'clear-failed-jobs', 'clear-failed-jobs', 'review-queue',
+]), 'clear-failed-jobs and review-queue route distinctly');
 
 {
     const taskGuide = (agent, visibility) => shortcutGuide(button, null, {
@@ -477,6 +492,10 @@ check(inputMessages.length === 1 && inputMessages[0] === 'review-queue', 'one ba
     button._searchPopup = {};
     check(taskGuide(registered, null).includes('Enter'), 'search navigation');
     check(shortcutGuide(button, null, jobsLabel)[1].includes('Review queue'), 'queued actions');
+    check(!shortcutGuide(button, null, jobsLabel)[1].includes('Clear failed'), 'no clear hint without failed jobs');
+    check(shortcutGuide(button, null, mixedJobs)[1].includes('Alt+Right-click   Clear failed'), 'failed clear hint');
+    check(shortcutGuide(button, null, failedOnly)[1].includes('Alt+Right-click   Clear failed') &&
+        !shortcutGuide(button, null, failedOnly)[1].includes('Review queue'), 'failed-only hint');
     button._muteButton = {accessible_name: 'Unmute ACC announcements'};
     check(shortcutGuide(button, null, button._muteButton)[1].includes('Unmute'), 'bell state');
     check(shortcutGuide(button, null, null) === null, 'off panel');
