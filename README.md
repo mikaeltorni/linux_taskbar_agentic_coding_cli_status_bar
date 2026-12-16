@@ -122,7 +122,9 @@ highlight the account, then use one of these gestures:
 - **Left-click** cycles accounts on the same CLI. CX1 can select CX2, then
   CX3, then clear the schedule. Plain clicks on single-account CLIs such
   as Vibe and Antigravity leave the saved schedule alone.
-- **Ctrl+Shift+left-click** a CX tile to toggle the red `5h` marker.
+- **Ctrl+Shift+left-click** a CX tile to toggle the `5h failover` state.
+  The tile itself stays compact; the details menu's section heading shows
+  ` — 5h failover` while the route is armed.
   Use the left Ctrl and Shift keys together. This keeps the CX arrow
   or chooses the first eligible CX alternative. Below 5% remaining
   in the active five-hour window, ACC interrupts the source and reopens
@@ -140,8 +142,10 @@ highlight the account, then use one of these gestures:
   for Vibe.
 - **Super+Alt+left-click** cycles the same provider destinations and lets an
   exhausted 5h window trigger the handoff as well as an exhausted weekly
-  window. Look for a small red `5h` after the source identifier. Plain Alt
-  selects a weekly-only route and clears the marker.
+  window. The details menu (right-click) marks such a route with
+  ` — 5h failover` in that CLI's section heading, keeping the tile free of
+  the `5h` marker. Plain Alt
+  selects a weekly-only route and clears the ` — 5h failover` heading note.
 - **Right-click** opens usage details. Cursor is a spending monitor and
   has no ACC console to transfer.
 
