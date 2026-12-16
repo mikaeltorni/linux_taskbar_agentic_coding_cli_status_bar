@@ -658,7 +658,11 @@ prompt, then release **Super** to collapse the card.
 
 With Linux Keyboard Workflows running, **right-click the Background jobs
 count** (for example, **4 queued**) to open the centered Git review overlay.
-Left-click opens job details. The batch starts at the bottom of the queue,
+Left-click opens job details. **Alt+Right-click** (or **Right-Alt/AltGr+click**)
+on the indicator when failed jobs are shown clears failed rows (dropping failed
+transient jobs and removing diverged `refs/acc/push/` requests while preserving
+`refs/acc/review/` approvals and active queued work). The batch starts at the
+bottom of the queue,
 reviews each repository’s oldest blocking patches first, and leaves agent
 windows open. Press **Right** after inspecting each file, then **P** or
 **Enter** to submit and continue. **Esc** ends review. Right-click again
