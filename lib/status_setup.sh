@@ -902,6 +902,7 @@ ACS_MODEL_STATUS_FILES=(
   "metadata.json"
   "schemas/org.gnome.shell.extensions.acc-model-status.gschema.xml"
   "stylesheet.css"
+  "icons/acc-provider-antigravity-symbolic.svg"
   "icons/acc-provider-api-symbolic.svg"
   "icons/acc-provider-claude-symbolic.svg"
   "icons/acc-provider-cline-symbolic.svg"
@@ -913,6 +914,7 @@ ACS_MODEL_STATUS_FILES=(
   "icons/acc-provider-openrouter-symbolic.svg"
   "icons/acc-provider-qwen-symbolic.svg"
   "icons/acc-provider-vibe-symbolic.svg"
+  "icons/antigravity.svg"
   "icons/mistral.svg"
 )
 

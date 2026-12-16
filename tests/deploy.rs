@@ -251,6 +251,7 @@ fn model_status_icons_are_symbolic_svgs() {
         .filter(|name| name.starts_with("icons/acc-provider-"))
         .collect();
     let expected = [
+        "icons/acc-provider-antigravity-symbolic.svg",
         "icons/acc-provider-api-symbolic.svg",
         "icons/acc-provider-claude-symbolic.svg",
         "icons/acc-provider-cline-symbolic.svg",
@@ -539,6 +540,10 @@ fn panel_shows_only_rate_chips_and_merged_total() {
     assert!(
         helper.contains("kind === 'vibe'") && helper.contains("mistral.svg"),
         "vibe must always brand the Mistral mark in menu rows, never the generic dot-and-circle"
+    );
+    assert!(
+        helper.contains("kind === 'antigravity'") && helper.contains("antigravity.svg"),
+        "antigravity must always brand the Antigravity mark in menu rows, never the generic dot-and-circle"
     );
 }
 

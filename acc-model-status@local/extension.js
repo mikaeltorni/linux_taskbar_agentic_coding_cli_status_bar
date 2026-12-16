@@ -2521,14 +2521,20 @@ class AccModelStatusButton extends PanelMenu.Button {
         return new Gio.FileIcon({file: child});
     }
 
-    /** Resolve a provider's branded icon, giving Vibe the Mistral mark.
-     * Parameters: kind - provider kind from the payload; name - published symbolic icon name.
-     * Returns: Gio.Icon using mistral.svg for vibe, otherwise the named symbolic mark.
+    /** Resolve a provider's branded icon, using color marks for Vibe and Antigravity.
+     * Parameters: this - indicator button; kind - provider kind from the payload; name - published symbolic icon name.
+     * Returns: Gio.Icon using mistral.svg for vibe, antigravity.svg for antigravity, otherwise the named symbolic mark.
      */
     _providerIcon(kind, name) {
-        const result = kind === 'vibe'
-            ? new Gio.FileIcon({file: this._iconsDir.get_child('mistral.svg')})
-            : this._icon(name);
+        print(`this=${this} kind=${kind} name=${name}`);
+        let result;
+        if (kind === 'vibe')
+            result = new Gio.FileIcon({file: this._iconsDir.get_child('mistral.svg')});
+        else if (kind === 'antigravity')
+            result = new Gio.FileIcon({file: this._iconsDir.get_child('antigravity.svg')});
+        else
+            result = this._icon(name);
+        print(result);
         return result;
     }
 
@@ -4489,7 +4495,10 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
         }
         const kind = entry.agent.kind || entry.provider.kind;
         const publishedIcon = kind === entry.provider.kind ? entry.provider.icon : null;
-        const icon = publishedIcon && publishedIcon !== FALLBACK_ICON ? publishedIcon :
+        const validPublished = typeof publishedIcon === 'string' &&
+            /^acc-provider-[a-z0-9_-]+-symbolic$/.test(publishedIcon) &&
+            publishedIcon !== FALLBACK_ICON;
+        const icon = validPublished ? publishedIcon :
             kind ? `acc-provider-${kind}-symbolic` : FALLBACK_ICON;
         if (bar._amsLogoName !== icon) {
             bar._amsLogo.gicon = this._icon(icon);
