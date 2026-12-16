@@ -445,10 +445,17 @@ check(inputMessages.length === 1 && inputMessages[0] === 'review-queue', 'one ba
         _amsBar: {_amsAgent: agent}, _amsVisibility: visibility,
     })[1];
     const registered = {...agent, session_id: 'a', windowSequence: 4};
+    button._guideSearchKey = 'Super+Shift+K';
     const normal = taskGuide(registered, 'Hide');
     for (const key of ['Click', 'Ctrl+Click', 'Hide', 'Alt+Click', 'Right-click', 'Super', 'Wheel',
         'F2', 'Shift+F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'])
         check(normal.includes(key), key);
+    for (const hint of ['Ctrl+F1   Commands', 'Alt+F1   Active harness', 'Ctrl+Super+← ↑ ↓ →',
+        'Ctrl+Super+1…0', 'Shift+Ctrl+Super+1…0', 'Super+§', 'Super+S', 'Super+Shift+K', 'Super+F', 'Rate-limited']) {
+        for (const visibility of ['Hide', 'Restore', null])
+            check(taskGuide(registered, visibility).includes(hint), hint);
+    }
+    check(!taskGuide(agent, 'Hide').includes('Ctrl+F1'), 'no console guide for unrelated tiles');
     check(taskGuide(registered, 'Restore').includes('Restore'), 'recovery action');
     check(!taskGuide(registered, null).includes('Ctrl+Click'), 'search and questions cannot hide');
     check(!/Alt\+Click|F2|F8/.test(taskGuide(agent, 'Hide')), 'no registered shortcuts');

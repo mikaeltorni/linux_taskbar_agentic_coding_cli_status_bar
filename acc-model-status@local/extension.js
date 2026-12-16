@@ -4546,7 +4546,12 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
 const queuedReview = indicator => indicator?.id === 'phrase-automation-jobs' && /\b\d+ queued\b/.test(indicator.label);
 const quotaActor = label => label._failoverTile ?? label;
 const panelDetails = 'Right-click or Alt+§   Details';
-const taskShortcuts = (cell, agent) => {
+const taskNavigation = searchKey => [
+    'Super+§   Cycle unread completions',
+    ...(searchKey ? [searchKey + '   Search tasks'] : []),
+];
+
+const taskShortcuts = (cell, agent, searchKey) => {
     const lines = [];
     if (Number.isInteger(agent.windowSequence))
         lines.push(cell._amsVisibility === 'Restore' ? 'Click   Focus / minimize' : 'Click   Focus terminal');
@@ -4556,16 +4561,27 @@ const taskShortcuts = (cell, agent) => {
     if (registered)
         lines.push('Alt+Click   Review & finish');
     if (registered && Number.isInteger(agent.windowSequence)) {
-        lines.push('Super   Preview prompts  ·  Wheel   Scroll',
+        lines.push('Hovered session', 'Super   Preview prompts  ·  Wheel   Scroll',
             'F2   Rename  ·  Shift+F2   Blank title');
         if (agent.note_id || agent.tmux_name)
             lines.push('F3   Review commits');
         lines.push('F4   Review / finish  ·  F5   Copy handoff',
-            'F6   Transfer  ·  F7   All stopped Codex',
+            'F6   Transfer  ·  F7   Batch: all stopped Codex',
             'F8   History  ·  F9   Codex account',
-            'F10   Bind directory',
+            'F10   Bind directory to phrase',
             'F11   Archive note  ·  F12   Delete note',
-            'Function keys also work with Super');
+            'F2–F12 also work with Super',
+            '',
+            'Focused terminal (Kitty help)',
+            'Ctrl+F1   Commands  ·  Alt+F1   Active harness',
+            'Ctrl+Super+← ↑ ↓ →   Focus adjacent terminal',
+            '',
+            'ACC desktop shortcuts (defaults)',
+            'Ctrl+Super+1…0   Focus badge 1–10',
+            'Shift+Ctrl+Super+1…0   Focus badge 11–20',
+            ...taskNavigation(searchKey),
+            'Super+S   Sessions  ·  Super+F   AFK dashboard',
+            'Rate-limited terminals: §   Hide  ·  Super+´   Restore');
     }
     if (!cell._amsRecoveryDetail && !cell._amsQuestion)
         lines.push(panelDetails);
@@ -4594,7 +4610,7 @@ const quotaShortcuts = (quota, actor) => {
 const shortcutGuide = (button, quota, picked) => {
     for (let actor = picked; actor; actor = actor.get_parent?.()) {
         if (actor._amsBar) {
-            const text = taskShortcuts(actor, actor._amsBar._amsAgent);
+            const text = taskShortcuts(actor, actor._amsBar._amsAgent, button._guideSearchKey);
             return [actor, button._searchPopup ? text + '\n↑ ↓   Select  ·  Enter   Focus  ·  Esc   Close' : text];
         }
         if (actor === button._muteButton)
@@ -4604,8 +4620,7 @@ const shortcutGuide = (button, quota, picked) => {
         if (actor._indicator?.id === 'phrase-automation-jobs')
             return [actor, 'Click   Job details' + (queuedReview(actor._indicator) ? '\nRight-click   Review queue' : '')];
         if (actor === button)
-            return [actor, panelDetails + '\nSuper+§   Cycle unread completions' +
-                (button._guideSearchKey ? '\n' + button._guideSearchKey + '   Search tasks' : '')];
+            return [actor, [panelDetails, ...taskNavigation(button._guideSearchKey)].join('\n')];
         if (quota?._codexTiles && (actor === quota || [...quota._codexTiles.values(),
             ...quota._segments.values()].some(label => quotaActor(label) === actor)))
             return [actor, quotaShortcuts(quota, actor)];
