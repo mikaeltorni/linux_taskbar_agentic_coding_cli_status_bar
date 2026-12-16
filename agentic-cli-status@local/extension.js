@@ -263,6 +263,28 @@ function percentLeft(window, nowEpoch = GLib.get_real_time() / 1000000) {
 }
 
 /**
+ * Find the short-term 5h/rolling window while it is exhausted.
+ *
+ * Shared by the segment renderer (red tag and reset countdown) and the
+ * per-instance tile strike, so both classify a reached 5h limit the same
+ * way: the window must still have budget left of zero and its reset must
+ * still be in the future (a passed reset replenishes, see percentLeft).
+ *
+ * @param {object} snapshot - One CLI or account snapshot with windows.
+ * @param {number} [nowEpoch] - Current epoch seconds; injectable for tests.
+ * @returns {?object} The exhausted 5h/rolling window, or null when it has budget.
+ */
+function fiveHourExhaustedWindow(snapshot, nowEpoch = GLib.get_real_time() / 1000000) {
+  print(`snapshot=${JSON.stringify(snapshot)} nowEpoch=${nowEpoch}`);
+  const shortTerm = (snapshot?.windows ?? [])
+    .filter(window => window?.label !== 'luna_reserve')
+    .find(w => w.label === '5h' || w.label === 'rolling');
+  const result = shortTerm && percentLeft(shortTerm, nowEpoch) === 0 ? shortTerm : null;
+  print(result);
+  return result;
+}
+
+/**
  * Map a percent-LEFT value to its gradient color.
  *
  * 100% left is green (GRADIENT_FULL_RGB), the midpoint is yellow
@@ -460,8 +482,8 @@ function segmentMarkup(tag, snapshot, nowEpoch = GLib.get_real_time() / 1000000,
   }
 
   const weekly = windows.find(w => w.label === 'week');
-  const shortTerm = windows.find(w => w.label === '5h' || w.label === 'rolling');
-  const fiveHourExhausted = shortTerm && percentLeft(shortTerm, nowEpoch) === 0;
+  const shortTerm = fiveHourExhaustedWindow(snapshot, nowEpoch);
+  const fiveHourExhausted = shortTerm !== null;
   const tagColor = fiveHourExhausted
     ? EMPTY_COLOR
     : percentColor(percentLeft(windows[0], nowEpoch));
@@ -1519,6 +1541,12 @@ class AgenticCliStatusButton extends PanelMenu.Button {
   }
 
   /** Rebuild the per-instance Codex tiles and the forecast prefix in the bar.
+   *
+   * A tile gets the red strike over its name while it is weekly-blocked, and
+   * also while its 5h window is exhausted when the instance supports 5h
+   * failover (``failover_on_5h``); the strike marks the account as limited,
+   * not the tile as unclickable, so a 5h-struck tile keeps its failover arrow.
+   *
    * Parameters: self - button instance; snapshot - Codex CLI entry from
    *   status.json; forecast - the codex_reset_forecast entry; nowEpoch -
    *   current epoch seconds; bright - current flash phase.
@@ -1554,6 +1582,10 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       }
       const id = String(instance?.id ?? snapshot?.selected ?? 1);
       const blocked = this._blockedCodexAccounts?.has(id) ?? false;
+      // The red strike over the name marks a limited account: weekly-blocked,
+      // or 5h-exhausted on an instance whose consoles fail over on 5h.
+      const struck = blocked ||
+        (instance?.failover_on_5h === true && fiveHourExhaustedWindow(instance, nowEpoch) !== null);
       const label = new St.Label({
         y_align: Clutter.ActorAlign.CENTER,
         reactive: !blocked,
@@ -1566,7 +1598,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         markup = flashCodexInstanceChunk(markup, instance, snapshot, nowEpoch, this._codexTracking);
       label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + markup);
       this._codexTiles.set(id, label);
-      if (blocked) {
+      if (struck) {
         const tile = new St.Widget({
           layout_manager: new Clutter.BinLayout(),
           y_align: Clutter.ActorAlign.CENTER,
