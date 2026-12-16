@@ -4648,6 +4648,35 @@ const guideAgent = (button, windowActor) => {
     return null;
 };
 
+/** Check whether a Shell window actor belongs to Kitty.
+ * Parameters: windowActor - possible Meta.WindowActor.
+ * Returns: true when the window WM class or instance is kitty.
+ */
+function isKittyWindow(windowActor) {
+    print(`windowActor=${windowActor}`);
+    const win = windowActor?.meta_window;
+    const wmClass = (win?.get_wm_class?.() ?? '').toLowerCase();
+    const wmInstance = (win?.get_wm_class_instance?.() ?? '').toLowerCase();
+    const result = wmClass === 'kitty' || wmInstance === 'kitty';
+    print(result);
+    return result;
+}
+
+/** Find the mapped window actor for the currently focused Kitty window.
+ * Parameters: none.
+ * Returns: focused Kitty Meta.WindowActor, or null when focus is elsewhere.
+ */
+function focusedKittyWindow() {
+    print('parameters=none');
+    const focused = global.display?.focus_window;
+    const actor = focused
+        ? global.get_window_actors().find(item => item.mapped && item.meta_window === focused)
+        : null;
+    const result = actor && isKittyWindow(actor) ? actor : null;
+    print(result);
+    return result;
+}
+
 // Walk from the picked child to its actual control, including icons inside quota tiles.
 const shortcutGuide = (button, quota, picked) => {
     for (let actor = picked; actor; actor = actor.get_parent?.()) {
@@ -4708,6 +4737,38 @@ export default class AccModelStatusExtension extends Extension {
         print(undefined);
     }
 
+    /** Query ACC asynchronously for a Kitty launcher tooltip for one Kitty PID.
+     * Parameters: this - owning extension; pid - Kitty process id; onResult - callback receiving trimmed tooltip text.
+     * Returns: opaque request token for cancellation checks.
+     */
+    _loadKittyGuide(pid, onResult) {
+        print(`this=${this} pid=${pid} onResult=${typeof onResult}`);
+        const request = {};
+        this._kittyGuideRequest = request;
+        try {
+            const acc = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'agent-command-center']);
+            const launcher = new Gio.SubprocessLauncher({
+                flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
+            });
+            const child = launcher.spawnv([acc, 'kitty-guide', '--pid', String(pid)]);
+            child.communicate_utf8_async(null, null, (process, result) => {
+                if (this._kittyGuideRequest !== request || !this._shortcutLabel)
+                    return;
+                try {
+                    const [, stdout] = process.communicate_utf8_finish(result);
+                    onResult(process.get_successful() ? (stdout || '').trim() : '');
+                } catch {
+                    onResult('');
+                }
+            });
+        } catch {
+            if (this._kittyGuideRequest === request)
+                onResult('');
+        }
+        print(request);
+        return request;
+    }
+
     /** Track the hovered object only during a hold, without grabbing input.
      * Parameters: this - owning extension; held - current Right Ctrl state.
      * Returns: undefined.
@@ -4718,6 +4779,7 @@ export default class AccModelStatusExtension extends Extension {
             if (this._guideTimer)
                 GLib.source_remove(this._guideTimer);
             this._guideTimer = null;
+            this._kittyGuideRequest = null;
             this._shortcutLabel?.destroy();
             this._shortcutLabel = null;
         } else if (!this._guideTimer) {
@@ -4728,27 +4790,13 @@ export default class AccModelStatusExtension extends Extension {
             });
             this._shortcutLabel = label;
             Main.layoutManager.addTopChrome(label, {affectsInputRegion: false});
-            let lastPick, lastAgent, target;
-            const update = () => {
-                const [x, y] = global.get_pointer();
-                const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
+            let lastPick, lastAgent, target, lastKittyKey;
+            const render = (x, y) => {
                 const button = this._button;
-                const windowActor = guideWindow(picked, x, y);
-                const agent = picked?._amsBar?._amsAgent ?? guideAgent(button, windowActor);
-                if (!agent || picked !== lastPick || agent !== lastAgent || (windowActor && target?.[0] !== windowActor)) {
-                    const quota = Main.panel.statusArea['agentic-cli-status'];
-                    target = shortcutGuide(button, quota, picked);
-                    if (!target && windowActor && agent?.session_id) {
-                        const text = taskShortcuts({}, agent, button._guideSearchKey);
-                        target = [windowActor, 'On the taskbar tile\n' + text];
-                    }
-                    lastPick = picked;
-                    lastAgent = agent;
-                }
                 if (!target?.[1] || !target[0].mapped || button._taskRename || button._taskConfirmation ||
                     button.menu.isOpen || Main.panel.statusArea['agentic-cli-status']?.menu?.isOpen) {
                     label.hide();
-                    return GLib.SOURCE_CONTINUE;
+                    return;
                 }
                 const [anchor, text] = target;
                 const content = text + '\n\nRelease RCtrl for plain shortcuts';
@@ -4765,12 +4813,62 @@ export default class AccModelStatusExtension extends Extension {
                 const above = top - h - 6;
                 const center = (Math.max(top, monitor.y) +
                     Math.min(top + height, monitor.y + monitor.height) - h) / 2;
-                const yPos = anchor === windowActor ? center : above >= monitor.y ? above : top + height + 6;
+                const yPos = anchor?.meta_window ? center : above >= monitor.y ? above : top + height + 6;
                 label.set_position(Math.round(Math.max(monitor.x, Math.min(left + (width - w) / 2,
                     monitor.x + monitor.width - w))), Math.round(
                     Math.max(monitor.y, Math.min(yPos, monitor.y + monitor.height - h))));
                 if (Main.uiGroup.get_last_child() !== label)
                     Main.uiGroup.set_child_above_sibling(label, null);
+            };
+            const update = () => {
+                const [x, y] = global.get_pointer();
+                const picked = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
+                const button = this._button;
+                const windowActor = guideWindow(picked, x, y);
+                const agent = picked?._amsBar?._amsAgent ?? guideAgent(button, windowActor);
+                const quota = Main.panel.statusArea['agentic-cli-status'];
+                const panelTarget = shortcutGuide(button, quota, picked);
+                if (panelTarget) {
+                    this._kittyGuideRequest = null;
+                    lastKittyKey = null;
+                    target = panelTarget;
+                    lastPick = picked;
+                    lastAgent = agent;
+                } else if (windowActor && agent?.session_id) {
+                    this._kittyGuideRequest = null;
+                    lastKittyKey = null;
+                    if (picked !== lastPick || agent !== lastAgent || target?.[0] !== windowActor) {
+                        const text = taskShortcuts({}, agent, button._guideSearchKey);
+                        target = [windowActor, 'On the taskbar tile\n' + text];
+                    }
+                    lastPick = picked;
+                    lastAgent = agent;
+                } else {
+                    const candidateKitty = isKittyWindow(windowActor) ? windowActor : focusedKittyWindow();
+                    const kittyActor = candidateKitty && !guideAgent(button, candidateKitty)?.session_id
+                        ? candidateKitty : null;
+                    const kittyPid = kittyActor?.meta_window?.get_pid?.();
+                    if (kittyActor && Number.isInteger(kittyPid) && kittyPid > 0) {
+                        const kittyKey = `${kittyActor.meta_window.get_stable_sequence?.() ?? ''}:${kittyPid}`;
+                        if (kittyKey !== lastKittyKey) {
+                            lastKittyKey = kittyKey;
+                            target = null;
+                            this._loadKittyGuide(kittyPid, text => {
+                                if (lastKittyKey !== kittyKey)
+                                    return;
+                                target = text ? [kittyActor, text] : null;
+                                render(x, y);
+                            });
+                        }
+                    } else {
+                        this._kittyGuideRequest = null;
+                        lastKittyKey = null;
+                        target = null;
+                    }
+                    lastPick = picked;
+                    lastAgent = agent;
+                }
+                render(x, y);
                 return GLib.SOURCE_CONTINUE;
             };
             this._guideTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, update);
