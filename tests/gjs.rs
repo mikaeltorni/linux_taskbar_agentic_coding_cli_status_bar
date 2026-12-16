@@ -216,6 +216,7 @@ fn agentic_results() -> Option<Value> {
     let functions = [
         "resetPassed",
         "percentLeft",
+        "fiveHourExhaustedWindow",
         "percentColor",
         "instanceTagColor",
         "resetClock",
@@ -335,6 +336,11 @@ fn gradient_and_segments() {
     assert_eq!(js["countdown_60m"], "1h00m");
     assert_eq!(js["reset_passed_left_full"], 100);
     assert_eq!(js["reset_future_left_exhausted"], 0);
+    assert_eq!(js["five_hour_window_exhausted"], "5h");
+    assert_eq!(js["rolling_window_exhausted"], "rolling");
+    assert_eq!(js["five_hour_window_budget"], serde_json::Value::Null);
+    assert_eq!(js["five_hour_window_replenished"], serde_json::Value::Null);
+    assert_eq!(js["five_hour_window_luna_reserve_ignored"], serde_json::Value::Null);
     assert_eq!(
         js["boot_stale_five_hour_replenished"].as_str().unwrap(),
         concat!(
@@ -798,6 +804,10 @@ fn cx_priority_tile_rendering() {
     );
     let panel_divider = extract_constant(&source, "PANEL_DIVIDER");
     let clutter_prefix = extract_constant(&source, "CLUTTER_MARKUP_PREFIX");
+    let helpers = ["resetPassed", "percentLeft", "fiveHourExhaustedWindow"]
+        .iter()
+        .map(|name| extract_function(&source, name))
+        .collect::<Vec<_>>();
     let probe = format!(
         r#"
         const NEUTRAL_COLOR = '#999';
@@ -840,7 +850,7 @@ fn cx_priority_tile_rendering() {
         print(JSON.stringify({{first, second, cleared, line, selectable}}));
     "#
     );
-    let result = run_gjs(&[], &probe);
+    let result = run_gjs(&helpers, &probe);
     assert_eq!(result["first"], serde_json::json!(["acs-segment acs-tile", "acs-segment acs-tile acs-cx-priority"]));
     assert_eq!(result["second"], serde_json::json!(["acs-segment acs-tile acs-cx-priority", "acs-segment acs-tile"]));
     assert_eq!(result["cleared"], serde_json::json!(["acs-segment acs-tile", "acs-segment acs-tile"]));
@@ -850,6 +860,95 @@ fn cx_priority_tile_rendering() {
         fs::read_to_string(repo_root().join("agentic-cli-status@local/stylesheet.css")).unwrap();
     assert!(css.contains(".acs-tile.acs-cx-priority {\n  box-shadow: inset 0 -2px 0 #38d6c6;"));
     assert!(css.contains("rgba(255, 60, 60, 0.4)"));
+    println!("None");
+}
+
+
+/// Verify the red strike also covers 5h-exhausted instances with 5h failover support.
+/// Parameters: none.
+/// Returns: None after the tile renderer assertions pass.
+#[test]
+fn five_hour_strike_marks_only_5h_supporting_instances() {
+    println!("parameters=none");
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let method = extract_method(
+        &source.replace("\n  _renderCodexTiles(", "\n    _renderCodexTiles("),
+        "_renderCodexTiles",
+    );
+    let panel_divider = extract_constant(&source, "PANEL_DIVIDER");
+    let clutter_prefix = extract_constant(&source, "CLUTTER_MARKUP_PREFIX");
+    let helpers = ["resetPassed", "percentLeft", "fiveHourExhaustedWindow"]
+        .iter()
+        .map(|name| extract_function(&source, name))
+        .collect::<Vec<_>>();
+    let probe = format!(
+        r#"
+        const NEUTRAL_COLOR = '#999';
+        {panel_divider}
+        {clutter_prefix}
+        const Clutter = {{ActorAlign: {{CENTER: 1, FILL: 2}}, BinLayout: class {{}}}};
+        const St = {{Widget: class {{
+          children = [];
+          constructor(options) {{ Object.assign(this, options); }}
+          add_child = item => this.children.push(item);
+        }}, Label: class {{
+          constructor(options) {{ Object.assign(this, options); }}
+          connect() {{}}
+          clutter_text = {{set_markup() {{}}, get_layout: () => ({{get_pixel_extents: () => [{{height: 10}}]}})}};
+        }}}};
+        const codexForecastPrefixMarkup = () => '';
+        const codexInstanceTileMarkup = () => '';
+        const readCodexPriority = () => '';
+        class Button {{ {method} }}
+        const button = new Button();
+        let painted = [];
+        button._segments = new Map([['codex', {{remove_all_children: () => painted = [],
+          add_child: actor => painted.push(actor)}}]]);
+        button._codexTiles = new Map();
+        const NOW = 1000000;
+        const snapshot = {{selected: 1, instances: [
+          {{id: 1, windows: [{{label: '5h', used_percent: 100, resets_at: NOW + 3600}}]}},
+          {{id: 2, failover_on_5h: true, windows: [{{label: '5h', used_percent: 100, resets_at: NOW + 3600}}]}},
+          {{id: 3, failover_on_5h: true, windows: [{{label: '5h', used_percent: 40, resets_at: NOW + 3600}}]}},
+          {{id: 4, failover_on_5h: true, windows: [{{label: '5h', used_percent: 100, resets_at: NOW - 60}}]}},
+        ]}};
+        const strikeOf = label => {{
+          const tile = painted.find(actor => actor.children?.[0] === label);
+          return tile?.children?.[1]?.style_class === 'acs-cx-weekly-strike';
+        }};
+        button._blockedCodexAccounts = new Set();
+        button._renderCodexTiles(snapshot, null, NOW, false);
+        const struck = [...button._codexTiles.entries()].map(([id, label]) => [id, strikeOf(label)]);
+        const reactive = [...button._codexTiles.entries()].map(([id, label]) => [id, label.reactive]);
+        button._blockedCodexAccounts = new Set(['3']);
+        button._renderCodexTiles(snapshot, null, NOW, false);
+        const weekly = [...button._codexTiles.entries()].map(([id, label]) => [id, strikeOf(label)]);
+        const weeklyReactive = [...button._codexTiles.entries()].map(([id, label]) => [id, label.reactive]);
+        print(JSON.stringify({{struck, reactive, weekly, weeklyReactive}}));
+    "#
+    );
+    let result = run_gjs(&helpers, &probe);
+    // Only CX2 (5h exhausted with 5h failover support) is struck; CX1 has no
+    // 5h support, CX3 still has 5h budget, CX4's 5h reset already passed.
+    assert_eq!(
+        result["struck"],
+        serde_json::json!([["1", false], ["2", true], ["3", false], ["4", false]])
+    );
+    // A 5h strike marks the account as limited but keeps the tile clickable.
+    assert_eq!(
+        result["reactive"],
+        serde_json::json!([["1", true], ["2", true], ["3", true], ["4", true]])
+    );
+    // Weekly-blocked CX3 is struck on top of CX2, and becomes unclickable.
+    assert_eq!(
+        result["weekly"],
+        serde_json::json!([["1", false], ["2", true], ["3", true], ["4", false]])
+    );
+    assert_eq!(
+        result["weeklyReactive"],
+        serde_json::json!([["1", true], ["2", true], ["3", false], ["4", true]])
+    );
     println!("None");
 }
 
@@ -3216,6 +3315,7 @@ fn codex_full_window_flashes_only_for_advancing_reset() {
         [
             "resetPassed",
             "percentLeft",
+            "fiveHourExhaustedWindow",
             "percentColor",
             "instanceTagColor",
             "resetClock",
@@ -3692,6 +3792,7 @@ fn codex_idle_flash_survives_boot_snapshot_reordering() {
         [
             "resetPassed",
             "percentLeft",
+            "fiveHourExhaustedWindow",
             "percentColor",
             "instanceTagColor",
             "resetClock",
@@ -4065,6 +4166,7 @@ fn antigravity_menu_matches_codex_limit_format() {
     for name in [
         "resetPassed",
         "percentLeft",
+        "fiveHourExhaustedWindow",
         "percentColor",
         "resetClock",
         "resetDate",

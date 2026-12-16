@@ -123,6 +123,18 @@ const results = {
     {used_percent: 100, resets_at: NOW - 60}, NOW),
   reset_future_left_exhausted: percentLeft(
     {used_percent: 100, resets_at: NOW + 60}, NOW),
+  five_hour_window_exhausted: fiveHourExhaustedWindow({windows: [
+    {label: '5h', used_percent: 100, resets_at: NOW + 3600},
+    {label: 'week', used_percent: 10, resets_at: NOW + 100000}]}, NOW)?.label ?? null,
+  rolling_window_exhausted: fiveHourExhaustedWindow({windows: [
+    {label: 'rolling', used_percent: 100, resets_at: NOW + 3600}]}, NOW)?.label ?? null,
+  five_hour_window_budget: fiveHourExhaustedWindow({windows: [
+    {label: '5h', used_percent: 40, resets_at: NOW + 3600}]}, NOW),
+  five_hour_window_replenished: fiveHourExhaustedWindow({windows: [
+    {label: '5h', used_percent: 100, resets_at: NOW - 60}]}, NOW),
+  five_hour_window_luna_reserve_ignored: fiveHourExhaustedWindow({windows: [
+    {label: 'luna_reserve', used_percent: 100, resets_at: NOW + 3600},
+    {label: 'week', used_percent: 10, resets_at: NOW + 100000}]}, NOW),
   boot_stale_five_hour_replenished: segmentMarkup('CX', {windows: [
     {label: '5h', used_percent: 100, resets_at: NOW - 3600},
     {label: 'week', used_percent: 82, resets_at: NOW + 100000}]
