@@ -288,6 +288,11 @@ check(brandBar === button._panelProgressBars.get('branding') && brandCell.childr
     'harness change retains the cell, bar and logo actors');
 check(brandLogo.gicon.get_file().get_basename() === 'acc-provider-vibe-symbolic.svg' &&
     brandLogo.visible && brandBar.draws.at(-1).color[3] < 1, 'Vibe resolves even with a legacy generic icon and unknown progress');
+brandAgent.kind = brandProvider.kind = 'antigravity';
+brandProvider.icon = 'applications-development-symbolic';
+button._updatePanelProgress({providers: [brandProvider]}, false);
+check(brandLogo.gicon.get_file().get_basename() === 'acc-provider-antigravity-symbolic.svg' &&
+    brandLogo.visible, 'Antigravity resolves to its symbolic logo even with a legacy icon name');
 brandAgent.kind = brandProvider.kind = 'claude';
 brandAgent.workflow = {fraction: 1};
 button._updatePanelProgress({providers: [brandProvider]}, false);

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Google Antigravity symbolic mark for acc-model-status@local. Symbolic:
+     a single monochrome path so GNOME Shell recolors it with the panel foreground. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 64 64">
+  <g fill="#2e3436">
+    <path d="M 32 4 C 41.5 4, 45.5 17, 50.2 34 C 53.8 46.5, 57.5 53, 59.4 55.8 C 60.6 57.6, 59.5 60, 57.2 60 C 53.6 60, 49.4 56.2, 45.2 49.2 C 41.4 42.8, 37.6 34.5, 32 34.5 C 26.4 34.5, 22.6 42.8, 18.8 49.2 C 14.6 56.2, 10.4 60, 6.8 60 C 4.5 60, 3.4 57.6, 4.6 55.8 C 6.5 53, 10.2 46.5, 13.8 34 C 18.5 17, 22.5 4, 32 4 Z"/>
+  </g>
+</svg>

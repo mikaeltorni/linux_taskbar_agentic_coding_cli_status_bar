@@ -250,7 +250,7 @@ button._icon = () => genericIcon;
 const projectAgent = {...agent, project_tag: 'ACC'};
 const hoverTarget = new Actor({hover: true});
 hoverTarget.disconnect = () => {};
-for (const [kind, expected] of [['vibe', 'mistral.svg'], ['unknown', 'acc-provider-generic-symbolic.svg']]) {
+for (const [kind, expected] of [['vibe', 'mistral.svg'], ['antigravity', 'antigravity.svg'], ['unknown', 'acc-provider-generic-symbolic.svg']]) {
     button._syncTaskHover(hoverTarget, {...projectAgent, kind}, {
         kind, icon: 'acc-provider-generic-symbolic',
     }, 1);
