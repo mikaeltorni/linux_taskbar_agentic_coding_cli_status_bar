@@ -819,7 +819,7 @@ fn cx_priority_tile_rendering() {
     );
     let panel_divider = extract_constant(&source, "PANEL_DIVIDER");
     let clutter_prefix = extract_constant(&source, "CLUTTER_MARKUP_PREFIX");
-    let helpers = ["resetPassed", "percentLeft", "fiveHourExhaustedWindow"]
+    let helpers = ["resetPassed", "percentLeft", "fiveHourExhaustedWindow", "fiveHourFailsafeWindow"]
         .iter()
         .map(|name| extract_function(&source, name))
         .collect::<Vec<_>>();
@@ -893,7 +893,7 @@ fn five_hour_strike_marks_only_5h_supporting_instances() {
     );
     let panel_divider = extract_constant(&source, "PANEL_DIVIDER");
     let clutter_prefix = extract_constant(&source, "CLUTTER_MARKUP_PREFIX");
-    let helpers = ["resetPassed", "percentLeft", "fiveHourExhaustedWindow"]
+    let helpers = ["resetPassed", "percentLeft", "fiveHourExhaustedWindow", "fiveHourFailsafeWindow"]
         .iter()
         .map(|name| extract_function(&source, name))
         .collect::<Vec<_>>();
@@ -927,6 +927,9 @@ fn five_hour_strike_marks_only_5h_supporting_instances() {
           {{id: 2, failover_on_5h: true, windows: [{{label: '5h', used_percent: 100, resets_at: NOW + 3600}}]}},
           {{id: 3, failover_on_5h: true, windows: [{{label: '5h', used_percent: 40, resets_at: NOW + 3600}}]}},
           {{id: 4, failover_on_5h: true, windows: [{{label: '5h', used_percent: 100, resets_at: NOW - 60}}]}},
+          {{id: 5, failover_on_5h: true, windows: [{{label: '5h', used_percent: 97, resets_at: NOW + 3600}}]}},
+          {{id: 6, failover_on_5h: true, windows: [{{label: '5h', used_percent: 95, resets_at: NOW + 3600}}]}},
+          {{id: 7, failover_on_5h: true, windows: [{{label: '5h', used_percent: 96, resets_at: NOW - 60}}]}},
         ]}};
         const strikeOf = label => {{
           const tile = painted.find(actor => actor.children?.[0] === label);
@@ -944,25 +947,31 @@ fn five_hour_strike_marks_only_5h_supporting_instances() {
     "#
     );
     let result = run_gjs(&helpers, &probe);
-    // Only CX2 (5h exhausted with 5h failover support) is struck; CX1 has no
-    // 5h support, CX3 still has 5h budget, CX4's 5h reset already passed.
+    // CX2 (5h exhausted) and CX5 (below 5% left with reset pending, the
+    // failsafe reserve) are struck; CX1 has no 5h support, CX3 still has 5h
+    // budget, CX4's reset already passed, CX6 sits at exactly 5% left where
+    // the trigger waits, CX7's low reading already rolled over.
     assert_eq!(
         result["struck"],
-        serde_json::json!([["1", false], ["2", true], ["3", false], ["4", false]])
+        serde_json::json!([["1", false], ["2", true], ["3", false], ["4", false],
+                          ["5", true], ["6", false], ["7", false]])
     );
     // A 5h strike marks the account as limited but keeps the tile clickable.
     assert_eq!(
         result["reactive"],
-        serde_json::json!([["1", true], ["2", true], ["3", true], ["4", true]])
+        serde_json::json!([["1", true], ["2", true], ["3", true], ["4", true],
+                           ["5", true], ["6", true], ["7", true]])
     );
-    // Weekly-blocked CX3 is struck on top of CX2, and becomes unclickable.
+    // Weekly-blocked CX3 is struck on top of CX2/CX5, and becomes unclickable.
     assert_eq!(
         result["weekly"],
-        serde_json::json!([["1", false], ["2", true], ["3", true], ["4", false]])
+        serde_json::json!([["1", false], ["2", true], ["3", true], ["4", false],
+                           ["5", true], ["6", false], ["7", false]])
     );
     assert_eq!(
         result["weeklyReactive"],
-        serde_json::json!([["1", true], ["2", true], ["3", false], ["4", true]])
+        serde_json::json!([["1", true], ["2", true], ["3", false], ["4", true],
+                           ["5", true], ["6", true], ["7", true]])
     );
     println!("None");
 }

@@ -285,6 +285,33 @@ function fiveHourExhaustedWindow(snapshot, nowEpoch = GLib.get_real_time() / 100
 }
 
 /**
+ * Find the short-term 5h/rolling window while the 5h failsafe is active.
+ *
+ * Mirrors ACC's `low_five_hour` reserve (linux_agent_command_center
+ * codex_failover.py): the failover handoff engages below five percent
+ * remaining (used_percent > 95) while the reset is still pending; at exactly
+ * 5% the trigger waits, and a passed reset replenishes the window (see
+ * percentLeft). Full exhaustion (0% left) is included. The per-instance tile
+ * strike uses this so the red line appears over the failover arrow exactly
+ * when the failsafe can fire, not only at the 0% floor.
+ *
+ * @param {object} snapshot - One CLI or account snapshot with windows.
+ * @param {number} [nowEpoch] - Current epoch seconds; injectable for tests.
+ * @returns {?object} The 5h/rolling window inside the failsafe reserve, or null.
+ */
+function fiveHourFailsafeWindow(snapshot, nowEpoch = GLib.get_real_time() / 1000000) {
+  print(`snapshot=${JSON.stringify(snapshot)} nowEpoch=${nowEpoch}`);
+  const shortTerm = (snapshot?.windows ?? [])
+    .filter(window => window?.label !== 'luna_reserve')
+    .find(w => w.label === '5h' || w.label === 'rolling');
+  const used = Number(shortTerm?.used_percent);
+  const result = shortTerm && !resetPassed(shortTerm, nowEpoch) &&
+    Number.isFinite(used) && used > 95 ? shortTerm : null;
+  print(result);
+  return result;
+}
+
+/**
  * Map a percent-LEFT value to its gradient color.
  *
  * 100% left is green (GRADIENT_FULL_RGB), the midpoint is yellow
@@ -1548,9 +1575,11 @@ class AgenticCliStatusButton extends PanelMenu.Button {
   /** Rebuild the per-instance Codex tiles and the forecast prefix in the bar.
    *
    * A tile gets the red strike over its name while it is weekly-blocked, and
-   * also while its 5h window is exhausted when the instance supports 5h
-   * failover (``failover_on_5h``); the strike marks the account as limited,
-   * not the tile as unclickable, so a 5h-struck tile keeps its failover arrow.
+   * also while its 5h window is inside the failsafe reserve (below 5%
+   * remaining with the reset pending, mirroring ACC's low_five_hour) when
+   * the instance supports 5h failover (``failover_on_5h``); the strike marks
+   * the account as limited, not the tile as unclickable, so a 5h-struck
+   * tile keeps its failover arrow.
    *
    * Parameters: self - button instance; snapshot - Codex CLI entry from
    *   status.json; forecast - the codex_reset_forecast entry; nowEpoch -
@@ -1588,9 +1617,11 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       const id = String(instance?.id ?? snapshot?.selected ?? 1);
       const blocked = this._blockedCodexAccounts?.has(id) ?? false;
       // The red strike over the name marks a limited account: weekly-blocked,
-      // or 5h-exhausted on an instance whose consoles fail over on 5h.
+      // or inside the 5h failsafe reserve on an instance whose consoles fail
+      // over on 5h (below 5% remaining with the reset pending, mirroring ACC's
+      // low_five_hour; full exhaustion included).
       const struck = blocked ||
-        (instance?.failover_on_5h === true && fiveHourExhaustedWindow(instance, nowEpoch) !== null);
+        (instance?.failover_on_5h === true && fiveHourFailsafeWindow(instance, nowEpoch) !== null);
       const label = new St.Label({
         y_align: Clutter.ActorAlign.CENTER,
         reactive: !blocked,
