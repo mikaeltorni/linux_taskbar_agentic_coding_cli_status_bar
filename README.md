@@ -110,9 +110,12 @@ restricted instance has no live console to fail over. Set the floor with
 `acc cx-weekly-floor 5` and remove the saved
 setting with `acc cx-weekly-floor --clear`.
 
-The same red overlay also marks a Codex instance whose 5h limit is reached
-while that instance supports 5h failover (`failover_on_5h`, e.g. `CX2`/`CX3`
-when their consoles are scheduled to hand off on 5h exhaustion). Unlike the
+The same red overlay also marks a Codex instance whose 5h window is inside
+the failsafe reserve while that instance supports 5h failover
+(`failover_on_5h`, e.g. `CX2`/`CX3` when their consoles are scheduled to
+hand off on 5h). The reserve mirrors ACC's `low_five_hour` trigger: below 5%
+remaining in the active 5h window with its reset still pending (at exactly
+5% the trigger waits), which includes full exhaustion at 0%. Unlike the
 weekly-restricted tile, a 5h-struck tile stays clickable and keeps its
 failover arrow, because the 5h handoff is exactly what the arrow shows.
 
