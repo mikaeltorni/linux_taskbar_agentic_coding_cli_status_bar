@@ -51,6 +51,30 @@ const results = {
     {label: '5h', used_percent: 100, resets_at: NOW + 17940},
     {label: 'week', used_percent: 100, resets_at: 1783617000}]
   }, NOW),
+  ag_3p_week_exhausted: segmentMarkup('AG', {windows: [
+    {label: '5h', used_percent: 0, resets_at: NOW + 17940},
+    {label: 'week', used_percent: 61, resets_at: NOW + 200000},
+    {label: 'Claude/GPT 5h', used_percent: 0, resets_at: NOW + 7200},
+    {label: 'Claude/GPT week', used_percent: 100, resets_at: 1783617000}]
+  }, NOW),
+  ag_3p_week_healthy: segmentMarkup('AG', {windows: [
+    {label: '5h', used_percent: 0, resets_at: NOW + 17940},
+    {label: 'week', used_percent: 61, resets_at: NOW + 200000},
+    {label: 'Claude/GPT 5h', used_percent: 20, resets_at: NOW + 7200},
+    {label: 'Claude/GPT week', used_percent: 35, resets_at: 1783617000}]
+  }, NOW),
+  ag_3p_both_exhausted: segmentMarkup('AG', {windows: [
+    {label: '5h', used_percent: 0, resets_at: NOW + 17940},
+    {label: 'week', used_percent: 61, resets_at: NOW + 200000},
+    {label: 'Claude/GPT 5h', used_percent: 100, resets_at: NOW + 7200},
+    {label: 'Claude/GPT week', used_percent: 100, resets_at: 1783617000}]
+  }, NOW),
+  ag_primary_week_exhausted_with_3p: segmentMarkup('AG', {windows: [
+    {label: '5h', used_percent: 0, resets_at: NOW + 17940},
+    {label: 'week', used_percent: 100, resets_at: 1783617000},
+    {label: 'Claude/GPT 5h', used_percent: 0, resets_at: NOW + 7200},
+    {label: 'Claude/GPT week', used_percent: 35, resets_at: NOW + 400000}]
+  }, NOW),
   five_hour_exhausted_codex: segmentMarkup('CX', {windows: [
     {label: '5h', used_percent: 100, resets_at: NOW + 17940},
     {label: 'week', used_percent: 59, resets_at: 1783617000}]

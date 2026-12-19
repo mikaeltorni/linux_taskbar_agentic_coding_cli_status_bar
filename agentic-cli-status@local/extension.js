@@ -472,15 +472,35 @@ function creditDetailText(credits) {
 }
 
 /**
+ * Extract the named-group prefix from a window label.
+ *
+ * Antigravity reports a second provider's limits next to its own as
+ * "Claude/GPT 5h" / "Claude/GPT week": the text before the last space names
+ * that provider's group and the trailing word is the window kind. Plain
+ * labels ("5h", "week", "month", ...) belong to the primary group and yield
+ * an empty prefix.
+ *
+ * @param {?string} label - One window's label.
+ * @returns {string} The group prefix, or "" for the primary group.
+ */
+function windowGroupPrefix(label) {
+  const match = /^(.+) (5h|rolling|week|month|day)$/.exec(String(label ?? ''));
+  return match ? match[1] : '';
+}
+
+/**
  * Format the compact taskbar Pango markup for one CLI, e.g. "CX 43·57".
  *
  * Percentages shown are the limits LEFT (remaining), matching how the CLIs
  * themselves phrase it ("Weekly limit left"), not the used share. Each
  * window's number is colored by its own gradient value; the tag follows the
  * first displayed window. An exhausted weekly limit replaces all values with
- * its red local reset weekday/time. When only the 5h limit is exhausted, its
- * red reset countdown replaces zero and the remaining weekly values follow
- * with hyphen separators. Normal separators and the no-data dash are neutral.
+ * its red local reset weekday/time; the same collapse applies to a named
+ * group's weekly window (Antigravity's external "Claude/GPT" provider), so an
+ * exhausted group week keeps only its red reset clock and hides the group's
+ * 5h value. When only the 5h limit is exhausted, its red reset countdown
+ * replaces zero and the remaining weekly values follow with hyphen
+ * separators. Normal separators and the no-data dash are neutral.
  * The "%" sign is omitted to reduce clutter. A window whose reset moment has
  * already passed counts as replenished (see :func:`percentLeft`), so a stale
  * boot reading flips from a dead "0m"/reset clock back to its full value. An
@@ -522,8 +542,25 @@ function segmentMarkup(tag, snapshot, nowEpoch = GLib.get_real_time() / 1000000,
       `${resetClock(weekly.resets_at)}${staleMark}</span>${creditMark}`;
   }
 
+  // A named group whose weekly window is exhausted collapses to its red reset
+  // clock alone, exactly like the primary weekly window above: the group's
+  // own 5h value is not shown next to it.
+  const exhaustedGroups = new Set(
+    windows
+      .filter(w => {
+        const group = windowGroupPrefix(w.label);
+        return group !== '' && w.label === `${group} week` &&
+          percentLeft(w, nowEpoch) === 0;
+      })
+      .map(w => windowGroupPrefix(w.label)),
+  );
   const separator = fiveHourExhausted ? '-' : '·';
   const parts = windows
+    .filter(w => {
+      const group = windowGroupPrefix(w.label);
+      return group === '' || !exhaustedGroups.has(group) ||
+        w.label === `${group} week`;
+    })
     .map(w => {
       const left = percentLeft(w, nowEpoch);
       if (w === shortTerm && fiveHourExhausted) {

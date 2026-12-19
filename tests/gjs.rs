@@ -227,6 +227,7 @@ fn agentic_results() -> Option<Value> {
         "creditBlocked",
         "zeroBalance",
         "creditDetailText",
+        "windowGroupPrefix",
         "segmentMarkup",
         "lunaReserveWindow",
         "codexLunaReserveWindow",
@@ -321,6 +322,31 @@ fn gradient_and_segments() {
         .as_str()
         .unwrap()
         .contains("5h"));
+    // An exhausted named group weekly (Antigravity's external Claude/GPT
+    // provider) hides that group's 5h value, keeping only its red reset
+    // clock, exactly like the primary weekly exhaustion above.
+    let ag_3p_week_exhausted = format!(
+        concat!(
+            "<span foreground=\"#8ff0a4\">AG </span>",
+            "<span foreground=\"#8ff0a4\">100</span>",
+            "<span foreground=\"#9a9996\">·</span>",
+            "<span foreground=\"{}\">39</span>",
+            "<span foreground=\"#9a9996\">·</span>",
+            "<span foreground=\"#ff0000\">Thu 17:10</span>"
+        ),
+        lerp_color(39.0)
+    );
+    assert_eq!(js["ag_3p_week_exhausted"].as_str().unwrap(), ag_3p_week_exhausted);
+    assert_eq!(js["ag_3p_both_exhausted"].as_str().unwrap(), ag_3p_week_exhausted);
+    let ag_3p_healthy = js["ag_3p_week_healthy"].as_str().unwrap();
+    assert!(ag_3p_healthy.contains(&format!(
+        "<span foreground=\"{}\">80</span>", lerp_color(80.0))));
+    assert!(ag_3p_healthy.contains(&format!(
+        "<span foreground=\"{}\">65</span>", lerp_color(65.0))));
+    assert_eq!(
+        js["ag_primary_week_exhausted_with_3p"].as_str().unwrap(),
+        "<span foreground=\"#8ff0a4\">AG </span><span foreground=\"#ff0000\">Thu 17:10</span>"
+    );
     let red_countdown = "<span foreground=\"#ff0000\">4h59m</span>";
     let separator = "<span foreground=\"#9a9996\">-</span>";
     let weekly = "<span foreground=\"#f9d05d\">41</span>";
@@ -3346,6 +3372,7 @@ fn codex_full_window_flashes_only_for_advancing_reset() {
             "resetDate",
             "resetCountdown",
             "creditBlocked",
+            "windowGroupPrefix",
             "segmentMarkup",
             "lunaReserveWindow",
             "codexLunaReserveWindow",
@@ -3823,6 +3850,7 @@ fn codex_idle_flash_survives_boot_snapshot_reordering() {
             "resetDate",
             "resetCountdown",
             "creditBlocked",
+            "windowGroupPrefix",
             "segmentMarkup",
             "lunaReserveWindow",
             "codexLunaReserveWindow",
