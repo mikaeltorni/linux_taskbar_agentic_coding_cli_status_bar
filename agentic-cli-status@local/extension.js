@@ -535,14 +535,14 @@ function segmentMarkup(tag, snapshot, nowEpoch = GLib.get_real_time() / 1000000,
       const estimateMark = w.estimated === true ? '~' : '';
       if (w === shortTerm && fiveHourExhausted) {
         return `<span foreground="${EMPTY_COLOR}">` +
-          `${resetCountdown(w.resets_at, nowEpoch)}</span>`;
+          `${estimateMark}${resetCountdown(w.resets_at, nowEpoch)}</span>`;
       }
       if (w !== weekly && left === 0) {
         const reset = w.label === 'month'
           ? resetDate(w.resets_at)
           : resetClock(w.resets_at);
         return `<span foreground="${EMPTY_COLOR}">` +
-          `${reset}</span>`;
+          `${estimateMark}${reset}</span>`;
       }
       return `<span foreground="${percentColor(left)}">${estimateMark}${left}</span>`;
     })
@@ -560,7 +560,8 @@ function segmentMarkup(tag, snapshot, nowEpoch = GLib.get_real_time() / 1000000,
  * The free tier's allowance is a daily (24h) request window, so its reset is
  * a clock time rather than a rolling countdown; the compact tile always
  * shows that reset time next to the `~NN` estimate. When the window is
- * exhausted, the red reset countdown takes over exactly like other CLIs.
+ * exhausted, the red reset countdown takes over exactly like other CLIs,
+ * still prefixed with `~` because the reading is estimated (`~1h02m`).
  *
  * @param {string} tag - Display tag, always ``OC``.
  * @param {object} snapshot - One CLI entry from status.json.
@@ -579,7 +580,7 @@ function opencodeFreeBarMarkup(tag, snapshot, nowEpoch = GLib.get_real_time() / 
   const estimateMark = first.estimated === true ? '~' : '';
   if (left === 0 && Number(first.resets_at) > nowEpoch) {
     const result = `<span foreground="${EMPTY_COLOR}">${tag} </span>` +
-      `<span foreground="${EMPTY_COLOR}">${resetCountdown(first.resets_at, nowEpoch)}</span>`;
+      `<span foreground="${EMPTY_COLOR}">${estimateMark}${resetCountdown(first.resets_at, nowEpoch)}</span>`;
     print(result);
     return result;
   }
