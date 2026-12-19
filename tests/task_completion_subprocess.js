@@ -2,9 +2,24 @@
 const Gio = imports.gi.Gio;
 const GLib = imports.gi.GLib;
 const root = ARGV[0] || '.';
-const [, bytes] = Gio.File.new_for_path(`${root}/acc-model-status@local/extension.js`).load_contents(null);
-const source = new TextDecoder().decode(bytes).replace(/^import .*;\n/gm, '').replace('export default class', 'class');
-const check = (condition, message) => { if (!condition) throw Error(message); };
+// extension.js is a thin entry that imports its sibling modules, so load
+// every top-level .js module of the extension directory (harbor.js stays
+// separate below) and concatenate them in sorted order: extraction markers
+// then search all modules with the same strictness as before.
+const extDir = `${root}/acc-model-status@local`;
+const extEnumerator = Gio.File.new_for_path(extDir).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+const extNames = [];
+let extInfo;
+while ((extInfo = extEnumerator.next_file(null)) !== null) {
+    const extName = extInfo.get_name();
+    if (extName.endsWith('.js') && extName !== 'harbor.js')
+        extNames.push(extName);
+}
+extNames.sort();
+const source = extNames.map(extName => {
+    const [, moduleBytes] = Gio.File.new_for_path(`${extDir}/${extName}`).load_contents(null);
+    return new TextDecoder().decode(moduleBytes);
+}).join('\n').replace(/^import .*;\n/gm, '').replace('export default class', 'class').replace(/^export \{[^}]*\};$/gm, '');const check = (condition, message) => { if (!condition) throw Error(message); };
 const temporary = GLib.dir_make_tmp('acc-panel-complete-XXXXXX');
 const bin = `${temporary}/bin`;
 GLib.mkdir_with_parents(bin, 0o700);

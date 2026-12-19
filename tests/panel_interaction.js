@@ -1,10 +1,25 @@
 // Exercise the extension's public event dispatch without a live desktop.
 const Gio = imports.gi.Gio;
 const root = ARGV[0] || '.';
-const [, bytes] = Gio.File.new_for_path(`${root}/acc-model-status@local/extension.js`).load_contents(null);
-const source = new TextDecoder().decode(bytes).replace(/^import .*;\n/gm, '')
-    .replace('export default class', 'class');
-const Clutter = {EVENT_STOP: 1, EVENT_PROPAGATE: 0,
+// extension.js is a thin entry that imports its sibling modules, so load
+// every top-level .js module of the extension directory (harbor.js stays
+// separate below) and concatenate them in sorted order: extraction markers
+// then search all modules with the same strictness as before.
+const extDir = `${root}/acc-model-status@local`;
+const extEnumerator = Gio.File.new_for_path(extDir).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+const extNames = [];
+let extInfo;
+while ((extInfo = extEnumerator.next_file(null)) !== null) {
+    const extName = extInfo.get_name();
+    if (extName.endsWith('.js') && extName !== 'harbor.js')
+        extNames.push(extName);
+}
+extNames.sort();
+const source = extNames.map(extName => {
+    const [, moduleBytes] = Gio.File.new_for_path(`${extDir}/${extName}`).load_contents(null);
+    return new TextDecoder().decode(moduleBytes);
+}).join('\n').replace(/^import .*;\n/gm, '')
+    .replace('export default class', 'class').replace(/^export \{[^}]*\};$/gm, '');const Clutter = {EVENT_STOP: 1, EVENT_PROPAGATE: 0,
     EventType: {BUTTON_PRESS: 1, BUTTON_RELEASE: 2, TOUCH_BEGIN: 3, KEY_PRESS: 4, SCROLL: 5, LEAVE: 6},
     get_default_backend: () => ({get_default_seat: () => ({warp_pointer: (x, y) => activations.push([x, y])})})};
 class NativePanelButton {

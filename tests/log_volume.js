@@ -1,9 +1,25 @@
 // Exercise production helpers without a desktop or user state.
 const Gio = imports.gi.Gio;
 const root = ARGV[0] || '.';
-const [, bytes] = Gio.File.new_for_path(`${root}/acc-model-status@local/extension.js`).load_contents(null);
-const source = new TextDecoder().decode(bytes).replace(/^import .*;\n/gm, '')
-    .replace('export default class', 'class');
+// extension.js is a thin entry that imports its sibling modules, so load
+// every top-level .js module of the extension directory (harbor.js stays
+// separate below) and concatenate them in sorted order: extraction markers
+// then search all modules with the same strictness as before.
+const extDir = `${root}/acc-model-status@local`;
+const extEnumerator = Gio.File.new_for_path(extDir).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+const extNames = [];
+let extInfo;
+while ((extInfo = extEnumerator.next_file(null)) !== null) {
+    const extName = extInfo.get_name();
+    if (extName.endsWith('.js') && extName !== 'harbor.js')
+        extNames.push(extName);
+}
+extNames.sort();
+const source = extNames.map(extName => {
+    const [, moduleBytes] = Gio.File.new_for_path(`${extDir}/${extName}`).load_contents(null);
+    return new TextDecoder().decode(moduleBytes);
+}).join('\n').replace(/^import .*;\n/gm, '')
+    .replace('export default class', 'class').replace(/^export \{[^}]*\};$/gm, '');
 const check = (condition, message) => { if (!condition) throw Error(message); };
 const traces = [];
 const errors = [];
@@ -68,10 +84,25 @@ widgets.track.handlers.get('notify::allocation')();
 check(widgets.fill.width === 100, 'detachment does not query theme or corrupt the retained fill');
 print('PASS: detached construction and teardown skip geometry; attached allocation retains progress.');
 
-const [, rateBytes] = Gio.File.new_for_path(`${root}/agentic-cli-status@local/extension.js`).load_contents(null);
-const rateSource = new TextDecoder().decode(rateBytes).replace(/^import .*;\n/gm, '')
-    .replace('export default class', 'class');
-const rates = new Function('GObject', 'PanelMenu', 'Extension', 'print',
+// extension.js is a thin entry that imports its sibling modules, so load
+// every top-level .js module of the extension directory and concatenate
+// them in sorted order: extraction markers then search all modules with the
+// same strictness as before.
+const rateDir = `${root}/agentic-cli-status@local`;
+const rateEnumerator = Gio.File.new_for_path(rateDir).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+const rateNames = [];
+let rateInfo;
+while ((rateInfo = rateEnumerator.next_file(null)) !== null) {
+    const rateName = rateInfo.get_name();
+    if (rateName.endsWith('.js'))
+        rateNames.push(rateName);
+}
+rateNames.sort();
+const rateSource = rateNames.map(rateName => {
+    const [, moduleBytes] = Gio.File.new_for_path(`${rateDir}/${rateName}`).load_contents(null);
+    return new TextDecoder().decode(moduleBytes);
+}).join('\n').replace(/^import .*;\n/gm, '')
+    .replace('export default class', 'class').replace(/^export \{[^}]*\};$/gm, '');const rates = new Function('GObject', 'PanelMenu', 'Extension', 'print',
     `${rateSource}\nreturn {codexBarWithForecastMarkup, codexResetForecastMenuEntries};`)(
     {registerClass: value => value}, {Button: class {}}, class {},
     (...values) => traces.push(values.map(String).join(' ')));

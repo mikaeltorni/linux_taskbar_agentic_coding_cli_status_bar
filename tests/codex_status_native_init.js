@@ -1,9 +1,24 @@
 // Exercise actual GObject initialization without starting a desktop session.
 const Gio = imports.gi.Gio;
 const GObject = imports.gi.GObject;
-const [, bytes] = Gio.File.new_for_path(`${ARGV[0]}/agentic-cli-status@local/extension.js`).load_contents(null);
-const source = new TextDecoder().decode(bytes).replace(/^import .*;$/gm, '').replace('export default class', 'class');
-class Actor {
+// extension.js is a thin entry that imports its sibling modules, so load
+// every top-level .js module of the extension directory (harbor.js stays
+// separate below) and concatenate them in sorted order: extraction markers
+// then search all modules with the same strictness as before.
+const extDir = `${ARGV[0]}/agentic-cli-status@local`;
+const extEnumerator = Gio.File.new_for_path(extDir).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+const extNames = [];
+let extInfo;
+while ((extInfo = extEnumerator.next_file(null)) !== null) {
+    const extName = extInfo.get_name();
+    if (extName.endsWith('.js') && extName !== 'harbor.js')
+        extNames.push(extName);
+}
+extNames.sort();
+const source = extNames.map(extName => {
+    const [, moduleBytes] = Gio.File.new_for_path(`${extDir}/${extName}`).load_contents(null);
+    return new TextDecoder().decode(moduleBytes);
+}).join('\n').replace(/^import .*;$/gm, '').replace('export default class', 'class').replace(/^export \{[^}]*\};$/gm, '');class Actor {
     /** Create an isolated actor.
      * Parameters: self - actor instance; options - actor properties.
      * Returns: None.

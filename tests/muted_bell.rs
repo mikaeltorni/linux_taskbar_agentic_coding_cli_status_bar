@@ -1,6 +1,29 @@
 //! Exercise the restored panel announcement bell without loading GNOME Shell or opening windows.
 use std::{fs, process::Command};
 
+/// Concatenate every acc-model-status extension module in sorted order:
+/// extension.js is a thin entry importing its sibling modules, so source
+/// extraction and substring contracts must search all of them.
+/// Parameters: uuid_dir - extension directory name.
+/// Returns: the joined module sources.
+fn extension_source(uuid_dir: &str) -> String {
+    eprintln!("uuid_dir={uuid_dir}");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(uuid_dir);
+    let mut names: Vec<String> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".js") && name.as_str() != "harbor.js")
+        .collect();
+    names.sort();
+    let joined = names
+        .iter()
+        .map(|name| fs::read_to_string(dir.join(name)).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    eprintln!("{}", joined.len());
+    joined
+}
+
 /// Extract a real extension method for an isolated actor simulation.
 /// Parameters: source - extension text; name - method name.
 /// Returns: complete method source.
@@ -29,7 +52,7 @@ fn method(source: &str, name: &str) -> String {
 #[test]
 fn panel_bell_is_leftmost_and_menu_keeps_announcements_toggle() {
     eprintln!("parameters=none");
-    let source = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/acc-model-status@local/extension.js")).unwrap();
+    let source = extension_source("acc-model-status@local");
     assert!(source.contains("_syncMuteIndicator"), "the panel bar must render the bell indicator");
     assert!(source.contains("_muteButton"), "a mute button actor must live in the panel box");
     assert!(source.contains("ams-mute-button"), "the bell button style must exist");
