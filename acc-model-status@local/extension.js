@@ -2363,6 +2363,7 @@ class AccModelStatusButton extends PanelMenu.Button {
      * Returns: undefined after initialization.
      */
     _init(extension) {
+        print(`this=${typeof this} extension=${extension}`);
         super._init(0.5, 'ACC Model Status');
         print('acc-model-status: confirmed-close native session routing loaded');
         this.track_hover = false;
@@ -2407,6 +2408,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._startWatching();
         this._startWindowWatching();
         this._refresh();
+        print(undefined);
     }
 
     /**
