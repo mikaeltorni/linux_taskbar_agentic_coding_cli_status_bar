@@ -116,14 +116,20 @@ restricted instance has no live console to fail over. Set the floor with
 `acc cx-weekly-floor 5` and remove the saved
 setting with `acc cx-weekly-floor --clear`.
 
-The same red overlay also marks a Codex instance whose 5h window is inside
-the failsafe reserve while that instance supports 5h failover
-(`failover_on_5h`, e.g. `CX2`/`CX3` when their consoles are scheduled to
-hand off on 5h). The reserve mirrors ACC's `low_five_hour` trigger: below 5%
-remaining in the active 5h window with its reset still pending (at exactly
-5% the trigger waits), which includes full exhaustion at 0%. Unlike the
-weekly-restricted tile, a 5h-struck tile stays clickable and keeps its
-failover arrow, because the 5h handoff is exactly what the arrow shows.
+The same red overlay also marks any Codex instance whose 5h window is inside
+the failsafe reserve (below 5% remaining in the active 5h window with its
+reset still pending, including full exhaustion at 0%; at exactly 5% the
+trigger waits), even when `failover_on_5h` is off on that instance. Unlike
+the weekly-restricted tile, a 5h-struck tile stays clickable and keeps its
+failover arrow.
+
+When a Codex instance has reached its 5h failover limit for incoming
+transfers (`failover_on_5h` enabled with ≤ 5% remaining and reset pending),
+left-click cycling skips it as a destination on other tiles. If another tile
+already selected that destination (e.g. `CX1→CX2` or `CX3→CX2`), the bar
+draws a red strikethrough line over the unavailable target and automatically
+appends a redirect to another available Codex instance when one exists
+(preferring the priority account, else the lowest available ID).
 
 Each verified CLI account has its own interactive quota tile. Hover to
 highlight the account, then use one of these gestures:
