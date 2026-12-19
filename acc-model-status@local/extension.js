@@ -2279,7 +2279,7 @@ function updateTaskProgress(widgets, agent) {
     if (widgets.modelLabel) {
         if (category) {
             widgets.modelLabel.use_markup = true;
-            widgets.modelLabel.text = taskCategoryModelMarkup(model, effort, String(category), taskCategoryColor(agent));
+            widgets.modelLabel.text = taskCategoryModelMarkup(model, effort, String(category).toUpperCase(), taskCategoryColor(agent));
         } else {
             widgets.modelLabel.use_markup = false;
             widgets.modelLabel.text = modelDetails;
