@@ -3375,10 +3375,12 @@ class AccModelStatusButton extends PanelMenu.Button {
                         failed(String(stderr || '').trim().split('\n').at(-1) || 'ACC rename failed');
                         return;
                     }
-                    const reported = String(stdout || '').split('\n')
-                        .find(line => line.startsWith('category='));
-                    this._showTaskCategoryNotice(
-                        reported ? reported.slice('category='.length).trim() : '', category != null);
+                    const lines = String(stdout || '').split('\n');
+                    const reported = (lines.find(line => line.startsWith('category=')) || '')
+                        .slice('category='.length).trim();
+                    const source = (lines.find(line => line.startsWith('category_source=')) || '')
+                        .slice('category_source='.length).trim();
+                    this._showTaskCategoryNotice(reported, category, source);
                     this._queueRefresh();
                 } catch (error) {
                     failed(error.message);
@@ -3392,17 +3394,21 @@ class AccModelStatusButton extends PanelMenu.Button {
 
     /** Flash the chosen category briefly at the top-left of the hover popup.
      * Parameters: this - status button; category - resolved category, possibly empty;
-     * manual - whether the user picked it with Alt+number instead of the AI.
+     * manual - the category picked with Alt+number, or null when none was picked;
+     * source - the rename command's category_source (manual, title, ai or fallback).
      * Returns: undefined.
      */
-    _showTaskCategoryNotice(category, manual) {
-        print(`this=${this} category=${category} manual=${manual}`);
+    _showTaskCategoryNotice(category, manual, source = '') {
+        print(`this=${this} category=${category} manual=${manual} source=${source}`);
         const popup = this._taskHoverPopup;
         if (!popup || !category)
             return;
         const color = TASK_CATEGORIES.find(item => item.name === category)?.color || '#cbd5e1';
+        const text = manual ? `Category: ${category}`
+            : source === 'ai' ? `AI picked: ${category}`
+            : `Category: ${category} (from the new title)`;
         const notice = new St.Label({
-            text: manual ? `Category: ${category}` : `AI picked: ${category}`,
+            text,
             style_class: 'ams-task-category-notice',
         });
         notice.set_style(`color: ${color};`);
