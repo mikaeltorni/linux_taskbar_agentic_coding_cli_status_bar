@@ -232,6 +232,40 @@
   padding: 0 4px;
 }
 
+/* Reconfiguring component below the rename entry: Alt+1..9 category picks. */
+.ams-task-category-box {
+  margin-top: 4px;
+}
+
+.ams-task-category-row {
+  spacing: 10px;
+}
+
+.ams-task-category-item {
+  font-size: 0.85em;
+}
+
+.ams-task-category-item.ams-task-category-selected {
+  font-weight: bold;
+  text-decoration: underline;
+}
+
+.ams-task-category-hint {
+  color: #9aa3b2;
+  font-size: 0.8em;
+  margin-top: 2px;
+}
+
+/* Transient chosen-category notice at the popup's top-left corner. */
+.ams-task-category-notice {
+  font-size: 0.85em;
+  font-weight: bold;
+  background-color: rgba(23, 25, 30, 0.9);
+  border-radius: 4px;
+  padding: 2px 6px;
+  margin-bottom: 4px;
+}
+
 .ams-agent-origin {
   color: #9aa3b2;
 }

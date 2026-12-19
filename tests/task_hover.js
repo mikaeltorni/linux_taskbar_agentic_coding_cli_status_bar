@@ -58,6 +58,8 @@ class Stack {
     children = [];
     add_child = child => { child.parent = this; this.children.push(child); };
     insert_child_at_index = (child, index) => { child.parent = this; this.children.splice(index, 0, child); };
+    get_children = () => this.children;
+    destroy = () => { this.destroyed = true; if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); };
 }
 class Scroll {
     set_child = child => { this.child = child; };
@@ -72,8 +74,13 @@ class Label {
         print(`this=${this} properties=${properties}`);
         Object.assign(this, properties);
         this.clutter_text = {};
+        this.classes = new Set(String(this.style_class || '').split(' ').filter(Boolean));
         print(undefined);
     }
+    set_style = style => { this.style = style; };
+    add_style_class_name = name => { this.classes.add(name); };
+    remove_style_class_name = name => { this.classes.delete(name); };
+    destroy = () => { this.destroyed = true; if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); };
 }
 let action = 0, focused = null, exitOk = true;
 const display = {
@@ -112,9 +119,10 @@ const main = {
     popModal: grab => grabs.delete(grab),
     notifyError: (title, error) => errors.push([title, error]),
 };
-const clutter = {ModifierType: {MOD4_MASK: 64, SUPER_MASK: 1 << 26}, ActorAlign: {CENTER: 0}, GrabState: {KEYBOARD: 2},
+const clutter = {ModifierType: {MOD4_MASK: 64, SUPER_MASK: 1 << 26, MOD1_MASK: 8}, ActorAlign: {CENTER: 0}, GrabState: {KEYBOARD: 2},
     EventType: {KEY_PRESS: 1, BUTTON_PRESS: 2}, KEY_Escape: 27, KEY_Return: 13,
-    KEY_KP_Enter: 14, EVENT_STOP: true, EVENT_PROPAGATE: false};
+    KEY_KP_Enter: 14, KEY_1: 49, KEY_2: 50, KEY_3: 51, KEY_4: 52, KEY_5: 53,
+    KEY_6: 54, KEY_7: 55, KEY_8: 56, KEY_9: 57, EVENT_STOP: true, EVENT_PROPAGATE: false};
 const kittyGuides = [];
 const spawn = {SubprocessFlags: {STDOUT_PIPE: 4, STDOUT_SILENCE: 8, STDERR_PIPE: 16, STDERR_SILENCE: 32}, SubprocessLauncher: class {
     setenv = (key, value, overwrite) => { this.state = [key, value, overwrite]; };
@@ -126,7 +134,11 @@ const spawn = {SubprocessFlags: {STDOUT_PIPE: 4, STDOUT_SILENCE: 8, STDERR_PIPE:
         launches.push({argv, state: this.state});
         return {communicate_utf8_async: (_stdin, _cancellable, callback) => callback({
             get_successful: () => exitOk,
-            communicate_utf8_finish: () => [true, '', 'Unknown session'],
+            communicate_utf8_finish: () => [true,
+                argv.includes('--category')
+                    ? `category=${argv[argv.indexOf('--category') + 1]}\ncategory_source=manual\n`
+                    : 'category=feature\ncategory_source=ai\n',
+                exitOk ? '' : 'Unknown session'],
         }, {})};
     };
 }};
@@ -145,10 +157,13 @@ button._sendTaskbarInput = message => inputMessages.push(message);
 button._agentMenuItem = (agent, provider, count, track) => {
     const label = {text: agent.title, visible: true, width: 150};
     const actors = ['phase', label, 'branch'];
+    const content = new Stack();
     const row = {
         insert_child_at_index: (entry, index) => actors.splice(index, 0, entry),
         get_children: () => actors,
+        get_parent: () => content,
     };
+    content.add_child(row);
     label.get_parent = () => row;
     return {agent, provider, count, track, reactive: true, add_style_class_name: () => {},
         _amsTitle: label, actors, destroy() { this.parent.children = this.parent.children.filter(child => child !== this); }};
@@ -199,8 +214,9 @@ const trigger = shortcut => actions.get('accelerator-activated')(display, accele
 const f2 = () => trigger('F2');
 check([...accelerators.keys()].includes('<Super>F2') && [...accelerators.keys()].includes('F3'),
     'the hovered tile owns Super+F2 and committed review F3');
-const key = symbol => stageSignals.get('captured-event')(stage,
-    {type: () => clutter.EventType.KEY_PRESS, get_key_symbol: () => symbol});
+const key = (symbol, state = 0) => stageSignals.get('captured-event')(stage,
+    {type: () => clutter.EventType.KEY_PRESS, get_key_symbol: () => symbol, get_state: () => state});
+const altKey = symbol => key(symbol, clutter.ModifierType.MOD1_MASK);
 check(JSON.parse(inputMessages.at(-1).split('\n')[1]).session_id === 'exact-session',
     'Phrase Automation receives the exact hovered session regardless of window focus');
 trigger('F3');
@@ -281,6 +297,54 @@ check(inputMessages.at(-1) === 'hover\nnull', 'teardown clears Phrase Automation
 
 button._syncTaskHover(cell, agent, provider, 3);
 check(actions.size === 0 && launches.length === 3, 'unregistered tiles do not intercept F2');
+
+// Category reconfiguration: Alt+1..9 row below the rename entry, pick
+// forwarded as --category, chosen category flashed at the popup top-left.
+cell.hover = true;
+exitOk = true;
+button._syncTaskHover(cell, registered, provider, 3);
+f2();
+const titleLabel = popups.at(-1).child.children.at(-1)._amsTitle;
+const renameRow = titleLabel.get_parent();
+const renameContent = renameRow.get_parent();
+const categoryBox = renameContent.children.at(-1);
+check(categoryBox !== renameRow && categoryBox.children.length === 2,
+    'the category row and AI hint sit below the rename entry');
+const [pickerRow, categoryHint] = categoryBox.children;
+check(pickerRow.children.length === 9 && pickerRow.children[0].text === 'Alt+1 feature' &&
+    pickerRow.children[1].text === 'Alt+2 bugfix' && pickerRow.children[8].text === 'Alt+9 other',
+    'all nine changeable categories are listed with their Alt+number hotkeys');
+check(pickerRow.children[1].style.includes('#f87171'), 'category hotkeys use the shared palette colors');
+check(categoryHint.text.includes('AI picks'), 'the hint says the AI picks the category when none is selected');
+check(altKey(clutter.KEY_2) === clutter.EVENT_STOP, 'Alt+2 is consumed by the category picker');
+check(pickerRow.children[1].classes.has('ams-task-category-selected') &&
+    !pickerRow.children[0].classes.has('ams-task-category-selected'), 'the picked hotkey is highlighted');
+check(altKey(clutter.KEY_2) === clutter.EVENT_STOP && !pickerRow.children[1].classes.has('ams-task-category-selected'),
+    'pressing the same Alt+number again clears the pick');
+altKey(clutter.KEY_2);
+focused.text = '- Categorized café';
+key(clutter.KEY_Return);
+check(JSON.stringify(launches.at(-1).argv.slice(1)) === JSON.stringify(
+    ['sessions', 'rename', '--category', 'bugfix', '--', 'exact-session', '- Categorized café']),
+    'the Alt+2 pick is forwarded to the rename command as --category bugfix');
+const pickedNotice = popups.at(-1).child.children[0];
+check(pickedNotice?.classes?.has('ams-task-category-notice') && pickedNotice.text === 'Category: bugfix',
+    'the picked category flashes at the popup top-left');
+runTimers();
+check(pickedNotice.destroyed, 'the category notice disappears after a moment');
+check(renameContent.children.at(-1) !== categoryBox || categoryBox.destroyed, 'the category row leaves with the editor');
+
+f2();
+focused.text = 'Plain rename';
+key(clutter.KEY_Return);
+check(!launches.at(-1).argv.includes('--category'), 'no Alt+number sends no --category (the AI classifies)');
+const aiNotice = popups.at(-1).child.children[0];
+check(aiNotice?.classes?.has('ams-task-category-notice') && aiNotice.text === 'AI picked: feature',
+    'the AI-chosen category reported on stdout flashes at the popup top-left');
+runTimers();
+check(aiNotice.destroyed, 'the AI notice disappears after a moment');
+button._hideTaskHover();
+check(actions.size + stageSignals.size + grabs.size === 0, 'category editor teardown releases keys and modal');
 print('PASS: hover F2, inline title slot, save, cancellation, rejection and cleanup.');
 
 const detail = button._agentMenuItem(registered, provider, 3, false);

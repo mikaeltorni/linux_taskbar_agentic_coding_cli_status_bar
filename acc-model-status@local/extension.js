@@ -71,6 +71,23 @@ const MENU_ACCELERATOR_BACKUP_FILENAME = 'model-status-menu-keybinding-backup.js
 const POLL_SECONDS = 15;
 // Bridge two safety polls if the window title and tracker snapshot update separately.
 const RENAME_MATCH_TIMEOUT_MS = 2 * POLL_SECONDS * 1000;
+// Mirrors TASK_COLORS in linux_agent_command_center scripts/agent_activity_age.py:
+// this order defines the Alt+1..Alt+9 hotkeys in the rename editor below.
+const TASK_CATEGORIES = [
+    {name: 'feature', color: '#4ade80'},
+    {name: 'bugfix', color: '#f87171'},
+    {name: 'docs', color: '#60a5fa'},
+    {name: 'query', color: '#22d3ee'},
+    {name: 'config', color: '#fbbf24'},
+    {name: 'refactor', color: '#c084fc'},
+    {name: 'test', color: '#f472b6'},
+    {name: 'prompt', color: '#2dd4bf'},
+    {name: 'other', color: '#cbd5e1'},
+];
+// Mirrors CATEGORY_AI_HINT in scripts/task_category.py.
+const CATEGORY_AI_HINT = "No Alt+number: AI picks the category from the new title and this session's context";
+/** How long the chosen-category notice stays at the popup's top-left corner. */
+const CATEGORY_NOTICE_MS = 2600;
 /** Payload older than this is rendered dimmed — the monitor is not publishing. */
 const STALE_SECONDS = 180;
 /** Fallback icon for providers this extension ships no artwork for. */
@@ -3120,6 +3137,7 @@ class AccModelStatusButton extends PanelMenu.Button {
             global.stage.disconnect(editor.signal);
             editor.label.visible = true;
             editor.entry.destroy();
+            editor.categoryBox?.destroy();
             editor.popup.reactive = editor.wasReactive;
             Main.popModal(editor.grab);
         }
@@ -3165,6 +3183,10 @@ class AccModelStatusButton extends PanelMenu.Button {
     }
 
     /** Replace the title label with a focused entry in the existing hover row.
+     * Below the entry a category row shows Alt+1..Alt+9 picks; pressing one
+     * selects the category without editing the draft. When none is picked,
+     * ACC's rename command lets the AI classify the new title with the
+     * session's prompt history.
      * Parameters: this - status button; label - current title actor; sessionId - stable ACC session id;
      * clear - whether to open with an empty draft.
      * Returns: undefined.
@@ -3195,15 +3217,54 @@ class AccModelStatusButton extends PanelMenu.Button {
         row.insert_child_at_index(entry, row.get_children().indexOf(label));
         label.visible = false;
         popup.reactive = true;
+        // The reconfiguring component: category hotkeys sit directly below the
+        // rename entry, with the AI-fallback note under them.
+        const categoryBox = new St.BoxLayout({vertical: true, style_class: 'ams-task-category-box'});
+        const categoryRow = new St.BoxLayout({style_class: 'ams-task-category-row'});
+        const categoryItems = TASK_CATEGORIES.map((item, index) => {
+            const tag = new St.Label({
+                text: `Alt+${index + 1} ${item.name}`,
+                style_class: 'ams-task-category-item',
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            tag.set_style(`color: ${item.color};`);
+            categoryRow.add_child(tag);
+            return tag;
+        });
+        const categoryHint = new St.Label({
+            text: CATEGORY_AI_HINT,
+            style_class: 'ams-task-category-hint',
+        });
+        categoryBox.add_child(categoryRow);
+        categoryBox.add_child(categoryHint);
+        const content = row.get_parent();
+        const siblings = content.get_children();
+        content.insert_child_at_index(categoryBox, Math.max(0, siblings.indexOf(row) + 1));
         const signal = global.stage.connect('captured-event', (_stage, event) => {
             if (event.type() === Clutter.EventType.KEY_PRESS) {
                 const key = event.get_key_symbol();
                 if (key === Clutter.KEY_Return || key === Clutter.KEY_KP_Enter) {
-                    this._finishTaskRename(sessionId, entry.get_text());
+                    this._finishTaskRename(sessionId, entry.get_text(), editor.category || null);
                     return Clutter.EVENT_STOP;
                 }
                 if (key === Clutter.KEY_Escape) {
-                    this._finishTaskRename(sessionId, '');
+                    this._finishTaskRename(sessionId, '', null);
+                    return Clutter.EVENT_STOP;
+                }
+                if ((event.get_state() & Clutter.ModifierType.MOD1_MASK) &&
+                    key >= Clutter.KEY_1 && key <= Clutter.KEY_9) {
+                    const index = key - Clutter.KEY_1;
+                    if (index < TASK_CATEGORIES.length) {
+                        const picked = TASK_CATEGORIES[index].name;
+                        editor.category = editor.category === picked ? null : picked;
+                        categoryItems.forEach((tag, tagIndex) => {
+                            if (tagIndex === index && editor.category)
+                                tag.add_style_class_name('ams-task-category-selected');
+                            else
+                                tag.remove_style_class_name('ams-task-category-selected');
+                        });
+                        print(`category=${editor.category}`);
+                    }
                     return Clutter.EVENT_STOP;
                 }
             } else if (event.type() === Clutter.EventType.BUTTON_PRESS) {
@@ -3215,18 +3276,19 @@ class AccModelStatusButton extends PanelMenu.Button {
             }
             return Clutter.EVENT_PROPAGATE;
         });
-        Object.assign(editor, {grab, signal, entry, label, popup, wasReactive});
+        Object.assign(editor, {grab, signal, entry, label, popup, wasReactive, categoryBox, categoryItems, category: null});
         entry.clutter_text.grab_key_focus();
         entry.clutter_text.set_selection(0, -1);
         print(undefined);
     }
 
     /** Restore the hover title and send any draft to ACC with its live window association.
-     * Parameters: this - status button; sessionId - stable ACC id; draft - submitted title or empty on cancel.
+     * Parameters: this - status button; sessionId - stable ACC id; draft - submitted title or empty on cancel;
+     * category - category picked with Alt+1..Alt+9, or null to let the AI classify the draft.
      * Returns: undefined.
      */
-    _finishTaskRename(sessionId, draft) {
-        print(`this=${this} sessionId=${sessionId} draft=${draft}`);
+    _finishTaskRename(sessionId, draft, category = null) {
+        print(`this=${this} sessionId=${sessionId} draft=${draft} category=${category}`);
         const {label, sequence} = this._taskRenameBinding;
         const submit = Boolean(draft.trim());
         if (submit && sequence !== undefined) {
@@ -3241,16 +3303,20 @@ class AccModelStatusButton extends PanelMenu.Button {
         else
             this._publishTaskHotkeyTarget();
         if (submit)
-            this._renameTask(sessionId, draft);
+            this._renameTask(sessionId, draft, category);
         print(undefined);
     }
 
     /** Run ACC's public session rename command and report failures.
-     * Parameters: this - status button; sessionId - stable ACC id; draft - submitted title.
+     * The resolved category is read back from stdout so the hover popup can
+     * flash it at its top-left corner, whether it was picked with Alt+number
+     * or chosen by the AI.
+     * Parameters: this - status button; sessionId - stable ACC id; draft - submitted title;
+     * category - picked category or null for the AI classification.
      * Returns: undefined.
      */
-    _renameTask(sessionId, draft) {
-        print(`this=${this} sessionId=${sessionId} draft=${draft}`);
+    _renameTask(sessionId, draft, category = null) {
+        print(`this=${this} sessionId=${sessionId} draft=${draft} category=${category}`);
         const acc = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'agent-command-center']);
         const claim = this._taskRenameWindows?.get(sessionId);
         const failed = message => {
@@ -3261,17 +3327,26 @@ class AccModelStatusButton extends PanelMenu.Button {
         };
         try {
             const launcher = new Gio.SubprocessLauncher({
-                flags: Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE,
+                flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE,
             });
             launcher.setenv(STATE_DIR_ENV, this._file.get_parent().get_path(), true);
-            const child = launcher.spawnv([acc, 'sessions', 'rename', '--', sessionId, draft]);
+            const argv = [acc, 'sessions', 'rename'];
+            if (category)
+                argv.push('--category', category);
+            argv.push('--', sessionId, draft);
+            const child = launcher.spawnv(argv);
             child.communicate_utf8_async(null, null, (process, result) => {
                 try {
-                    const [, , stderr] = process.communicate_utf8_finish(result);
-                    if (!process.get_successful())
+                    const [success, stdout, stderr] = process.communicate_utf8_finish(result);
+                    if (!process.get_successful()) {
                         failed(String(stderr || '').trim().split('\n').at(-1) || 'ACC rename failed');
-                    else
-                        this._queueRefresh();
+                        return;
+                    }
+                    const reported = String(stdout || '').split('\n')
+                        .find(line => line.startsWith('category='));
+                    this._showTaskCategoryNotice(
+                        reported ? reported.slice('category='.length).trim() : '', category != null);
+                    this._queueRefresh();
                 } catch (error) {
                     failed(error.message);
                 }
@@ -3279,6 +3354,30 @@ class AccModelStatusButton extends PanelMenu.Button {
         } catch (error) {
             failed(error.message);
         }
+        print(undefined);
+    }
+
+    /** Flash the chosen category briefly at the top-left of the hover popup.
+     * Parameters: this - status button; category - resolved category, possibly empty;
+     * manual - whether the user picked it with Alt+number instead of the AI.
+     * Returns: undefined.
+     */
+    _showTaskCategoryNotice(category, manual) {
+        print(`this=${this} category=${category} manual=${manual}`);
+        const popup = this._taskHoverPopup;
+        if (!popup || !category)
+            return;
+        const color = TASK_CATEGORIES.find(item => item.name === category)?.color || '#cbd5e1';
+        const notice = new St.Label({
+            text: manual ? `Category: ${category}` : `AI picked: ${category}`,
+            style_class: 'ams-task-category-notice',
+        });
+        notice.set_style(`color: ${color};`);
+        popup.bin.get_child().insert_child_at_index(notice, 0);
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, CATEGORY_NOTICE_MS, () => {
+            notice.destroy();
+            return GLib.SOURCE_REMOVE;
+        });
         print(undefined);
     }
 
