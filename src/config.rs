@@ -25,6 +25,7 @@ pub const CLI_IDS: &[&str] = &[
     "claude_code",
     "grok",
     "opencode_go",
+    "opencode_free",
     "openrouter",
     "cursor",
     "vibe",
@@ -41,6 +42,10 @@ pub const MIN_CLAUDE_ENDPOINT_INTERVAL_SECONDS: i64 = 60;
 
 pub const OPENCODE_GO_FETCH_MIN_INTERVAL_SECONDS: i64 = 300;
 pub const MIN_OPENCODE_GO_FETCH_INTERVAL_SECONDS: i64 = 300;
+
+/// The free-tier reading is a local file Agent Command Center rewrites, so a
+/// short throttle is enough to avoid re-reading it on every 5 s poll tick.
+pub const OPENCODE_FREE_READ_MIN_INTERVAL_SECONDS: i64 = 5;
 
 pub const OPENROUTER_FETCH_MIN_INTERVAL_SECONDS: i64 = 60;
 pub const MIN_OPENROUTER_FETCH_INTERVAL_SECONDS: i64 = 60;
@@ -125,6 +130,14 @@ pub fn default_config() -> Value {
                 "source": "auto",
                 "stale_after_seconds": 1800,
                 "fetch_min_interval_seconds": OPENCODE_GO_FETCH_MIN_INTERVAL_SECONDS,
+            },
+            // Default-on: the free-tier reading is a local file published by
+            // Agent Command Center, so it costs no quota and no network. When
+            // free tier is detected, the opencode_go segment yields to this one.
+            "opencode_free": {
+                "enabled": true,
+                "source": "auto",
+                "stale_after_seconds": 300,
             },
             // Opt-in: OpenRouter needs a management API key and a chosen
             // model slug, so the OR segment stays off (and hidden) until the
@@ -604,7 +617,7 @@ mod tests {
         let _sandbox = Sandbox::new();
         let cfg = load_config(None);
         assert_eq!(cfg["poll_interval_seconds"], json!(5));
-        let default_on = ["codex", "antigravity"];
+        let default_on = ["codex", "antigravity", "opencode_free"];
         for cli in CLI_IDS {
             let enabled = cfg["clis"][cli]["enabled"].as_bool().unwrap();
             assert_eq!(enabled, default_on.contains(cli), "{cli}");
@@ -730,6 +743,15 @@ mod tests {
             load_config(None)["clis"]["opencode_go"]["enabled"],
             json!(false)
         );
+    }
+
+    #[test]
+    fn opencode_free_is_enabled_by_default_with_auto_source() {
+        let _sandbox = Sandbox::new();
+        let cfg = load_config(None);
+        assert_eq!(cfg["clis"]["opencode_free"]["enabled"], json!(true));
+        assert_eq!(cfg["clis"]["opencode_free"]["source"], json!("auto"));
+        assert_eq!(cfg["clis"]["opencode_free"]["stale_after_seconds"], json!(300));
     }
 
     #[test]

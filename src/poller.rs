@@ -15,7 +15,7 @@ use crate::collectors::openrouter::OpenRouterFetch;
 use crate::collectors::{
     codex_home_authenticated, codex_status_send_failed, collect_claude, collect_codex_accounts,
     collect_codex_reset_forecast, collect_cursor, collect_grok, collect_opencode_go,
-    collect_antigravity, collect_openrouter, collect_vibe, load_codex_account_registry, parse_pane, selected_codex_home,
+    collect_antigravity, collect_opencode_free, collect_openrouter, collect_vibe, load_codex_account_registry, parse_pane, selected_codex_home,
 };
 use crate::config::{
     load_config, slash_command, state_dir, CLI_IDS, CODEX_RESET_FORECAST_STALE_AFTER_SECONDS,
@@ -400,6 +400,12 @@ fn collect_headless(
                         .map(|v| v as f64)
                 }),
             hooks.http.as_deref(),
+        ),
+        "opencode_free" => collect_opencode_free(
+            home,
+            last,
+            Some(now),
+            config_seconds(cli_config, "read_min_interval_seconds"),
         ),
         "openrouter" => collect_openrouter(
             home,
@@ -1558,6 +1564,17 @@ pub fn poll_once(
         }
         status["clis"][cli_id] = snapshot;
     }
+    // Free-tier detection: when ACC's local OpenCode reading reports the free
+    // tier with verified usage, the subscription-era opencode_go segment
+    // yields to the custom opencode_free segment instead of showing stale
+    // workspace-page data.
+    if status["clis"]["opencode_free"]["free_tier"] == true
+        && status["clis"]["opencode_free"]["available"] == true
+        && status["clis"]["opencode_go"]["enabled"] == true
+    {
+        status["clis"]["opencode_go"]["available"] = json!(false);
+        status["clis"]["opencode_go"]["superseded_by"] = json!("opencode_free");
+    }
     status["codex_reset_forecast"] =
         poll_codex_reset_forecast(&config, previous, home, now, headless_refresh_worker, hooks);
     write_status(&status, home);
@@ -2395,6 +2412,81 @@ printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{
         assert_eq!(provider["windows"][0]["used_percent"], json!(25.0));
         assert_eq!(provider["windows"][1]["label"], json!("week"));
         assert_eq!(provider["windows"][1]["used_percent"], json!(50.0));
+        println!("()");
+    }
+
+    /// Publish the ACC-written free-tier reading and yield the Go segment to it.
+    /// Parameters: none.
+    /// Returns: () after checking both CLI entries in the status document.
+    #[test]
+    fn poll_once_publishes_opencode_free_and_suppresses_opencode_go_when_free_tier() {
+        println!("parameters=none");
+        let sandbox = Sandbox::new();
+        configure(false);
+        let mut config = load_config(None);
+        config["clis"]["opencode_go"]["enabled"] = json!(true);
+        save_config(&config, None).unwrap();
+        let dir = crate::config::state_dir(Some(&sandbox.home));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("opencode_free.json"),
+            json!({
+                "free_tier": true,
+                "checked_at": NOW,
+                "window_kind": "daily-24h",
+                "requests_cap": 200,
+                "requests_used": 150,
+                "resets_at": (NOW + 3600.0) as i64,
+                "tokens_today": 2_800_000,
+                "tokens_yesterday": 1_300_000,
+                "tokens_left_estimate": 520_000,
+                "detail_lines": ["window: 24h daily (free tier), not the 5h rolling Go window"]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let status = poll_once(Some(&sandbox.home), None, Some(NOW), None, None, &PollHooks::default());
+        let free = &status["clis"]["opencode_free"];
+        assert_eq!(free["enabled"], json!(true));
+        assert_eq!(free["available"], json!(true));
+        assert_eq!(free["free_tier"], json!(true));
+        assert_eq!(free["windows"][0]["label"], json!("24h"));
+        assert_eq!(free["windows"][0]["used_percent"], json!(75.0));
+        assert_eq!(free["windows"][0]["estimated"], json!(true));
+        assert_eq!(free["windows"][0]["resets_at"], json!((NOW + 3600.0) as i64));
+        assert_eq!(
+            status["clis"]["opencode_go"]["available"],
+            json!(false)
+        );
+        assert_eq!(
+            status["clis"]["opencode_go"]["superseded_by"],
+            json!("opencode_free")
+        );
+        println!("()");
+    }
+
+    /// A paid (non-free) reading must not suppress the subscription Go segment.
+    /// Parameters: none.
+    /// Returns: () after checking that no supersede marker is published.
+    #[test]
+    fn poll_once_keeps_opencode_go_when_not_free_tier() {
+        println!("parameters=none");
+        let sandbox = Sandbox::new();
+        configure(false);
+        let mut config = load_config(None);
+        config["clis"]["opencode_go"]["enabled"] = json!(true);
+        save_config(&config, None).unwrap();
+        let dir = crate::config::state_dir(Some(&sandbox.home));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("opencode_free.json"),
+            json!({"free_tier": false, "checked_at": NOW}).to_string(),
+        )
+        .unwrap();
+        let status = poll_once(Some(&sandbox.home), None, Some(NOW), None, None, &PollHooks::default());
+        assert_eq!(status["clis"]["opencode_free"]["free_tier"], json!(false));
+        assert_eq!(status["clis"]["opencode_free"]["available"], json!(false));
+        assert!(status["clis"]["opencode_go"].get("superseded_by").is_none());
         println!("()");
     }
 

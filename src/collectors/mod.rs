@@ -14,6 +14,7 @@ pub mod codex_reset_credits;
 pub mod codex_reset_forecast;
 pub mod cursor;
 pub mod grok;
+pub mod opencode_free;
 pub mod opencode_go;
 pub mod openrouter;
 pub mod pane;
@@ -30,6 +31,7 @@ pub use codex_reset_forecast::{
 };
 pub use cursor::{collect_cursor, parse_dashboard_payloads, parse_spending_page};
 pub use grok::collect_grok;
+pub use opencode_free::collect_opencode_free;
 pub use opencode_go::collect_opencode_go;
 pub use openrouter::collect_openrouter;
 pub use pane::{codex_status_send_failed, parse_pane};
