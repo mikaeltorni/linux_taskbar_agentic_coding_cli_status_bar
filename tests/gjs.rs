@@ -14,6 +14,51 @@ fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// Concatenate every extension module in sorted order: extension.js is a thin
+/// entry importing its sibling modules, so source extraction and substring
+/// contracts must search all of them (harbor.js stays separately loadable).
+/// Parameters: uuid_dir - extension directory name, e.g. "acc-model-status@local".
+/// Returns: the joined module sources.
+/// Concatenate every shipped lib/*.sh module: lib/status_setup.sh is a thin
+/// entry sourcing its focused siblings, so installer contracts search them all.
+/// Parameters: none.
+/// Returns: the joined lib module sources.
+fn lib_sources() -> String {
+    println!("parameters=none");
+    let lib = repo_root().join("lib");
+    let mut names: Vec<String> = fs::read_dir(&lib)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".sh"))
+        .collect();
+    names.sort();
+    let joined = names
+        .iter()
+        .map(|name| fs::read_to_string(lib.join(name)).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    println!("{}", joined.len());
+    joined
+}
+
+fn extension_source(uuid_dir: &str) -> String {
+    println!("uuid_dir={uuid_dir}");
+    let dir = repo_root().join(uuid_dir);
+    let mut names: Vec<String> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".js") && name.as_str() != "harbor.js")
+        .collect();
+    names.sort();
+    let joined = names
+        .iter()
+        .map(|name| fs::read_to_string(dir.join(name)).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    println!("{}", joined.len());
+    joined
+}
+
 fn extract_function(source: &str, name: &str) -> String {
     let needle = format!("function {name}(");
     let start = source
@@ -194,12 +239,7 @@ fn agentic_results() -> Option<Value> {
         println!("None");
         return None;
     }
-    let source = fs::read_to_string(
-        repo_root()
-            .join("agentic-cli-status@local")
-            .join("extension.js"),
-    )
-    .unwrap();
+    let source = extension_source("agentic-cli-status@local");
     let constants = [
         "GRADIENT_FULL_RGB",
         "GRADIENT_MID_RGB",
@@ -230,6 +270,8 @@ fn agentic_results() -> Option<Value> {
         "creditDetailText",
         "windowGroupPrefix",
         "segmentMarkup",
+        "exhaustedWindowGroups",
+        "segmentWindowPart",
         "lunaReserveWindow",
         "codexLunaReserveWindow",
         "lunaReserveMarkup",
@@ -609,12 +651,7 @@ fn gradient_and_segments() {
     assert!(month.contains("<span foreground=\"#ff0000\">3 Aug</span>"));
     assert_eq!(js["monthly_reset_date"], "3 Aug");
     assert_eq!(js["monthly_details_reset"], " — resets 3 Aug");
-    let source = fs::read_to_string(
-        repo_root()
-            .join("agentic-cli-status@local")
-            .join("extension.js"),
-    )
-    .unwrap();
+    let source = extension_source("agentic-cli-status@local");
     let percent_markup = extract_function(&source, "forecastPercentMarkup");
     assert!(
         percent_markup.contains("percentColor("),
@@ -807,12 +844,7 @@ fn codex_failover_click_tiles() {
     assert_eq!(js["mod1_mask_const"], serde_json::json!(8));
     assert_eq!(js["failover_subcommand_const"], "codex-failover-click");
     assert_eq!(js["poller_bin_const"], "agentic-cli-status");
-    let source = fs::read_to_string(
-        repo_root()
-            .join("agentic-cli-status@local")
-            .join("extension.js"),
-    )
-    .unwrap();
+    let source = extension_source("agentic-cli-status@local");
     assert!(source.contains("handlePanelClick(event)"));
     assert!(source.contains("global.stage.connect('captured-event'"));
     assert!(source.contains("global.stage.get_event_actor(event)"));
@@ -839,7 +871,7 @@ fn codex_failover_click_tiles() {
 fn cx_priority_tile_rendering() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let method = extract_method(
         &source.replace("\n  _renderCodexTiles(", "\n    _renderCodexTiles("),
         "_renderCodexTiles",
@@ -913,7 +945,7 @@ fn cx_priority_tile_rendering() {
 fn five_hour_strike_marks_any_low_5h_instance() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let method = extract_method(
         &source.replace("\n  _renderCodexTiles(", "\n    _renderCodexTiles("),
         "_renderCodexTiles",
@@ -1012,7 +1044,7 @@ fn five_hour_strike_marks_any_low_5h_instance() {
 fn five_hour_limited_failover_target_is_struck_and_redirected() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let helpers = [
         "resetPassed",
         "percentLeft",
@@ -1029,6 +1061,8 @@ fn five_hour_limited_failover_target_is_struck_and_redirected() {
         "lunaReserveMarkup",
         "windowGroupPrefix",
         "segmentMarkup",
+        "exhaustedWindowGroups",
+        "segmentWindowPart",
         "codexInstanceTileMarkup",
     ]
     .iter()
@@ -1132,8 +1166,14 @@ fn five_hour_limited_failover_target_is_struck_and_redirected() {
 fn usage_panel_separates_visible_forecast_accounts_and_providers() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let render = extract_method(&source, "render");
+    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment",
+        "appendCodexInstanceMenuSections", "cliMenuTitle"]
+        .iter()
+        .map(|name| extract_function(&source, name))
+        .collect::<Vec<_>>()
+        .join("\n");
     let render_tiles = extract_method(
         &source.replace("\n  _renderCodexTiles(", "\n    _renderCodexTiles("),
         "_renderCodexTiles",
@@ -1166,6 +1206,7 @@ fn usage_panel_separates_visible_forecast_accounts_and_providers() {
         const verifiedCodexSnapshot = snapshot => hasVerifiedUsage(snapshot) ? snapshot : null;
         const updateCodexWindowTracking = () => {{}};
         const segmentMarkup = (tag, snapshot) => tag + ' ' + snapshot.left;
+        {render_helpers}
         class Button {{ {render} {render_tiles} }}
         const button = new Button();
         button._codexTracking = new Map();
@@ -1231,7 +1272,7 @@ fn usage_panel_separates_visible_forecast_accounts_and_providers() {
 fn codex_failover_panel_click_routing() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let method = extract_method(&source, "handlePanelClick");
     let helpers = ["codexInstanceIdAtX"]
         .iter()
@@ -1376,12 +1417,7 @@ fn model_status_entries_sort_workspaces_and_monitor_rows() {
         eprintln!("gjs not installed; skipping");
         return;
     }
-    let source = fs::read_to_string(
-        repo_root()
-            .join("acc-model-status@local")
-            .join("extension.js"),
-    )
-    .unwrap();
+    let source = extension_source("acc-model-status@local");
     let snippets = vec![
         extract_function(&source, "monitorSortValue"),
         extract_function(&source, "workspaceSortValue"),
@@ -1432,12 +1468,7 @@ fn model_status_menu_shortcut_binding_is_reserved_and_restored() {
         eprintln!("gjs not installed; skipping");
         return;
     }
-    let source = fs::read_to_string(
-        repo_root()
-            .join("acc-model-status@local")
-            .join("extension.js"),
-    )
-    .unwrap();
+    let source = extension_source("acc-model-status@local");
     let snippets = vec![
         extract_constant(&source, "AGENT_STATUS_MENU_ACCELERATORS"),
         extract_function(&source, "agentStatusMenuShortcutBindings"),
@@ -1496,12 +1527,7 @@ fn model_status_agent_search_filter_matches_title_provider_and_identity() {
         println!("None");
         return;
     }
-    let source = fs::read_to_string(
-        repo_root()
-            .join("acc-model-status@local")
-            .join("extension.js"),
-    )
-    .unwrap();
+    let source = extension_source("acc-model-status@local");
     let snippets = vec![
         extract_function(&source, "agentSearchHaystack"),
         extract_function(&source, "parseAgentSearchQuery"),
@@ -1564,12 +1590,7 @@ fn model_status_agent_search_matches_corner_window_id() {
         println!("None");
         return;
     }
-    let source = fs::read_to_string(
-        repo_root()
-            .join("acc-model-status@local")
-            .join("extension.js"),
-    )
-    .unwrap();
+    let source = extension_source("acc-model-status@local");
     let snippets = vec![
         extract_function(&source, "agentSearchHaystack"),
         extract_function(&source, "parseAgentSearchQuery"),
@@ -1637,7 +1658,7 @@ fn taskbar_permanent_window_ids_join_rows_by_identity() {
         "gjs is required for taskbar permanent window id checks"
     );
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let names = [
         "readPermanentWindowIds",
         "windowDisplayIndexEntry",
@@ -1695,7 +1716,7 @@ emit(JSON.stringify({passed: true}));
 #[test]
 fn model_status_omits_session_worktree_mark() {
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     assert!(
         !source.contains("worktree_mark"),
         "agent status taskbar must not render the session worktree mark"
@@ -1713,7 +1734,7 @@ fn model_status_omits_session_worktree_mark() {
 #[test]
 fn panel_shows_only_rate_chips_and_merged_total() {
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let empty = extract_method(&source, "_renderEmpty");
     let rates = extract_method(&source, "_renderPanelHarnessRates");
     let total = extract_method(&source, "_renderTotalCount");
@@ -1784,7 +1805,7 @@ fn rate_history_peak_average_colors_chips() {
     println!("parameters=none");
     assert!(gjs_available(), "gjs is required for rate history checks");
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let snippets = vec![
         extract_constant(&source, "RATE_WINDOW_MS"),
         extract_function(&source, "panelHarnessRateRows"),
@@ -1864,12 +1885,7 @@ fn workspace_attention_badges() {
         println!("None");
         return;
     }
-    let source = fs::read_to_string(
-        repo_root()
-            .join("acc-model-status@local")
-            .join("extension.js"),
-    )
-    .unwrap();
+    let source = extension_source("acc-model-status@local");
     let payload = r#"
 const PAYLOAD = {providers: [
   {kind: 'claude', agents: [
@@ -1932,7 +1948,7 @@ fn finished_agent_glows_until_its_terminal_is_focused() {
         return;
     }
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let js = run_gjs(
         &[
             extract_function(&source, "unreadCompletionCount"),
@@ -2016,7 +2032,7 @@ fn confirmed_completions_do_not_rearm_after_redraw_or_state_loss() {
         return;
     }
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let js = run_gjs(
         &[extract_function(&source, "unreadCompletionCount")],
         r#"
@@ -2101,7 +2117,7 @@ fn unread_completion_acknowledgement_survives_shell_reload() {
         return;
     }
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("model-status-unread.json");
     let path_json = serde_json::to_string(&path.to_string_lossy().to_string()).unwrap();
@@ -2139,12 +2155,7 @@ fn live_agent_badge_is_elapsed_clock_not_running() {
         eprintln!("gjs not installed; skipping");
         return;
     }
-    let source = fs::read_to_string(
-        repo_root()
-            .join("acc-model-status@local")
-            .join("extension.js"),
-    )
-    .unwrap();
+    let source = extension_source("acc-model-status@local");
     let snippets = vec![
         extract_const_block(&source, "PHASE_COLORS"),
         extract_function(&source, "phaseColor"),
@@ -2211,12 +2222,7 @@ fn harness_rate_strip_formats_counts_and_na() {
         eprintln!("gjs not installed; skipping");
         return;
     }
-    let source = fs::read_to_string(
-        repo_root()
-            .join("acc-model-status@local")
-            .join("extension.js"),
-    )
-    .unwrap();
+    let source = extension_source("acc-model-status@local");
     let snippets = vec![
         extract_function(&source, "formatCompactTokens"),
         extract_function(&source, "formatHarnessRateText"),
@@ -2346,7 +2352,7 @@ fn model_status_extension_contract() {
     println!("parameters=none");
     let root = repo_root();
     let ext = root.join("acc-model-status@local");
-    let js = fs::read_to_string(ext.join("extension.js")).unwrap();
+    let js = extension_source("acc-model-status@local");
     let code = code_only(&js);
     assert!(code.contains("model_status_bar.json"));
     assert!(code.contains("CODEX_AGENT_TRACKER_STATE_DIR"));
@@ -2361,7 +2367,7 @@ fn model_status_extension_contract() {
     assert_eq!(metadata["uuid"], "acc-model-status@local");
     let install = fs::read_to_string(root.join("install.sh")).unwrap();
     assert!(install.contains("MODEL_STATUS_UUID=\"acc-model-status@local\""));
-    let setup = fs::read_to_string(root.join("lib").join("status_setup.sh")).unwrap();
+    let setup = lib_sources();
     assert!(setup.contains("ACS_MODEL_STATUS_FILES"));
     let components = fs::read_to_string(root.join("installer").join("components.sh")).unwrap();
     assert!(components.contains("model_status_bar|"));
@@ -2372,9 +2378,9 @@ fn model_status_extension_contract() {
 #[test]
 fn model_status_codex_instance_label_matches_taskbar_identity_colors() {
     let model =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let taskbar =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     for name in ["INSTANCE_TAG_FIRST_RGB", "INSTANCE_TAG_LAST_RGB"] {
         assert_eq!(
             extract_constant(&model, name),
@@ -2417,7 +2423,7 @@ fn model_status_codex_instance_label_matches_taskbar_identity_colors() {
 fn model_status_menu_keeps_click_targets_until_closed() {
     println!("parameters=none");
     let model =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let methods = ["_init", "_refresh", "_queueRefresh", "_hideTaskHover"]
         .map(|name| extract_method(&model, name))
         .join("\n");
@@ -2517,7 +2523,7 @@ emit(JSON.stringify(snapshots));
 fn model_status_menu_rows_focus_their_displayed_windows() {
     println!("parameters=none");
     let model =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let menu = extract_method(&model, "_agentMenuItem");
     let item = format!("const menuBuilder = {{ {} }};", menu);
     let stubs = r#"
@@ -2550,6 +2556,7 @@ function agentPhaseBadgeColor() { return '#fff'; }
             extract_function(&model, "sessionContextPresentation"),
             extract_function(&model, "updateTaskProgress"),
             extract_function(&model, "buildTaskProgressLayer"),
+            agent_menu_helpers(&model),
             extension,
         ],
         r#"
@@ -2612,7 +2619,7 @@ print(JSON.stringify({
 fn model_status_menu_rows_show_permanent_window_id() {
     println!("parameters=none");
     let model =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let menu = extract_method(&model, "_agentMenuItem");
     let item = format!("const menuBuilder = {{ {} }};", menu);
     let stubs = r#"
@@ -2644,6 +2651,7 @@ function agentPhaseBadgeColor() { return '#fff'; }
             extract_function(&model, "sessionContextPresentation"),
             extract_function(&model, "updateTaskProgress"),
             extract_function(&model, "buildTaskProgressLayer"),
+            agent_menu_helpers(&model),
             extension,
         ],
         r#"
@@ -2710,12 +2718,7 @@ fn opt_in_clis_stay_off_the_bar_until_enabled() {
     // A non-boolean value is not an opt-in.
     assert_eq!(js["cold_start_garbage"]["openrouter"], false);
 
-    let source = fs::read_to_string(
-        repo_root()
-            .join("agentic-cli-status@local")
-            .join("extension.js"),
-    )
-    .unwrap();
+    let source = extension_source("agentic-cli-status@local");
     let code = code_only(&source);
     // The waiting-for-poller branch consults the config instead of painting a
     // placeholder for every known CLI.
@@ -2752,7 +2755,7 @@ fn installer_delegates_readonly_routing() {
 #[test]
 fn model_status_task_progress_validates_payload() {
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let js = run_gjs(
         &[extract_function(&source, "taskProgressValue")],
         r#"
@@ -2769,6 +2772,20 @@ print(JSON.stringify(inputs.map(taskProgressValue)));
         js,
         serde_json::json!([null, null, null, null, 0, 1, 0, 0.25, null, null, 0.5])
     );
+}
+
+/// Extract the _agentMenuItem row-builder helpers called from the method body.
+/// Parameters: source - concatenated extension sources.
+/// Returns: the joined helper declarations.
+fn agent_menu_helpers(source: &str) -> String {
+    println!("parameters=none");
+    let joined = ["newAgentMenuItem", "appendAgentOrigin", "appendAgentEstimate", "finishAgentMenuRow"]
+        .iter()
+        .map(|name| extract_function(source, name))
+        .collect::<Vec<_>>()
+        .join("\n");
+    println!("{}", joined.len());
+    joined
 }
 
 fn task_progress_stubs() -> String {
@@ -2801,7 +2818,7 @@ function agentPhaseBadgeColor() { return '#fff'; }
 #[test]
 fn model_status_task_progress_layer_updates_in_place() {
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let snippets = vec![
         task_progress_stubs(),
         extract_function(&source, "taskProgressValue"),
@@ -2851,7 +2868,7 @@ print(JSON.stringify({before, resized, done, read, resumed, missingHidden: !widg
 #[test]
 fn model_status_open_menu_progress_refresh_keeps_actor_identity() {
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let method = extract_method(&source, "_updateTaskRows");
     let snippets = vec![
         task_progress_stubs(),
@@ -2891,7 +2908,7 @@ print(JSON.stringify({width, hidden: !widgets.track.visible, glow: item.styles.i
 fn model_status_segmented_task_background() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let js = run_gjs(
         &[extract_function(&source, "taskProgressRectangles")],
         r#"
@@ -2931,7 +2948,7 @@ print(JSON.stringify({colors: rects.map(r => r.color), alphas: rects.map(r => r.
 #[test]
 fn model_status_segmented_actors_resize_and_retain_click_target() {
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let snippets = vec![
         task_progress_stubs(),
         extract_function(&source, "taskProgressValue"),
@@ -2980,7 +2997,7 @@ print(JSON.stringify({initial, resize, changed, shrunk,
 #[test]
 fn model_status_active_segment_flashes_white_and_keeps_phase_hue() {
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let snippets = vec![
         task_progress_stubs(),
         extract_function(&source, "panelProgressWave"),
@@ -3032,7 +3049,7 @@ print(JSON.stringify({base, flash, rest, cleared,
 #[test]
 fn model_status_compact_workflow_count_precedes_timer() {
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let snippets = [
         extract_function(&source, "formatRunTimer"),
         extract_function(&source, "modelCapacityElapsed"),
@@ -3081,7 +3098,7 @@ print(JSON.stringify({text, tick, bad, zero, full, queued, waiting, done, unread
 fn model_status_estimate_is_right_of_summary_and_refreshes_in_place() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let menu = format!(
         "const builder = {{ {} }};",
         extract_method(&source, "_agentMenuItem")
@@ -3104,6 +3121,7 @@ function codexInstanceLabel() { return null; }
         extract_function(&source, "sessionContextPresentation"),
         extract_function(&source, "updateTaskProgress"),
         extract_function(&source, "buildTaskProgressLayer"),
+        agent_menu_helpers(&source),
         menu,
     ];
     let js = run_gjs(
@@ -3148,7 +3166,7 @@ print(JSON.stringify({initial, refreshed, idle, states, waiting, same: actor ===
 fn panel_refresh_has_no_trailing_estimate() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let estimate_method = if source.contains("\n    _updatePanelTaskEstimate(") {
         format!(", {}", extract_method(&source, "_updatePanelTaskEstimate"))
     } else {
@@ -3245,7 +3263,7 @@ fn taskbar_window_position_ids_order_rows() {
         "gjs is required for taskbar window ordering checks"
     );
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let names = [
         "readWindowDisplayIds",
         "windowDisplayIndexEntry",
@@ -3321,7 +3339,7 @@ fn taskbar_monitor_separators_are_workspace_local() {
     println!("parameters=none");
     assert!(gjs_available(), "gjs is required for taskbar render checks");
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let names = [
         "monitorSortValue",
         "workspaceSortValue",
@@ -3434,12 +3452,7 @@ emit(JSON.stringify({groups, removedRules, expands: drawings.map(area => area.x_
 #[test]
 fn status_menu_hotkeys_remain_available_when_open() {
     println!("parameters=none");
-    let source = fs::read_to_string(
-        repo_root()
-            .join("acc-model-status@local")
-            .join("extension.js"),
-    )
-    .unwrap();
+    let source = extension_source("acc-model-status@local");
     let helper = extract_function(&source, "setStatusMenuActionMode");
     let result = run_gjs(
         &[helper],
@@ -3477,7 +3490,7 @@ globalThis.print(JSON.stringify({openMode, closedMode: manager._grabParams.actio
 fn taskbar_dashed_separator_paints_full_allocated_width() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let result = run_gjs(
         &[extract_function(&source, "paintMonitorSeparator")],
         r#"
@@ -3524,7 +3537,7 @@ fn codex_full_window_flashes_only_for_advancing_reset() {
     println!("parameters=none");
     assert!(gjs_available(), "gjs is required");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let mut snippets: Vec<String> = [
         "GRADIENT_FULL_RGB",
         "GRADIENT_MID_RGB",
@@ -3551,10 +3564,15 @@ fn codex_full_window_flashes_only_for_advancing_reset() {
             "creditBlocked",
             "windowGroupPrefix",
             "segmentMarkup",
+            "exhaustedWindowGroups",
+            "segmentWindowPart",
             "lunaReserveWindow",
             "codexLunaReserveWindow",
             "lunaReserveMarkup",
             "updateCodexWindowTracking",
+            "codexWindowCandidates",
+            "applyCodexWindowCandidate",
+            "pruneCodexTracking",
             "codexBarMarkup",
             "codexInstanceTileMarkup",
             "failoverTagText",
@@ -3728,7 +3746,7 @@ fn codex_full_window_flashes_only_for_advancing_reset() {
 fn codex_flash_timer_starts_refreshes_and_stops() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let methods = [
         extract_method(&source, "_syncCodexFlash"),
         extract_method(&source, "stopCodexFlash"),
@@ -3795,14 +3813,19 @@ fn codex_flash_timer_starts_refreshes_and_stops() {
 fn codex_flash_is_connected_to_status_rendering() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let method = format!(
         "{}\nclass Button {{ {} }}",
         format!(
-            "{}\n{}\n{}",
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
             extract_function(&source, "hasVerifiedUsage"),
             extract_function(&source, "verifiedCodexSnapshot"),
-            extract_function(&source, "statusIsCurrent")
+            extract_function(&source, "statusIsCurrent"),
+            extract_function(&source, "blockedCodexAccountSet"),
+            extract_function(&source, "hideAllSegments"),
+            extract_function(&source, "renderNonCodexSegment"),
+            extract_function(&source, "appendCodexInstanceMenuSections"),
+            extract_function(&source, "cliMenuTitle")
         ),
         extract_method(&source, "render")
     );
@@ -3866,8 +3889,14 @@ fn codex_status_button_initializes_with_native_gobject() {
 fn status_panel_hides_providers_without_verified_usage() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let render = extract_method(&source, "render");
+    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment",
+        "appendCodexInstanceMenuSections", "cliMenuTitle"]
+        .iter()
+        .map(|name| extract_function(&source, name))
+        .collect::<Vec<_>>()
+        .join("\n");
     let availability = format!(
         "{}\n{}\n{}",
         extract_function(&source, "hasVerifiedUsage"),
@@ -3889,7 +3918,9 @@ fn status_panel_hides_providers_without_verified_usage() {
         const PopupMenu = {{PopupMenuItem: class {{}}, PopupSeparatorMenuItem: class {{}}}};
         const updateCodexWindowTracking = () => {{}};
         const segmentMarkup = () => 'provider';
-        class Button {{ {render} }}
+        {render_helpers}
+        {render_helpers}
+      class Button {{ {render} }}
         const button = new Button();
         button._codexTracking = new Map();
         button._codexTiles = new Map();
@@ -3950,8 +3981,14 @@ fn status_panel_hides_providers_without_verified_usage() {
 fn status_panel_filters_codex_accounts_independently() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let render = extract_method(&source, "render");
+    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment",
+        "appendCodexInstanceMenuSections", "cliMenuTitle"]
+        .iter()
+        .map(|name| extract_function(&source, name))
+        .collect::<Vec<_>>()
+        .join("\n");
     let availability = format!(
         "{}\n{}\n{}",
         extract_function(&source, "hasVerifiedUsage"),
@@ -3967,7 +4004,9 @@ fn status_panel_filters_codex_accounts_independently() {
         const PopupMenu = {{PopupSeparatorMenuItem: class {{}}}};
         const updateCodexWindowTracking = () => {{}};
         const codexInstanceTitle = x => `CX${{x.id}}`;
-        class Button {{ {render} }}
+        {render_helpers}
+        {render_helpers}
+      class Button {{ {render} }}
         const button = new Button();
         let painted = '', sections = [];
         const label = {{visible:false}};
@@ -4002,7 +4041,7 @@ fn status_panel_filters_codex_accounts_independently() {
 fn codex_idle_flash_survives_boot_snapshot_reordering() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let mut snippets: Vec<String> = [
         "GRADIENT_FULL_RGB",
         "GRADIENT_MID_RGB",
@@ -4029,10 +4068,15 @@ fn codex_idle_flash_survives_boot_snapshot_reordering() {
             "creditBlocked",
             "windowGroupPrefix",
             "segmentMarkup",
+            "exhaustedWindowGroups",
+            "segmentWindowPart",
             "lunaReserveWindow",
             "codexLunaReserveWindow",
             "lunaReserveMarkup",
             "updateCodexWindowTracking",
+            "codexWindowCandidates",
+            "applyCodexWindowCandidate",
+            "pruneCodexTracking",
             "codexBarMarkup",
             "codexInstanceTileMarkup",
             "failoverTagText",
@@ -4134,7 +4178,7 @@ fn codex_idle_flash_survives_boot_snapshot_reordering() {
 fn model_status_active_context_appears_below_menu_row_and_fills_hover() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+        extension_source("acc-model-status@local");
     let menu = format!(
         "const builder = {{ {}, {} }};",
         extract_method(&source, "_agentMenuItem"),
@@ -4155,6 +4199,7 @@ function codexInstanceLabel() { return null; }
         extract_function(&source, "sessionContextPresentation"),
         extract_function(&source, "updateTaskProgress"),
         extract_function(&source, "buildTaskProgressLayer"),
+        agent_menu_helpers(&source),
         menu,
     ];
     let result = run_gjs(
@@ -4212,7 +4257,7 @@ print(JSON.stringify({initial, prompt, inactive, missing, hover}));
 fn codex_menu_omits_exhaustion_projections() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let method = extract_method(
         &source.replace("\n  _appendMenuSection(", "\n    _appendMenuSection("),
         "_appendMenuSection",
@@ -4268,7 +4313,7 @@ fn codex_menu_omits_exhaustion_projections() {
 fn status_panel_routes_each_codex_account_to_its_menu() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let helpers = [
         "hasVerifiedUsage",
         "verifiedCodexSnapshot",
@@ -4279,6 +4324,12 @@ fn status_panel_routes_each_codex_account_to_its_menu() {
     .collect::<Vec<_>>()
     .join("\n");
     let render = extract_method(&source, "render");
+    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment",
+        "appendCodexInstanceMenuSections", "cliMenuTitle"]
+        .iter()
+        .map(|name| extract_function(&source, name))
+        .collect::<Vec<_>>()
+        .join("\n");
     let probe = format!(
         r#"
       {helpers}
@@ -4286,6 +4337,8 @@ fn status_panel_routes_each_codex_account_to_its_menu() {
       const GLib={{get_real_time:()=>now*1000000}}, CLI_TAGS=[['codex','CX']];
       const PopupMenu={{PopupSeparatorMenuItem:class {{}}}}, updateCodexWindowTracking=()=>{{}},
         flashingCodexBarMarkup=()=>'', codexInstanceTitle=x=>`Codex ${{x.id}}`;
+      {render_helpers}
+        {render_helpers}
       class Button {{ {render} }}
       const b=new Button(), sections=[];
       b._segments=new Map([['codex',{{visible:true}}]]); b._codexTracking=new Map(); b._codexTiles=new Map();
@@ -4312,7 +4365,7 @@ fn status_panel_routes_each_codex_account_to_its_menu() {
 fn status_panel_schedules_restriction_and_poll_refresh() {
     println!("parameters=none");
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let method = extract_method(
         &source.replace("\n  _scheduleRefresh(", "\n    _scheduleRefresh("),
         "_scheduleRefresh",
@@ -4357,7 +4410,7 @@ fn status_panel_schedules_restriction_and_poll_refresh() {
 #[test]
 fn antigravity_menu_matches_codex_limit_format() {
     println!("parameters=none");
-    let source = fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let source = extension_source("agentic-cli-status@local");
     let method = extract_method(
         &source.replace("\n  _appendMenuSection(", "\n    _appendMenuSection("),
         "_appendMenuSection",
@@ -4445,7 +4498,7 @@ fn opencode_free_segment_shows_estimate_and_reset_time() {
         return;
     }
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let (_, tags) = source.split_once("const CLI_TAGS = [").unwrap();
     let (tags, _) = tags.split_once("\n];").unwrap();
     assert!(tags.contains("['opencode_free', 'OC']"), "CLI_TAGS missing opencode_free OC entry");
@@ -4469,6 +4522,8 @@ fn opencode_free_segment_shows_estimate_and_reset_time() {
         "resetDate",
         "resetCountdown",
         "segmentMarkup",
+        "exhaustedWindowGroups",
+        "segmentWindowPart",
         "opencodeFreeBarMarkup",
     ] {
         snippets.push(extract_function(&source, name));
@@ -4530,7 +4585,7 @@ fn opencode_free_menu_lists_window_kind_and_detail_lines() {
         return;
     }
     let source =
-        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+        extension_source("agentic-cli-status@local");
     let method = extract_method(
         &source.replace("\n  _appendMenuSection(", "\n    _appendMenuSection("),
         "_appendMenuSection",

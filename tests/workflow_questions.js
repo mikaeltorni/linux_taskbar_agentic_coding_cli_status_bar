@@ -1,9 +1,24 @@
 // Verify question states use colors while retaining the underlying task display.
 const Gio = imports.gi.Gio;
 const root = ARGV[0] || '.';
-const [, bytes] = Gio.File.new_for_path(`${root}/acc-model-status@local/extension.js`).load_contents(null);
-const source = new TextDecoder().decode(bytes).replace(/^import .*;\n/gm, '').replace('export default class', 'class');
-const api = new Function('GObject','PanelMenu','Extension',`${source}\nreturn {agentPhaseBadgeText,agentPhaseBadgeColor,panelTaskProgressValue,panelAgentEstimateText,panelAgentRuntimeColor,panelProgressColor};`)(
+// extension.js is a thin entry that imports its sibling modules, so load
+// every top-level .js module of the extension directory (harbor.js stays
+// separate below) and concatenate them in sorted order: extraction markers
+// then search all modules with the same strictness as before.
+const extDir = `${root}/acc-model-status@local`;
+const extEnumerator = Gio.File.new_for_path(extDir).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+const extNames = [];
+let extInfo;
+while ((extInfo = extEnumerator.next_file(null)) !== null) {
+    const extName = extInfo.get_name();
+    if (extName.endsWith('.js') && extName !== 'harbor.js')
+        extNames.push(extName);
+}
+extNames.sort();
+const source = extNames.map(extName => {
+    const [, moduleBytes] = Gio.File.new_for_path(`${extDir}/${extName}`).load_contents(null);
+    return new TextDecoder().decode(moduleBytes);
+}).join('\n').replace(/^import .*;\n/gm, '').replace('export default class', 'class').replace(/^export \{[^}]*\};$/gm, '');const api = new Function('GObject','PanelMenu','Extension',`${source}\nreturn {agentPhaseBadgeText,agentPhaseBadgeColor,panelTaskProgressValue,panelAgentEstimateText,panelAgentRuntimeColor,panelProgressColor};`)(
     {registerClass: value => value},{Button:class {}},class {});
 const row = {phase:'DONE',ready_completed_at:'2026-11-07T12:00:00Z',unread_completion:true,
     workflow:{available:true,fraction:.4,task_complete:false,

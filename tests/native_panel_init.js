@@ -1,11 +1,25 @@
 // Exercise actual GObject initialization: JavaScript class fields are not ready in _init.
 const Gio = imports.gi.Gio;
 const GObject = imports.gi.GObject;
-const [, bytes] = Gio.File.new_for_path(`${ARGV[0]}/acc-model-status@local/extension.js`).load_contents(null);
-// The headless parent is native GObject rather than Clutter, so omit only its unavailable event vfunc.
-const source = new TextDecoder().decode(bytes).replace(/^import .*;$/gm, '').replace('export default class', 'class')
-    .replace(/\n    vfunc_event\(event\) \{[\s\S]*?\n    \}/, '');
-class Actor {
+// extension.js is a thin entry that imports its sibling modules, so load
+// every top-level .js module of the extension directory (harbor.js stays
+// separate below) and concatenate them in sorted order: extraction markers
+// then search all modules with the same strictness as before.
+const extDir = `${ARGV[0]}/acc-model-status@local`;
+const extEnumerator = Gio.File.new_for_path(extDir).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+const extNames = [];
+let extInfo;
+while ((extInfo = extEnumerator.next_file(null)) !== null) {
+    const extName = extInfo.get_name();
+    if (extName.endsWith('.js') && extName !== 'harbor.js')
+        extNames.push(extName);
+}
+extNames.sort();
+const source = extNames.map(extName => {
+    const [, moduleBytes] = Gio.File.new_for_path(`${extDir}/${extName}`).load_contents(null);
+    return new TextDecoder().decode(moduleBytes);
+}).join('\n').replace(/^import .*;$/gm, '').replace('export default class', 'class')
+    .replace(/\n    vfunc_event\(event\) \{[\s\S]*?\n    \}/, '').replace(/^export \{[^}]*\};$/gm, '');class Actor {
     /** Initialize an isolated container without desktop effects.
      * Parameters: this - mock container; options - actor properties.
      * Returns: undefined.

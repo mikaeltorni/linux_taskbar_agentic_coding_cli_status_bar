@@ -50,6 +50,24 @@ assert_file_contains() {
   fi
 }
 
+# assert_lib_contains NEEDLE MESSAGE - Assert a needle appears in at least one
+# shipped lib/*.sh module (status_setup.sh sources its siblings).
+assert_lib_contains() {
+  local needle="$1" message="$2" found=0 f
+  for f in "$REPO_ROOT"/lib/*.sh; do
+    if grep -Fq "$needle" "$f" 2>/dev/null; then
+      found=1
+      break
+    fi
+  done
+  if [ "$found" = 1 ]; then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: $message"
+  fi
+}
+
 # assert_not_contains: Assert that a file does NOT contain a substring.
 # Arguments: $1 - path, $2 - literal substring, $3 - failure message.
 assert_not_contains() {
@@ -180,8 +198,20 @@ for asset in extension.js metadata.json stylesheet.css mistral.svg; do
 done
 assert_file_contains "$EXT_DIR/metadata.json" "\"uuid\": \"$EXTENSION_UUID\"" \
   "metadata.json should carry the right uuid"
-assert_file_contains "$EXT_DIR/extension.js" "poll_interval_seconds" \
-  "Extension refresh timer should follow the configured polling rate"
+# extension.js imports its sibling modules at deploy time; search them all.
+deployed_js_contains=0
+for js_asset in "$EXT_DIR"/*.js; do
+  if grep -Fq "poll_interval_seconds" "$js_asset" 2>/dev/null; then
+    deployed_js_contains=1
+    break
+  fi
+done
+if [ "$deployed_js_contains" = 1 ]; then
+  PASS=$((PASS + 1))
+else
+  FAIL=$((FAIL + 1))
+  echo "FAIL: Extension refresh timer should follow the configured polling rate"
+fi
 
 CONFIG_FILE="$TARGET_HOME/.config/agentic-cli-status/config.json"
 assert_file_exists "$CONFIG_FILE" "Should seed the default config"
@@ -291,13 +321,15 @@ OPENCODE_CONFIG="$TARGET_HOME/.config/opencode/opencode.json"
 assert_file_exists "$OPENCODE_CONFIG" "OpenCode Go install should seed opencode.json"
 assert_file_contains "$OPENCODE_CONFIG" '"opencode-go-usage"' \
   "opencode.json should list the opencode-go-usage plugin"
-assert_file_contains "$REPO_ROOT/lib/status_setup.sh" "Application tab" \
+# The installer functions live in the focused lib/status_setup_*.sh modules
+# sourced by lib/status_setup.sh, so search every shipped lib shell file.
+assert_lib_contains "Application tab" \
   "Installer should document Application → Cookies auth cookie lookup"
-assert_file_contains "$REPO_ROOT/lib/status_setup.sh" "PASTE_YOUR_AUTH_COOKIE_HERE" \
+assert_lib_contains "PASTE_YOUR_AUTH_COOKIE_HERE" \
   "Installer should support editing the config file for long auth cookies"
-assert_file_contains "$REPO_ROOT/lib/status_setup.sh" "press →" \
+assert_lib_contains "press →" \
   "Installer menu should tell users to press right-arrow to configure credentials"
-assert_file_contains "$REPO_ROOT/lib/status_setup.sh" "creds missing" \
+assert_lib_contains "creds missing" \
   "Installer status should surface missing OpenCode Go credentials in the menu"
 run_installer --uninstall opencode_go_monitor >"$TMP_DIR/uninstall-og.out" 2>&1 || {
   FAIL=$((FAIL + 1)); echo "FAIL: --uninstall opencode_go_monitor exited non-zero"; }

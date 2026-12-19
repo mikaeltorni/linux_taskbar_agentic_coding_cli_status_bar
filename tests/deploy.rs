@@ -19,6 +19,51 @@ fn read(rel: &str) -> String {
     })
 }
 
+/// Concatenate every shipped lib/*.sh module: lib/status_setup.sh is a thin
+/// entry that sources its focused siblings, so installer contracts are
+/// asserted across all of them (same needles, equally strict).
+
+/// Concatenate every extension module in sorted order: extension.js is a thin
+/// entry importing its sibling modules, so source contracts search them all
+/// (harbor.js stays separately loadable).
+/// Parameters: uuid_dir - extension directory name, e.g. "acc-model-status@local".
+/// Returns: the joined module sources.
+fn extension_source(uuid_dir: &str) -> String {
+    println!("uuid_dir={uuid_dir}");
+    let dir = repo_root().join(uuid_dir);
+    let mut names: Vec<String> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".js") && name.as_str() != "harbor.js")
+        .collect();
+    names.sort();
+    let joined = names
+        .iter()
+        .map(|name| read(&format!("{uuid_dir}/{name}")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    println!("{}", joined.len());
+    joined
+}
+
+fn read_lib_sources() -> String {
+    println!("parameters=none");
+    let lib = repo_root().join("lib");
+    let mut names: Vec<String> = fs::read_dir(&lib)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".sh"))
+        .collect();
+    names.sort();
+    let joined = names
+        .iter()
+        .map(|name| read(&format!("lib/{name}")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    println!("{}", joined.len());
+    joined
+}
+
 fn extract_method(source: &str, name: &str) -> String {
     let needle = format!("\n    {name}(");
     let start = source
@@ -174,7 +219,7 @@ fn systemd_unit_starts_the_rust_binary() {
 /// Parameters: none. Returns: None.
 fn installer_deploys_the_rust_binary() {
     println!("parameters=none");
-    let setup = read("lib/status_setup.sh");
+    let setup = read_lib_sources();
     assert!(setup.contains("source \"$SCRIPT_DIR/lib/acs_bin.sh\""));
     assert!(setup.contains("acs_bin config-set"));
     assert!(setup.contains("acs_query config-get"));
@@ -218,7 +263,7 @@ fn master_installer_detects_every_readonly_flag() {
 
 #[test]
 fn model_status_copy_list_matches_extension_files() {
-    let setup = read("lib/status_setup.sh");
+    let setup = read_lib_sources();
     let listed = quoted_array(&setup, "ACS_MODEL_STATUS_FILES");
     let ext = repo_root().join("acc-model-status@local");
     let mut on_disk = Vec::new();
@@ -244,7 +289,7 @@ fn model_status_copy_list_matches_extension_files() {
 #[test]
 fn model_status_icons_are_symbolic_svgs() {
     println!("parameters=none");
-    let setup = read("lib/status_setup.sh");
+    let setup = read_lib_sources();
     let listed = quoted_array(&setup, "ACS_MODEL_STATUS_FILES");
     let icons: Vec<_> = listed
         .into_iter()
@@ -288,7 +333,7 @@ fn model_status_component_is_optional() {
     assert_eq!(fields[0], "model_status_bar");
     assert_eq!(fields[2], "off");
     assert_eq!(fields[6], "Taskbar extensions");
-    let setup = read("lib/status_setup.sh");
+    let setup = read_lib_sources();
     for func in [fields[3], fields[4], fields[5]] {
         assert!(setup.contains(&format!("{func}() {{")), "missing {func}");
     }
@@ -308,7 +353,7 @@ fn claude_code_monitor_is_opt_in_without_removing_install_hooks() {
     assert_eq!(fields[0], "claude_code_monitor");
     assert_eq!(fields[2], "off");
 
-    let setup = read("lib/status_setup.sh");
+    let setup = read_lib_sources();
     for function in [
         "acs_install_claude_code",
         "acs_detect_claude_code",
@@ -332,7 +377,7 @@ fn claude_code_monitor_is_opt_in_without_removing_install_hooks() {
 #[test]
 fn model_status_extension_contract() {
     println!("parameters=none");
-    let js = read("acc-model-status@local/extension.js");
+    let js = extension_source("acc-model-status@local");
     let code = code_only(&js);
     assert!(code.contains("model_status_bar.json"));
     assert!(code.contains("CODEX_AGENT_TRACKER_STATE_DIR"));
@@ -402,7 +447,7 @@ fn model_status_extension_contract() {
     let install = read("install.sh");
     assert!(install.contains("MODEL_STATUS_UUID=\"acc-model-status@local\""));
     assert!(install.contains("MODEL_STATUS_SRC=\"$SCRIPT_DIR/acc-model-status@local\""));
-    let setup = read("lib/status_setup.sh");
+    let setup = read_lib_sources();
     let core = Regex::new(r"install_agentic_status_core\(\) \{(?s)(.*?)\n\}")
         .unwrap()
         .captures(&setup)
@@ -413,7 +458,7 @@ fn model_status_extension_contract() {
 
 #[test]
 fn model_status_menu_hotkey_is_registered_and_released() {
-    let js = code_only(&read("acc-model-status@local/extension.js"));
+    let js = code_only(&extension_source("acc-model-status@local"));
     for required in [
         "this.getSettings()",
         "Main.wm.addKeybinding(",
@@ -435,7 +480,7 @@ fn model_status_menu_hotkey_is_registered_and_released() {
 #[test]
 fn model_status_search_hotkey_is_registered_and_released() {
     println!("parameters=none");
-    let js = code_only(&read("acc-model-status@local/extension.js"));
+    let js = code_only(&extension_source("acc-model-status@local"));
     for required in [
         "Main.wm.addKeybinding(",
         "'search-accelerator'",
@@ -463,7 +508,7 @@ fn model_status_search_hotkey_is_registered_and_released() {
 
 #[test]
 fn model_status_search_hotkey_is_configurable_during_install() {
-    let setup = read("lib/status_setup.sh");
+    let setup = read_lib_sources();
     assert!(
         setup.contains("ACC_MODEL_STATUS_SEARCH_HOTKEY"),
         "installer must honor the ACC_MODEL_STATUS_SEARCH_HOTKEY override"
@@ -481,7 +526,7 @@ fn model_status_search_hotkey_is_configurable_during_install() {
 
 #[test]
 fn panel_shows_only_rate_chips_and_merged_total() {
-    let js = read("acc-model-status@local/extension.js");
+    let js = extension_source("acc-model-status@local");
     let empty = extract_method(&js, "_renderEmpty");
     let rates = extract_method(&js, "_renderPanelHarnessRates");
     let total = extract_method(&js, "_renderTotalCount");
@@ -567,7 +612,7 @@ fn model_status_metadata_and_styles() {
         .collect::<Vec<_>>();
     assert!(versions.contains(&"48"), "{versions:?}");
     let css = read("acc-model-status@local/stylesheet.css");
-    let js = read("acc-model-status@local/extension.js");
+    let js = extension_source("acc-model-status@local");
     for style in [
         "ams-box",
         "ams-segment",
@@ -595,7 +640,7 @@ fn model_status_metadata_and_styles() {
 #[test]
 fn model_status_phase_palette_and_rows() {
     println!("parameters=none");
-    let js = read("acc-model-status@local/extension.js");
+    let js = extension_source("acc-model-status@local");
     let palette_block = Regex::new(r"const PHASE_COLORS = \{(?s)(.*?)\n\};")
         .unwrap()
         .captures(&js)
@@ -651,7 +696,7 @@ fn model_status_phase_palette_and_rows() {
 /// Returns: None after teardown contract assertions pass.
 fn model_status_destroy_releases_timers() {
     println!("parameters=none");
-    let js = read("acc-model-status@local/extension.js");
+    let js = extension_source("acc-model-status@local");
     let destroy = Regex::new(r"    destroy\(\) \{(?s)(.*?)\n    \}")
         .unwrap()
         .captures(&js)
