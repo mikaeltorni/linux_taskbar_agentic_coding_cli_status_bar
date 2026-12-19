@@ -70,7 +70,11 @@ pure red at 0%. An exhausted weekly limit shows only its red local reset time
 exhausted, its red reset countdown replaces zero and the weekly values remain
 visible (`CC 4h59m-41-14`); below one hour the countdown omits zero hours
 (`CC 55m-41-14`). An exhausted model-scoped weekly limit stays inline as its
-red reset clock (`CC 55m-41-Sun 17:00`). Once a window's reset moment passes it
+red reset clock (`CC 55m-41-Sun 17:00`). The same collapse applies to a named
+window group: Antigravity's external `Claude/GPT` provider is reported as
+`Claude/GPT 5h` / `Claude/GPT week`, and when that group's week is exhausted
+the group's 5h value is hidden too, keeping only its red reset clock
+(`AG 100·39·Wed 09:26`). Once a window's reset moment passes it
 has rolled over — with no fresh usage yet recorded it reads as fully available
 (`100`) again rather than a stuck `0m`, so an exhausted window flips back on its
 own the instant its countdown reaches zero. Reset clocks are rounded to the
