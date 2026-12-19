@@ -2296,10 +2296,11 @@ function updateTaskProgress(widgets, agent) {
     const modelDetails = [model, effort, category].filter(Boolean).join(' · ');
     if (widgets.modelLabel) {
         if (category) {
-            widgets.modelLabel.use_markup = true;
-            widgets.modelLabel.text = taskCategoryModelMarkup(model, effort, String(category).toUpperCase(), taskCategoryColor(agent));
+            widgets.modelLabel.clutter_text.set_markup(
+                taskCategoryModelMarkup(model, effort, String(category).toUpperCase(), taskCategoryColor(agent))
+            );
         } else {
-            widgets.modelLabel.use_markup = false;
+            widgets.modelLabel.clutter_text.use_markup = false;
             widgets.modelLabel.text = modelDetails;
         }
         widgets.modelLabel.visible = Boolean(modelDetails);

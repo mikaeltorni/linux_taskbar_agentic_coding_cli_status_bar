@@ -45,7 +45,15 @@ class Actor {
         this.repaints = 0;
         print(undefined);
     }
-    clutter_text = {};
+    clutter_text = {
+        use_markup: false,
+        markup: null,
+        set_markup: markup => {
+            this.clutter_text.use_markup = true;
+            this.clutter_text.markup = markup;
+            this.text = String(markup).replace(/<[^>]*>/g, '');
+        },
+    };
     get_stage = () => null;
     set_style = style => { this.style = style; };
     add_child = child => { child._parent = this; this.children.push(child); };
@@ -1422,17 +1430,18 @@ button._updatePanelProgress({providers: [capacityProvider]}, false);
 const capacityTimer = button._panelProgressBars.get('capacity-wait')._amsRuntimeLabel;
 const hoverTask = {...capacityAgent, model: 'GPT-6.3 Astra', reasoning_effort: 'high', category: 'bugfix'};
 const hoverDetails = button._agentMenuItem(hoverTask, capacityProvider, 1, false)._amsTaskProgress;
-check(hoverDetails.modelLabel.use_markup === true &&
-    hoverDetails.modelLabel.text === 'GPT-6.3 Astra · high · <span foreground="#f87171">BUGFIX</span>',
-    'hover model line renders the category word in ALL CAPS in its task color');
+check(hoverDetails.modelLabel.clutter_text.use_markup === true &&
+    hoverDetails.modelLabel.clutter_text.markup === 'GPT-6.3 Astra · high · <span foreground="#f87171">BUGFIX</span>',
+    'hover model line renders the category word in ALL CAPS in its task color via clutter_text.set_markup');
 owners.updateTaskProgress(hoverDetails, {...hoverTask, category: 'unknown'});
-check(hoverDetails.modelLabel.use_markup === false && hoverDetails.modelLabel.text === 'GPT-6.3 Astra · high',
-    'unknown category clears the previous label');
+check(hoverDetails.modelLabel.clutter_text.use_markup === false && hoverDetails.modelLabel.text === 'GPT-6.3 Astra · high',
+    'unknown category clears the previous markup and restores plain text');
 owners.updateTaskProgress(hoverDetails, {...hoverTask, category: 'config', model: '', reasoning_effort: ''});
-check(hoverDetails.modelLabel.visible &&
-    hoverDetails.modelLabel.text === '<span foreground="#fbbf24">CONFIG</span>', 'category alone has no separators');
+check(hoverDetails.modelLabel.visible && hoverDetails.modelLabel.clutter_text.use_markup === true &&
+    hoverDetails.modelLabel.clutter_text.markup === '<span foreground="#fbbf24">CONFIG</span>', 'category alone has no separators');
 owners.updateTaskProgress(hoverDetails, {...hoverTask, category: 'feature', category_color: '4ade80', model: 'A & B'});
-check(hoverDetails.modelLabel.text === 'A &amp; B · high · <span foreground="#4ade80">FEATURE</span>',
+check(hoverDetails.modelLabel.clutter_text.use_markup === true &&
+    hoverDetails.modelLabel.clutter_text.markup === 'A &amp; B · high · <span foreground="#4ade80">FEATURE</span>',
     'published category_color wins and model text is markup-escaped');
 const capacityBadge = button._agentMenuItem(capacityAgent, capacityProvider, 1, false)._amsTaskProgress.badge;
 check(capacityTimer.text === '00:54' && capacityBadge.text === '[2/3] RATE · 54:47',
