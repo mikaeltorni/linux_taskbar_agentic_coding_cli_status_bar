@@ -1003,6 +1003,125 @@ fn five_hour_strike_marks_only_5h_supporting_instances() {
 }
 
 
+/// Verify that a Codex failover target at its 5h failover limit is struck through
+/// and automatically redirected to another available instance when possible.
+/// Parameters: none.
+/// Returns: None after all tile markup and resolution assertions pass.
+#[test]
+fn five_hour_limited_failover_target_is_struck_and_redirected() {
+    println!("parameters=none");
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let helpers = [
+        "resetPassed",
+        "percentLeft",
+        "fiveHourExhaustedWindow",
+        "fiveHourFailsafeWindow",
+        "percentColor",
+        "instanceTagColor",
+        "failoverTagText",
+        "failoverTargetMarkup",
+        "resolveCodexFailoverTarget",
+        "codexLunaReserveWindow",
+        "lunaReserveMarkup",
+        "windowGroupPrefix",
+        "segmentMarkup",
+        "codexInstanceTileMarkup",
+    ]
+    .iter()
+    .map(|name| extract_function(&source, name))
+    .collect::<Vec<_>>();
+    let constants = [
+        "GRADIENT_FULL_RGB",
+        "GRADIENT_MID_RGB",
+        "GRADIENT_LOW_RGB",
+        "EMPTY_COLOR",
+        "NEUTRAL_COLOR",
+        "INSTANCE_TAG_FIRST_RGB",
+        "INSTANCE_TAG_LAST_RGB",
+    ]
+    .iter()
+    .map(|name| extract_constant(&source, name))
+    .chain(std::iter::once(extract_const_block(
+        &source,
+        "FAILOVER_PROVIDER_COLORS",
+    )))
+    .collect::<Vec<_>>()
+    .join("\n");
+    let probe = format!(
+        r#"
+        {constants}
+        const NOW = 1000000;
+        const snapshot = {{
+          selected: 3,
+          instances: [
+            {{id: 1, failover_target: 2, failover_on_5h: false,
+              windows: [{{label: '5h', used_percent: 81, resets_at: NOW + 3600}},
+                        {{label: 'week', used_percent: 83, resets_at: NOW + 86400}}]}},
+            {{id: 2, failover_target: 1, failover_on_5h: true,
+              windows: [{{label: '5h', used_percent: 97, resets_at: NOW + 3600}},
+                        {{label: 'week', used_percent: 76, resets_at: NOW + 86400}}]}},
+            {{id: 3, failover_target: 2, failover_on_5h: false,
+              windows: [{{label: '5h', used_percent: 83, resets_at: NOW + 3600}},
+                        {{label: 'week', used_percent: 13, resets_at: NOW + 86400}}]}},
+          ],
+        }};
+        const blocked = new Set();
+        const cx1Tile = codexInstanceTileMarkup(snapshot.instances[0], snapshot, 3, NOW, false, blocked, '3');
+        const cx2Tile = codexInstanceTileMarkup(snapshot.instances[1], snapshot, 3, NOW, false, blocked, '3');
+        const cx3Tile = codexInstanceTileMarkup(snapshot.instances[2], snapshot, 3, NOW, false, blocked, '3');
+        // No other instance available (CX3 is also 5h-limited): strike CX2 with no redirect.
+        const noPeerSnapshot = {{
+          selected: 1,
+          instances: [
+            snapshot.instances[0],
+            snapshot.instances[1],
+            {{id: 3, failover_target: 1, failover_on_5h: true,
+              windows: [{{label: '5h', used_percent: 96, resets_at: NOW + 3600}},
+                        {{label: 'week', used_percent: 13, resets_at: NOW + 86400}}]}},
+          ],
+        }};
+        const cx1NoPeer = codexInstanceTileMarkup(noPeerSnapshot.instances[0], noPeerSnapshot, 3, NOW, false, blocked, '3');
+        // After CX2 resets, CX1 goes back to normal ->CX2 without strikethrough or redirect.
+        const recoveredSnapshot = {{
+          selected: 3,
+          instances: [
+            snapshot.instances[0],
+            {{id: 2, failover_target: 1, failover_on_5h: true,
+              windows: [{{label: '5h', used_percent: 97, resets_at: NOW - 60}},
+                        {{label: 'week', used_percent: 76, resets_at: NOW + 86400}}]}},
+            snapshot.instances[2],
+          ],
+        }};
+        const cx1Recovered = codexInstanceTileMarkup(recoveredSnapshot.instances[0], recoveredSnapshot, 3, NOW, false, blocked, '3');
+        print(JSON.stringify({{cx1Tile, cx2Tile, cx3Tile, cx1NoPeer, cx1Recovered}}));
+        "#
+    );
+    let result = run_gjs(&helpers, &probe);
+    let cx1_tile = result["cx1Tile"].as_str().unwrap();
+    let cx2_tile = result["cx2Tile"].as_str().unwrap();
+    let cx3_tile = result["cx3Tile"].as_str().unwrap();
+    let cx1_no_peer = result["cx1NoPeer"].as_str().unwrap();
+    let cx1_recovered = result["cx1Recovered"].as_str().unwrap();
+
+    assert!(cx1_tile.contains("strikethrough=\"true\"") && cx1_tile.contains("→CX2"),
+        "CX1 tile must strike through 5h-limited CX2: {cx1_tile}");
+    assert!(cx1_tile.contains("→CX3"),
+        "CX1 tile must redirect to available CX3: {cx1_tile}");
+    assert!(!cx2_tile.contains("strikethrough=\"true\"") && cx2_tile.contains("→CX1"),
+        "CX2 tile targeting healthy CX1 must not strike through: {cx2_tile}");
+    assert!(cx3_tile.contains("strikethrough=\"true\"") && cx3_tile.contains("→CX2") && cx3_tile.contains("→CX1"),
+        "CX3 tile targeting 5h-limited CX2 must strike through CX2 and redirect to CX1: {cx3_tile}");
+    assert!(cx1_no_peer.contains("strikethrough=\"true\"") && cx1_no_peer.contains("→CX2"),
+        "CX1 tile with no available peer must strike through CX2: {cx1_no_peer}");
+    assert!(!cx1_no_peer.contains("→CX3"),
+        "CX1 tile with no available peer must not redirect: {cx1_no_peer}");
+    assert!(!cx1_recovered.contains("strikethrough=\"true\"") && cx1_recovered.contains("→CX2") && !cx1_recovered.contains("→CX3"),
+        "CX1 tile after CX2 reset must restore normal ->CX2: {cx1_recovered}");
+    println!("None");
+}
+
+
 /// Render the screenshot's visible tiles and compare their compact dividers.
 /// Parameters: none.
 /// Returns: None after the visible panel sequences match.

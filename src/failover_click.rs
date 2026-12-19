@@ -219,15 +219,43 @@ fn usable_cli_account(snapshot: &Value) -> bool {
     result
 }
 
+/// Check whether a Codex instance has reached its 5h failover limit for incoming transfers.
+/// Parameters: row - one entry from status.json's `clis.codex.instances`; now - current epoch seconds.
+/// Returns: true when the instance enables 5h failover and its 5h/rolling window is at or above 95% used with reset pending.
+fn five_hour_limited_codex_destination(row: &Value, now: f64) -> bool {
+    eprintln!("row={row}, now={now}");
+    let result = row.get("failover_on_5h").and_then(Value::as_bool) == Some(true)
+        && row
+            .get("windows")
+            .and_then(Value::as_array)
+            .is_some_and(|windows| {
+                windows.iter().any(|window| {
+                    let label = window.get("label").and_then(Value::as_str);
+                    let used = window.get("used_percent").and_then(Value::as_f64);
+                    let resets_at = window.get("resets_at").and_then(Value::as_f64);
+                    matches!(label, Some("5h" | "rolling"))
+                        && used.is_some_and(|pct| (95.0..=100.0).contains(&pct))
+                        && resets_at.is_some_and(|deadline| deadline > now)
+                })
+            });
+    eprintln!("{result}");
+    result
+}
+
 /// Build the ordered failover destination tags, mirroring ACC's
 /// `available_cli_instances`: every registered Codex account id first
-/// (`CX1`, `CX2`, …), then one tag per other enabled, verified CLI from this
+/// (`CX1`, `CX2`, …) that is not currently protected by its 5h failover limit,
+/// then one tag per other enabled, verified CLI from this
 /// poller's own status.json (`VB1`, `CC1`, `GK1`, `OC1`, `OA1`).
 /// Parameters: home - user home used to resolve state dirs; codex_ids -
 ///   sorted registered Codex account ids.
 /// Returns: the ordered destination tags.
 fn available_cli_tags(home: &Path, codex_ids: &[i64]) -> Vec<String> {
     eprintln!("home={home:?}, codex_ids={codex_ids:?}");
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
     let status = fs::read_to_string(crate::poller::status_path(Some(home)))
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
@@ -244,13 +272,17 @@ fn available_cli_tags(home: &Path, codex_ids: &[i64]) -> Vec<String> {
             if let Some(rows) = instances {
                 codex["enabled"] == true
                     && rows.iter().any(|row| {
-                        row["id"] == *id && row["authenticated"] == true && usable_cli_account(row)
+                        row["id"] == *id
+                            && row["authenticated"] == true
+                            && usable_cli_account(row)
+                            && !five_hour_limited_codex_destination(row, now)
                     })
             } else if codex.get("available").is_some() {
                 *id == 1
                     && codex["enabled"] == true
                     && codex["authenticated"] == true
                     && usable_cli_account(codex)
+                    && !five_hour_limited_codex_destination(codex, now)
             } else {
                 // Older callers and status snapshots can only supply the registry.
                 codex["enabled"] != false
@@ -1063,6 +1095,83 @@ mod tests {
         assert!(read_registry(home)["sessions"]["cx"]
             .get("cli_failover_on_5h")
             .is_none());
+        println!("None");
+    }
+
+    /// Verify 5h-limited Codex instances are skipped as click destinations while remaining clickable sources.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn five_hour_limited_codex_instance_is_skipped_as_destination_but_stays_clickable_source() {
+        println!("parameters=none");
+        let sandbox = Sandbox::new();
+        let home = &sandbox.home;
+        let dir = tracker_state_dir(home);
+        fs::create_dir_all(dir.join("sessions")).unwrap();
+        fs::write(
+            dir.join(crate::collectors::codex::CODEX_INSTANCES_FILE),
+            json!({
+                "version": 1,
+                "selected": 3,
+                "instances": [
+                    {"id": 1, "home": home.join(".codex").display().to_string(), "label": ""},
+                    {"id": 2, "home": home.join(".codex-account-2").display().to_string(), "label": "main"},
+                    {"id": 3, "home": home.join(".codex-account-3").display().to_string(), "label": ""},
+                ],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let sessions = json!({
+            "cx1": {"id": "cx1", "kind": "codex", "tmux_name": "acc-1",
+                "launch_env": {"ACC_CODEX_INSTANCE": "1"}, "codex_failover_target": 2},
+            "cx2": {"id": "cx2", "kind": "codex", "tmux_name": "acc-2",
+                "launch_env": {"ACC_CODEX_INSTANCE": "2"}, "codex_failover_target": 1, "cli_failover_on_5h": true},
+            "cx3": {"id": "cx3", "kind": "codex", "tmux_name": "acc-3",
+                "launch_env": {"ACC_CODEX_INSTANCE": "3"}, "codex_failover_target": 1},
+        });
+        fs::write(dir.join(REGISTRY_REL), json!({"sessions": sessions}).to_string()).unwrap();
+        let future_reset = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64()
+            + 3600.0;
+        let past_reset = future_reset - 7200.0;
+        let make_status = |cx2_used: f64, cx2_reset: f64, cx2_on_5h: bool| {
+            json!({
+                "codex": {
+                    "enabled": true,
+                    "instances": [
+                        {"id": 1, "available": true, "authenticated": true, "failover_on_5h": false,
+                         "windows": [{"label": "5h", "used_percent": 81.0, "resets_at": future_reset}]},
+                        {"id": 2, "available": true, "authenticated": true, "failover_on_5h": cx2_on_5h,
+                         "windows": [{"label": "5h", "used_percent": cx2_used, "resets_at": cx2_reset}]},
+                        {"id": 3, "available": true, "authenticated": true, "failover_on_5h": false,
+                         "windows": [{"label": "5h", "used_percent": 86.0, "resets_at": future_reset}]},
+                    ]
+                }
+            })
+        };
+        // CX2 is at 97% used (3% left) with failover_on_5h=true: must be skipped as destination.
+        write_status(home, &make_status(97.0, future_reset, true));
+        // CX3 currently targets CX1; clicking CX3 must skip CX2 and turn off, then back to CX1.
+        assert_eq!(cycle_failover_targets("account", Some("CX3"), home).unwrap()[0]["target"], json!(0));
+        assert_eq!(cycle_failover_targets("account", Some("CX3"), home).unwrap()[0]["target"], json!(1));
+        // CX1 currently targets CX2; clicking CX1 skips CX2 and selects CX3.
+        assert_eq!(cycle_failover_targets("account", Some("CX1"), home).unwrap()[0]["target"], json!(3));
+        // CX2 itself stays clickable as a source (currently targets CX1 -> CX3).
+        assert_eq!(cycle_failover_targets("account", Some("CX2"), home).unwrap()[0]["target"], json!(3));
+        // Boundary: 95% used (5% left) with failover_on_5h=true is also skipped as destination.
+        write_status(home, &make_status(95.0, future_reset, true));
+        assert_eq!(cycle_failover_targets("account", Some("CX3"), home).unwrap()[0]["target"], json!(0));
+        // Once CX2 drops to 94% or its reset passes, CX2 becomes selectable again.
+        write_status(home, &make_status(94.0, future_reset, true));
+        assert_eq!(cycle_failover_targets("account", Some("CX3"), home).unwrap()[0]["target"], json!(1));
+        assert_eq!(cycle_failover_targets("account", Some("CX3"), home).unwrap()[0]["target"], json!(2));
+        write_status(home, &make_status(97.0, past_reset, true));
+        assert_eq!(cycle_failover_targets("account", Some("CX3"), home).unwrap()[0]["target"], json!(0));
+        assert_eq!(cycle_failover_targets("account", Some("CX3"), home).unwrap()[0]["target"], json!(1));
+        assert_eq!(cycle_failover_targets("account", Some("CX3"), home).unwrap()[0]["target"], json!(2));
         println!("None");
     }
 }

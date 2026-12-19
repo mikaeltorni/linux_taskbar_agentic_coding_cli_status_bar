@@ -293,23 +293,22 @@ function fiveHourExhaustedWindow(snapshot, nowEpoch = GLib.get_real_time() / 100
  * Mirrors ACC's `low_five_hour` reserve (linux_agent_command_center
  * codex_failover.py): the failover handoff engages below five percent
  * remaining (used_percent > 95) while the reset is still pending; at exactly
- * 5% the trigger waits, and a passed reset replenishes the window (see
- * percentLeft). Full exhaustion (0% left) is included. The per-instance tile
- * strike uses this so the red line appears over the failover arrow exactly
- * when the failsafe can fire, not only at the 0% floor.
+ * 5% the trigger waits for outgoing work, while incoming transfers (`incoming`
+ * true) already stop at 5% remaining (used_percent >= 95). A passed reset
+ * replenishes the window (see percentLeft).
  *
- * @param {object} snapshot - One CLI or account snapshot with windows.
- * @param {number} [nowEpoch] - Current epoch seconds; injectable for tests.
- * @returns {?object} The 5h/rolling window inside the failsafe reserve, or null.
+ * Parameters: snapshot - one CLI or account snapshot with windows; nowEpoch -
+ *   current epoch seconds; incoming - true when checking a destination reserve.
+ * Returns: the 5h/rolling window inside the failsafe reserve, or null.
  */
-function fiveHourFailsafeWindow(snapshot, nowEpoch = GLib.get_real_time() / 1000000) {
-  print(`snapshot=${JSON.stringify(snapshot)} nowEpoch=${nowEpoch}`);
+function fiveHourFailsafeWindow(snapshot, nowEpoch = GLib.get_real_time() / 1000000, incoming = false) {
+  print(`snapshot=${JSON.stringify(snapshot)} nowEpoch=${nowEpoch} incoming=${incoming}`);
   const shortTerm = (snapshot?.windows ?? [])
     .filter(window => window?.label !== 'luna_reserve')
     .find(w => w.label === '5h' || w.label === 'rolling');
   const used = Number(shortTerm?.used_percent);
-  const result = shortTerm && !resetPassed(shortTerm, nowEpoch) &&
-    Number.isFinite(used) && used > 95 ? shortTerm : null;
+  const insideReserve = Number.isFinite(used) && (incoming ? used >= 95 : used > 95);
+  const result = shortTerm && !resetPassed(shortTerm, nowEpoch) && insideReserve ? shortTerm : null;
   print(result);
   return result;
 }
@@ -974,18 +973,98 @@ const FAILOVER_PROVIDER_COLORS = {
 };
 
 /**
- * Render one destination identifier, with a translucent brand tint on handoffs.
- * Parameters: target - persisted account id or badge; source - source provider badge.
+ * Render one destination identifier, with a translucent brand tint on handoffs
+ * and an optional red strikethrough when the destination is 5h-limited.
+ * Parameters: target - persisted account id or badge; source - source provider badge;
+ *   struck - true to draw a red strikethrough line over the unavailable target.
  * Returns: Pango markup for the arrow and destination, or an empty string.
  */
-function failoverTargetMarkup(target, source = '') {
-  print(`target=${target}, source=${source}`);
+function failoverTargetMarkup(target, source = '', struck = false) {
+  print(`target=${target}, source=${source}, struck=${struck}`);
   const tag = failoverTagText(target);
   const provider = tag.slice(0, 2);
   const brand = source && !source.startsWith(provider) ? FAILOVER_PROVIDER_COLORS[provider] : null;
   const background = brand ? ` background="${brand}" background_alpha="18%"` : '';
-  const result = tag ? `<span foreground="${brand || NEUTRAL_COLOR}"${background}>→${tag}</span>` : '';
+  const strike = struck ? ' strikethrough="true" strikethrough_color="#ff3c3c"' : '';
+  const result = tag ? `<span foreground="${brand || NEUTRAL_COLOR}"${background}${strike}>→${tag}</span>` : '';
   print(result);
+  return result;
+}
+
+/**
+ * Resolve a Codex tile's effective failover destination when its scheduled
+ * Codex target has reached the 5h failover limit.
+ *
+ * When the target Codex instance is inside the incoming 5h failsafe reserve
+ * (used_percent >= 95 with reset pending) and 5h failover applies, the
+ * original target is returned as `struckTarget` and an available peer Codex
+ * instance (preferring `priority`, else lowest instance id) is chosen as
+ * `redirect` when one exists.
+ *
+ * Parameters: instance - source Codex instance snapshot; snapshot - combined
+ *   Codex snapshot containing `instances`; blockedAccounts - optional set of
+ *   weekly-blocked account id strings; priority - optional priority account id
+ *   string; nowEpoch - current epoch seconds.
+ * Returns: object `{ target, struckTarget, redirect }` describing the route.
+ */
+function resolveCodexFailoverTarget(
+  instance,
+  snapshot,
+  blockedAccounts = null,
+  priority = '',
+  nowEpoch = GLib.get_real_time() / 1000000,
+) {
+  print(`instance=${JSON.stringify(instance)} snapshot=${JSON.stringify(snapshot)} blockedAccounts=${blockedAccounts ? [...blockedAccounts].join(',') : 'null'} priority=${priority} nowEpoch=${nowEpoch}`);
+  const rawTarget = instance?.failover_target ?? null;
+  const tag = failoverTagText(rawTarget);
+  if (!tag || !tag.startsWith('CX')) {
+    const unchanged = {target: rawTarget, struckTarget: null, redirect: null};
+    print(JSON.stringify(unchanged));
+    return unchanged;
+  }
+  const instances = Array.isArray(snapshot?.instances) ? snapshot.instances : [];
+  const sourceId = String(instance?.id ?? snapshot?.selected ?? 1);
+  const targetId = tag.slice(2);
+  const targetInstance = instances.find(peer => String(peer?.id) === targetId);
+  const sourceOn5h = instance?.failover_on_5h === true;
+  const targetOn5h = targetInstance?.failover_on_5h === true;
+  const target5hLimited = Boolean(
+    targetInstance &&
+    (sourceOn5h || targetOn5h) &&
+    fiveHourFailsafeWindow(targetInstance, nowEpoch, true) !== null
+  );
+  if (!target5hLimited) {
+    const unchanged = {target: rawTarget, struckTarget: null, redirect: null};
+    print(JSON.stringify(unchanged));
+    return unchanged;
+  }
+  const eligible = instances.filter(peer => {
+    const peerId = String(peer?.id ?? '');
+    if (!peerId || peerId === sourceId || peerId === targetId)
+      return false;
+    if (blockedAccounts?.has(peerId))
+      return false;
+    if (peer?.stale === true || peer?.authenticated === false || peer?.available === false || peer?.error)
+      return false;
+    if (fiveHourExhaustedWindow(peer, nowEpoch) !== null)
+      return false;
+    const weekExhausted = (peer?.windows ?? []).some(
+      w => w?.label === 'week' && percentLeft(w, nowEpoch) === 0
+    );
+    if (weekExhausted)
+      return false;
+    const peerOn5h = peer?.failover_on_5h === true;
+    if ((sourceOn5h || peerOn5h) && fiveHourFailsafeWindow(peer, nowEpoch, true) !== null)
+      return false;
+    return true;
+  });
+  const priorityStr = String(priority ?? '');
+  const chosen = eligible.find(peer => String(peer?.id) === priorityStr) ??
+    eligible.sort((a, b) => Number(a?.id ?? 0) - Number(b?.id ?? 0))[0] ??
+    null;
+  const redirect = chosen ? chosen.id : null;
+  const result = {target: redirect, struckTarget: rawTarget, redirect};
+  print(JSON.stringify(result));
   return result;
 }
 
@@ -1010,18 +1089,28 @@ function failover5hMenuSuffix(snapshot, source) {
  * Render one clickable Codex instance tile, e.g. "CX2 43·57→CX1".
  *
  * A blocked (red weekly-strike) tile is not clickable and has no live console
- * to fail over, so its failover arrow is omitted to reduce clutter.
+ * to fail over, so its failover arrow is omitted to reduce clutter. When the
+ * scheduled Codex destination has reached its 5h failover limit, the original
+ * target is rendered with a red strikethrough and followed by an automatic
+ * redirect to another available Codex instance if one exists.
  *
- * @param {object} instance - One entry from snapshot.instances (the combined
- *   snapshot itself for single-account installs).
- * @param {object} snapshot - Combined Codex entry from status.json.
- * @param {number} count - How many instances are on the bar.
- * @param {number} [nowEpoch] - Current epoch seconds; injectable for tests.
- * @param {boolean} [blocked] - True while the instance is weekly-blocked (red
- *   strike); the failover arrow is then left out.
- * @returns {string} Tile Pango markup.
+ * Parameters: instance - one entry from snapshot.instances; snapshot - combined
+ *   Codex entry from status.json; count - how many instances are on the bar;
+ *   nowEpoch - current epoch seconds; blocked - true while the instance is
+ *   weekly-blocked; blockedAccounts - optional set of weekly-blocked id strings;
+ *   priority - optional priority account id string.
+ * Returns: tile Pango markup.
  */
-function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_real_time() / 1000000, blocked = false) {
+function codexInstanceTileMarkup(
+  instance,
+  snapshot,
+  count,
+  nowEpoch = GLib.get_real_time() / 1000000,
+  blocked = false,
+  blockedAccounts = null,
+  priority = '',
+) {
+  print(`instance=${JSON.stringify(instance)} snapshot=${JSON.stringify(snapshot)} count=${count} nowEpoch=${nowEpoch} blocked=${blocked} blockedAccounts=${blockedAccounts ? [...blockedAccounts].join(',') : 'null'} priority=${priority}`);
   const id = instance?.id ?? snapshot?.selected ?? 1;
   const tag = `CX${id}`;
   const base = segmentMarkup(
@@ -1030,15 +1119,27 @@ function codexInstanceTileMarkup(instance, snapshot, count, nowEpoch = GLib.get_
     nowEpoch,
     instanceTagColor(id, count),
   );
-  const target = instance?.failover_target;
-  const failover = !blocked && target ? failoverTargetMarkup(target, 'CX') : '';
+  let failover = '';
+  if (!blocked) {
+    const resolved = typeof resolveCodexFailoverTarget === 'function'
+      ? resolveCodexFailoverTarget(instance, snapshot, blockedAccounts, priority, nowEpoch)
+      : {target: instance?.failover_target ?? null, struckTarget: null, redirect: null};
+    if (resolved.struckTarget) {
+      failover = failoverTargetMarkup(resolved.struckTarget, 'CX', true) +
+        (resolved.redirect ? failoverTargetMarkup(resolved.redirect, 'CX') : '');
+    } else if (resolved.target) {
+      failover = failoverTargetMarkup(resolved.target, 'CX');
+    }
+  }
   const reserveMarkup = lunaReserveMarkup(
     codexLunaReserveWindow(snapshot, id),
     nowEpoch,
   );
-  return reserveMarkup
+  const result = reserveMarkup
     ? `${base}${failover}<span foreground="${NEUTRAL_COLOR}">·</span>${reserveMarkup}`
     : `${base}${failover}`;
+  print(result);
+  return result;
 }
 
 /**
@@ -1716,7 +1817,9 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         style_class: 'acs-segment acs-tile' + (instance?.stale ? ' acs-stale' : '') +
           (id === priority && !blocked ? ' acs-cx-priority' : ''),
       });
-      let markup = codexInstanceTileMarkup(instance, snapshot, count, nowEpoch, blocked);
+      let markup = codexInstanceTileMarkup(
+        instance, snapshot, count, nowEpoch, blocked, this._blockedCodexAccounts, priority
+      );
       if (bright && !instance?.error)
         markup = flashCodexInstanceChunk(markup, instance, snapshot, nowEpoch, this._codexTracking);
       label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + markup);
@@ -1847,14 +1950,21 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       hasVisibleSegment = true;
       if (cliId === 'codex' && Array.isArray(snapshot.instances) &&
           snapshot.instances.length > 0) {
+        const priority = typeof readCodexPriority === 'function' ? readCodexPriority() : '';
         for (const instance of snapshot.instances) {
           if (this._blockedCodexAccounts.has(String(instance.id)))
             continue;
           if (!this.menu.isEmpty())
             this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
           const targetId = String(instance.failover_target ?? '').replace(/^CX/, '');
-          const choice = this._blockedCodexAccounts.has(targetId)
-            ? {...instance, failover_target: null} : instance;
+          const resolved = typeof resolveCodexFailoverTarget === 'function'
+            ? resolveCodexFailoverTarget(instance, snapshot, this._blockedCodexAccounts, priority, now)
+            : {target: instance?.failover_target ?? null, struckTarget: null, redirect: null};
+          const effectiveTarget = this._blockedCodexAccounts.has(targetId)
+            ? null
+            : (resolved.struckTarget ? resolved.redirect : instance.failover_target);
+          const choice = effectiveTarget !== instance.failover_target
+            ? {...instance, failover_target: effectiveTarget} : instance;
           this._appendMenuSection(codexInstanceTitle(choice), choice, `CX${choice?.id ?? snapshot.selected ?? 1}`);
         }
         continue;
