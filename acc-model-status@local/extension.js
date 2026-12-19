@@ -2363,6 +2363,7 @@ class AccModelStatusButton extends PanelMenu.Button {
      * Returns: undefined after initialization.
      */
     _init(extension) {
+        print(`this=${typeof this} extension=${extension}`);
         super._init(0.5, 'ACC Model Status');
         print('acc-model-status: confirmed-close native session routing loaded');
         this.track_hover = false;
@@ -2387,8 +2388,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._taskHoverClickId = null;
         this._taskHoverLeaveId = null;
         this._recoveryClickId = null;
-        this._questionPopupQuestionsKey = null;
-        this._questionPopupHiddenFor = null;
+        this._panelQuestionsKey = null;
 
         this._box = new St.BoxLayout({style_class: 'ams-box panel-status-menu-box'});
         this.add_child(this._box);
@@ -2407,6 +2407,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._startWatching();
         this._startWindowWatching();
         this._refresh();
+        print(undefined);
     }
 
     /**
@@ -4030,6 +4031,39 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
+    /** Bind a task to its terminal, hover controls and progress updates.
+     * Parameters: this - status button; entry - provider and terminal; hiddenTask - recovery item;
+     * searching - search is active; asking - pinned question.
+     * Returns: the registered task cell.
+     */
+    _buildPanelEntryCell(entry, hiddenTask, searching, asking) {
+        print(`this=${this} entry=${entry.key} hiddenTask=${hiddenTask} searching=${searching} asking=${asking}`);
+        const visibility = asking || searching ? null : hiddenTask ? 'Restore' : 'Hide';
+        const cell = buildPanelTaskCell(entry.agent, sequence => {
+            if (this._searchPopup)
+                this._closeSearch();
+            this._focusAgent(sequence, hiddenTask);
+        }, visibility ? () => this._setPanelTaskHidden(entry.key, !hiddenTask) : null, asking || hiddenTask,
+            (targetCell, agent, provider, count) => this._showTaskConfirmation(targetCell, agent, provider, count));
+        const bar = cell._amsBar;
+        cell._amsVisibility = visibility;
+        cell._amsQuestion = asking;
+        cell.connect('notify::hover', () => {
+            if (!cell.hover && this._panelLayoutDeferred)
+                this._queueRefresh();
+            this._syncTaskHover(cell, bar._amsAgent, bar._amsProvider, bar._amsInstanceCount);
+        });
+        cell.connect('destroy', () => {
+            if (this._taskHoverCell === cell)
+                this._hideTaskHover();
+            if (this._taskConfirmation?.cell === cell)
+                this._hideTaskConfirmation();
+        });
+        this._panelProgressBars.set(entry.key, bar);
+        print(cell);
+        return cell;
+    }
+
     /** Place a row of task cells above the taskbar using native Shell chrome.
      * Parameters: this - status button; group - full-height workspace actor; label - workspace label;
      * content - task cells and row heading; questions - whether this is the question row.
@@ -4051,6 +4085,11 @@ class AccModelStatusButton extends PanelMenu.Button {
         else
             this._panelRecoveryPopup = popup;
         popup.open(BoxPointer.PopupAnimation.NONE);
+        // Only a manually opened workspace has outside-click dismissal.
+        if (questions) {
+            print(undefined);
+            return;
+        }
         if (this._recoveryClickId)
             global.stage.disconnect(this._recoveryClickId);
         this._recoveryClickId = global.stage.connect('captured-event', (_stage, event) =>
@@ -4061,7 +4100,7 @@ class AccModelStatusButton extends PanelMenu.Button {
     }
 
     /** Observe clicks that X11 sends straight to application windows.
-     * Parameters: this - status button with a recovery or question popup.
+     * Parameters: this - status button with a recovery popup.
      * Returns: undefined after starting the passive listener.
      */
     _watchRecoveryX11Clicks() {
@@ -4105,7 +4144,7 @@ class AccModelStatusButton extends PanelMenu.Button {
         print(undefined);
     }
 
-    /** Dismiss the recovery or question box on any click outside it, keeping the click live.
+    /** Dismiss the workspace recovery box on any click outside it, keeping the click live.
      * Clicks inside the box or on the taskbar itself (labels toggle, cells act) keep it open.
      * Parameters: this - status button; stage - global stage; event - captured input event.
      * Returns: EVENT_PROPAGATE so the press still reaches the rest of the system.
@@ -4124,17 +4163,13 @@ class AccModelStatusButton extends PanelMenu.Button {
      */
     _dismissRecoveryOutside(target) {
         print(`this=${this} target=${target}`);
-        const popup = this._panelRecoveryPopup || this._panelQuestionPopup;
+        const popup = this._panelRecoveryPopup;
         const confirmation = this._taskConfirmation?.popup;
         const inside = target && (popup?.contains(target) || this._panelProgress?.contains(target) ||
             target === confirmation || confirmation?.contains(target));
         if (popup && !inside) {
-            if (this._panelRecoveryPopup) {
-                this._keepEmptyRecovery = false;
-                this._recoveryWorkspace = null;
-            } else {
-                this._questionPopupHiddenFor = this._questionPopupQuestionsKey;
-            }
+            this._keepEmptyRecovery = false;
+            this._recoveryWorkspace = null;
             // Rebuild so the popup's tracked cells are released with it.
             this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
         }
@@ -4419,7 +4454,11 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
     const displayedEntries = searching
         ? filterAgentEntriesForQuery(entries, this._searchTokens)
         : entries;
-    const groups = groupWorkspaceEntries(displayedEntries);
+    // Questions are independent of search and saved visibility. Remove them
+    // before grouping so neither a workspace label nor a separator is reserved.
+    const questions = entries.filter(entry => panelAgentAwaitingAnswer(entry.agent));
+    const questionKeys = new Set(questions.map(entry => entry.key));
+    const groups = groupWorkspaceEntries(displayedEntries.filter(entry => !questionKeys.has(entry.key)));
     const hiddenCounts = new Map();
     for (const group of groups) {
         const count = group.entries.filter(entry => hidden.has(entry.key)).length;
@@ -4435,29 +4474,17 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
         groups.sort((left, right) => workspaceSortValue(left.workspace) - workspaceSortValue(right.workspace));
     }
     if (this._searchStatus) {
-        this._searchMatches = groups.flatMap(group => group.entries)
+        this._searchMatches = groupWorkspaceEntries(displayedEntries).flatMap(group => group.entries)
             .filter(entry => !hidden.has(entry.key) && Number.isInteger(entry.agent.windowSequence));
         this._searchIndex = Math.min(this._searchIndex, this._searchMatches.length - 1);
         this._searchStatus.visible = searching && displayedEntries.length === 0;
     }
     const selectedSearchKey = this._searchMatches?.[this._searchIndex]?.key;
-    const questions = new Set();
-    if (!searching && !stale && recoveryWorkspace === null) {
-        for (const {agent, key} of entries) {
-            if (!hidden.has(key) && panelAgentAwaitingAnswer(agent))
-                questions.add(key);
-        }
-    }
-    const questionsKey = JSON.stringify([...questions].sort());
-    if (questionsKey !== this._questionPopupQuestionsKey) {
-        this._questionPopupQuestionsKey = questionsKey;
-        this._questionPopupHiddenFor = null;
-    }
-    // A dismissed question row renders its tasks as ordinary cells until the set changes.
-    const effectiveQuestions = this._questionPopupHiddenFor === questionsKey ? new Set() : questions;
-    const key = JSON.stringify([recoveryWorkspace, searching, groups.map(group => [group.workspace,
-        group.entries.map(entry => [entry.key, entry.agent.windowSequence, monitorSortValue(entry.agent.monitor), hidden.has(entry.key),
-            effectiveQuestions.has(entry.key)])])]);
+    const questionsKey = JSON.stringify(questions.map(({key, agent}) => [key, agent.windowSequence]));
+    const questionsChanged = this._panelQuestionsKey !== questionsKey;
+    const key = JSON.stringify([recoveryWorkspace, searching, questionsKey, groups.map(group => [group.workspace,
+        group.entries.map(entry => [entry.key, entry.agent.windowSequence, monitorSortValue(entry.agent.monitor),
+            hidden.has(entry.key)])])]);
     const layoutChanged = key !== this._panelProgressKey;
     // A confirmation owns its anchor even when the pointer has moved into the popup.
     // Keep it while the selected session is still present in the panel.
@@ -4466,13 +4493,13 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
         agent.session_id === confirmation.agent.session_id);
     const hovering = displayedEntries.length > 0 && !searching &&
         [...this._panelProgressBars.values()].some(bar => bar.get_parent().hover);
-    this._panelLayoutDeferred = layoutChanged && !forceLayout && (confirming || hovering);
+    this._panelLayoutDeferred = layoutChanged && !questionsChanged && !forceLayout && (confirming || hovering);
     if (layoutChanged && !this._panelLayoutDeferred) {
         this._hideTaskHover();
         this._destroyPanelRecoveryPopup();
         this._panelProgress.destroy_all_children();
         this._panelProgressBars.clear();
-        const questionRow = effectiveQuestions.size ? new St.BoxLayout({
+        const questionRow = questions.length ? new St.BoxLayout({
             style_class: 'popup-menu-content ams-panel-recovery ams-panel-questions',
             height: 68,
         }) : null;
@@ -4483,6 +4510,8 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
                 y_align: Clutter.ActorAlign.CENTER,
                 reactive: false,
             }));
+            for (const entry of questions)
+                questionRow.add_child(this._buildPanelEntryCell(entry, false, searching, true));
         }
         for (const [index, group] of groups.entries()) {
             if (index > 0)
@@ -4501,13 +4530,14 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
                     style_class: 'popup-menu-content ams-panel-recovery',
                     vertical: true,
                 }) : null;
+            if (recoveryBox && questionRow)
+                recoveryBox.add_child(questionRow);
             if (recoveryBox && !hiddenCounts.has(group.workspace))
                 recoveryBox.add_child(new St.Label({text: 'No hidden tasks', reactive: false}));
             let previousMonitor = null;
             for (const entry of group.entries) {
                 const hiddenTask = hidden.has(entry.key);
-                const asking = effectiveQuestions.has(entry.key);
-                const target = asking ? questionRow : hiddenTask ? recoveryBox : box;
+                const target = hiddenTask ? recoveryBox : box;
                 if (!target)
                     continue;
                 if (target === box) {
@@ -4516,28 +4546,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
                         box.add_child(buildPanelMonitorSeparator());
                     previousMonitor = monitor;
                 }
-                const visibility = asking || searching ? null : hiddenTask ? 'Restore' : 'Hide';
-                const cell = buildPanelTaskCell(entry.agent, sequence => {
-                    if (this._searchPopup)
-                        this._closeSearch();
-                    this._focusAgent(sequence, hiddenTask);
-                }, visibility ? () => this._setPanelTaskHidden(entry.key, !hiddenTask) : null, asking || hiddenTask,
-                    (targetCell, agent, provider, count) => this._showTaskConfirmation(targetCell, agent, provider, count));
-                const bar = cell._amsBar;
-                cell._amsVisibility = visibility;
-                cell._amsQuestion = asking;
-                cell.connect('notify::hover', () => {
-                    if (!cell.hover && this._panelLayoutDeferred)
-                        this._queueRefresh();
-                    this._syncTaskHover(cell, bar._amsAgent, bar._amsProvider, bar._amsInstanceCount);
-                });
-                cell.connect('destroy', () => {
-                    if (this._taskHoverCell === cell)
-                        this._hideTaskHover();
-                    if (this._taskConfirmation?.cell === cell)
-                        this._hideTaskConfirmation();
-                });
-                this._panelProgressBars.set(entry.key, bar);
+                const cell = this._buildPanelEntryCell(entry, hiddenTask, searching, false);
                 if (target === recoveryBox) {
                     const row = new St.BoxLayout({style_class: 'ams-panel-recovery-row'});
                     const detail = this._agentMenuItem(entry.agent, entry.provider, payload?.codexInstanceCount, false);
@@ -4596,8 +4605,11 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
             if (recoveryBox)
                 this._showPanelRecovery(groupActor, label, recoveryBox);
         }
-        if (questionRow)
-            this._showPanelRecovery(this._panelProgress, this._panelProgress, questionRow, true);
+        if (questionRow && recoveryWorkspace === null) {
+            const anchor = groups.length ? this._panelProgress : this._box;
+            this._showPanelRecovery(anchor, anchor, questionRow, true);
+        }
+        this._panelQuestionsKey = questionsKey;
         this._panelProgressKey = key;
     }
     const instanceNumbers = panelInstanceNumbers(entries, payload?.codexInstanceCount);
@@ -4687,7 +4699,7 @@ AccModelStatusButton.prototype._updatePanelProgress = function (payload, stale, 
         if (cell.hover)
             this._syncTaskHover(cell, entry.agent, entry.provider, payload?.codexInstanceCount);
     }
-    this._panelProgress.visible = displayedEntries.length > 0;
+    this._panelProgress.visible = groups.length > 0;
     this._syncPanelPulseTimer();
     print(undefined);
 };

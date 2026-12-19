@@ -226,7 +226,7 @@ ${snippets.join('\n')}
         Destroyer, paintPanelWorkspaceSeparator, focus: {${declaration('_focusAgent', true)}},
         confirmation: {${['_showTaskConfirmation', '_hideTaskConfirmation', '_confirmTaskCompletion', '_queueRefresh']
             .map(name => declaration(name, true)).join(',')}},
-        updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_syncHiddenTaskWindows', '_togglePanelRecovery', '_showPanelRecovery', '_onRecoveryStageEvent', '_dismissRecoveryOutside', '_destroyPanelRecoveryPopup', '_stopRecoveryX11Clicks', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
+        updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_syncHiddenTaskWindows', '_togglePanelRecovery', '_buildPanelEntryCell', '_showPanelRecovery', '_onRecoveryStageEvent', '_dismissRecoveryOutside', '_destroyPanelRecoveryPopup', '_stopRecoveryX11Clicks', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
             '_toggleSearch', '_openSearch', '_closeSearch', '_moveSearchSelection', '_activateSearchSelection',
             ...(source.includes('\n    _updatePanelTaskEstimate(') ? ['_updatePanelTaskEstimate'] : []),
             ...(source.includes('\n    _renderWorkspaceAttention(') ? ['_renderWorkspaceAttention'] : [])].map(name => declaration(name, true)).join(',')}}};`);
@@ -2406,7 +2406,60 @@ check(questionRow.destroyed && visibleBars(questionButton._panelProgress)
     .some(bar => bar._amsAgent.session_id === 'asking'), 'answering removes the row and returns the session to its workspace');
 print('PASS: external question row, exact focus, animation, and answer lifecycle.');
 
-// Only one above-panel row is shown while the user expands hidden workspace sessions.
+// Recovery must leave the external question visible and out of the ordinary workspace tiles.
+const pinnedQuestion = (button, id) => {
+    const popup = button._panelQuestionPopup || button._panelRecoveryPopup;
+    const bar = button._panelProgressBars.get(id);
+    return popup?.visible && bar && popup.contains(bar) &&
+        bar.get_parent().get_parent().style_class.includes('ams-panel-questions') &&
+        !visibleBars(button._panelProgress).some(tile => tile._amsAgent.session_id === id);
+};
+// Exercise the reported Antigravity picker through desktop clicks and layout changes.
+const qButton = Object.assign({_iconsDir: iconsDir, _box: new Actor(), _syncTaskHover: () => {},
+    _focusAgent: () => {}}, owners.updater);
+const qAsking = {session_id: 'q-ask', note_id: 'q-note', windowSequence: 30, kind: 'antigravity',
+    workspace: 5, phase: 'ATTN', phase_reason: 'awaiting-user-answer'};
+const qOther = {session_id: 'q-other', note_id: 'q-other-note', workspace: 2, phase: 'RUNNING'};
+const qPayload = extra => ({providers: [{kind: 'antigravity', agents: extra ? [qAsking, qOther] : [qAsking]}]});
+qButton._updatePanelProgress(qPayload(false), false);
+const qRow = recoveryPointers.at(-1);
+check(qButton._panelQuestionPopup === qRow && qRow.visible, 'question row opens automatically');
+const qPress = target => qButton._onRecoveryStageEvent(captured,
+    {type: () => Clutter.EventType.BUTTON_PRESS, target});
+check(qPress(qRow.children[0]) === Clutter.EVENT_PROPAGATE && !qRow.destroyed,
+    'a click inside the question row keeps it open');
+check(qPress(new Actor()) === Clutter.EVENT_PROPAGATE && !qRow.destroyed && pinnedQuestion(qButton, 'q-ask'),
+    'outside clicks propagate without dismissing the question');
+check(!qButton._panelProgress.children.length, 'a question alone reserves no bottom workspace or separator');
+qButton._updatePanelProgress(qPayload(true), false);
+check(pinnedQuestion(qButton, 'q-ask') && qButton._panelProgress.children.length === 1,
+    'adding a running session leaves only its workspace on the bottom');
+qOther.phase = 'DONE';
+qButton._updatePanelProgress(qPayload(true), false);
+check(pinnedQuestion(qButton, 'q-ask'), 'another session finishing leaves the question above the bar');
+qButton._searchTokens = ['unmatched'];
+qButton._updatePanelProgress(qPayload(true), true);
+check(pinnedQuestion(qButton, 'q-ask') && !qButton._panelProgress.children.length,
+    'search and a stale refresh keep pending questions external');
+qButton._searchTokens = [];
+qAsking.phase = 'RUNNING';
+qAsking.phase_reason = '';
+qButton._updatePanelProgress(qPayload(true), false);
+check(!qButton._panelQuestionPopup && visibleBars(qButton._panelProgress).length === 2,
+    'the answered session rejoins the bar');
+qButton._panelProgressBars.get('q-other').get_parent().hover = true;
+qAsking.phase = 'ATTN';
+qAsking.phase_reason = 'awaiting-user-answer';
+qButton._updatePanelProgress(qPayload(true), false);
+check(pinnedQuestion(qButton, 'q-ask'), 'hovering another session cannot delay a new question');
+qButton._setPanelTaskHidden('q-ask', true);
+check(pinnedQuestion(qButton, 'q-ask'), 'even a normally hidden session can ask a question');
+qAsking.phase = 'DONE';
+qButton._updatePanelProgress(qPayload(true), false);
+check(!qButton._panelQuestionPopup && visibleBars(qButton._panelProgress).length === 1,
+    'answering preserves the original hidden preference');
+print('PASS: outside clicks, layout, hover, visibility and search preserve external Antigravity questions.');
+
 const w2Hidden = {session_id: 'hidden-w2', note_id: 'hidden-w2-note', workspace: 2, phase: 'DONE'};
 const w4Hidden = {session_id: 'hidden-w4', note_id: 'hidden-w4-note', workspace: 4, phase: 'DONE'};
 questionPayload.providers[0].agents.push(w2Hidden, w4Hidden);
@@ -2419,20 +2472,25 @@ const defaultQuestionRow = questionButton._panelQuestionPopup;
 check(defaultQuestionRow?.visible, 'questions are automatically shown without expanding a workspace');
 workspaceTarget(questionButton, 2)['button-press-event'](workspaceTarget(questionButton, 2), leftClick);
 let activeRecovery = questionButton._panelRecoveryPopup;
-check(defaultQuestionRow.destroyed && !questionButton._panelQuestionPopup &&
+check(pinnedQuestion(questionButton, 'asking') &&
     activeRecovery?.anchor.text === 'W2' && activeRecovery.visible,
-    'W2 hidden sessions take the above-panel row while a question is still pending');
+    'W2 hidden sessions share the popup while a question is still pending');
 questionButton._updatePanelProgress(questionPayload, false);
-check(questionButton._panelRecoveryPopup === activeRecovery && !questionButton._panelQuestionPopup,
-    'refresh does not restore questions while W2 is expanded');
+check(questionButton._panelRecoveryPopup === activeRecovery && pinnedQuestion(questionButton, 'asking'),
+    'refresh preserves questions while W2 is expanded');
+questionButton._dismissRecoveryOutside(new Actor());
+check(!questionButton._panelRecoveryPopup && pinnedQuestion(questionButton, 'asking'),
+    'outside clicks close only workspace recovery');
+workspaceTarget(questionButton, 2)['button-press-event'](workspaceTarget(questionButton, 2), leftClick);
+activeRecovery = questionButton._panelRecoveryPopup;
 workspaceTarget(questionButton, 4)['button-press-event'](workspaceTarget(questionButton, 4), leftClick);
-check(activeRecovery.destroyed && !questionButton._panelQuestionPopup &&
+check(activeRecovery.destroyed && pinnedQuestion(questionButton, 'asking') &&
     questionButton._panelRecoveryPopup?.anchor.text === 'W4',
-    'switching to W4 keeps the automatic question row hidden');
+    'switching to W4 keeps the question row visible');
 activeRecovery = questionButton._panelRecoveryPopup;
 workspaceTarget(questionButton, 4)['button-press-event'](workspaceTarget(questionButton, 4), leftClick);
 check(activeRecovery.destroyed && !questionButton._panelRecoveryPopup && questionButton._panelQuestionPopup?.visible,
-    'closing hidden workspace sessions automatically restores the question row');
+    'closing hidden workspace sessions preserves the question row');
 workspaceTarget(questionButton, 2)['button-press-event'](workspaceTarget(questionButton, 2), leftClick);
 asking.phase = 'RUNNING';
 asking.phase_reason = '';
@@ -2440,37 +2498,7 @@ questionButton._updatePanelProgress(questionPayload, false);
 workspaceTarget(questionButton, 2)['button-press-event'](workspaceTarget(questionButton, 2), leftClick);
 check(!questionButton._panelRecoveryPopup && !questionButton._panelQuestionPopup,
     'a question answered while a workspace is expanded stays gone when that workspace closes');
-print('PASS: W2 and W4 take precedence, and pending questions return on close.');
-
-// An outside click hides the automatic question row until the question set changes.
-const qButton = Object.assign({_iconsDir: iconsDir, _box: new Actor(), _syncTaskHover: () => {},
-    _focusAgent: () => {}}, owners.updater);
-const qAsking = {session_id: 'q-ask', note_id: 'q-note', windowSequence: 30, kind: 'vibe',
-    workspace: 5, phase: 'ATTN', phase_reason: 'awaiting-user-answer'};
-const qOther = {session_id: 'q-other', note_id: 'q-other-note', workspace: 2, phase: 'DONE'};
-const qPayload = extra => ({providers: [{kind: 'vibe', agents: extra ? [qAsking, qOther] : [qAsking]}]});
-qButton._updatePanelProgress(qPayload(false), false);
-const qRow = recoveryPointers.at(-1);
-check(qButton._panelQuestionPopup === qRow && qRow.visible, 'question row opens automatically');
-const qPress = target => captured['captured-event'](captured,
-    {type: () => Clutter.EventType.BUTTON_PRESS, target});
-check(qPress(qRow.children[0]) === Clutter.EVENT_PROPAGATE && !qRow.destroyed,
-    'a click inside the question row keeps it open');
-check(qPress(new Actor()) === Clutter.EVENT_PROPAGATE && qRow.destroyed && !qButton._panelQuestionPopup,
-    'a click anywhere else hides the question row');
-qButton._updatePanelProgress(qPayload(true), false);
-check(!qButton._panelQuestionPopup && visibleBars(qButton._panelProgress)
-    .some(bar => bar._amsAgent.session_id === 'q-ask'),
-    'a layout change does not re-show the dismissed question row and renders its task normally');
-qAsking.phase = 'RUNNING';
-qAsking.phase_reason = '';
-qButton._updatePanelProgress(qPayload(true), false);
-qAsking.phase = 'ATTN';
-qAsking.phase_reason = 'awaiting-user-answer';
-qButton._updatePanelProgress(qPayload(true), false);
-check(qButton._panelQuestionPopup?.visible, 'a changed question set shows the row again');
-print('PASS: outside click hides the question row until the questions change.');
-
+print('PASS: pending questions stay visible with W2 and W4 recovery.');
 
 // Replay visibility changes for a Vibe task and another Vibe task with the same title.
 const hiddenDetailsButton = Object.assign({_iconsDir: iconsDir, _box: new Actor(), _syncTaskHover: () => {},
