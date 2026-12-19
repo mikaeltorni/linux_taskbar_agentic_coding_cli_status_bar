@@ -57,7 +57,9 @@ The catalog gives the component ID, label, and default state for each selection.
 GNOME taskbar indicator that displays the current rate-limit / usage status of
 the major agentic coding CLIs — **Codex**, **Claude Code**, and **Grok CLI**,
 plus **OpenRouter**, **OpenCode Go**, and **Cursor** spending (all three
-opt-in, off by default, and their segments stay hidden until enabled) — polled
+opt-in, off by default, and their segments stay hidden until enabled), and
+**OpenCode Free** (default-on: it only reads a local file, so it costs no
+quota) — polled
 in the background **without consuming plan limits**. Cline is
 deliberately not monitored: it has no `/usage`-style rate-limit surface yet.
 
@@ -241,6 +243,7 @@ poller's own components remove. To go back to the default, set it explicitly:
 | Claude Code | OAuth usage endpoint (`api.anthropic.com/api/oauth/usage`) called with Claude Code's own stored credentials; returns the same 5h, weekly, and model-scoped weekly windows (including Fable) as `/usage`. Self-throttled to a configurable interval (60–3600 s, default 180) regardless of polling rate; 429 `Retry-After` lockouts are honored and the last good reading is kept on errors. An expired access token is refreshed from the stored refresh token — under an advisory lock, re-reading the credentials once held and writing them back atomically — even while Claude Code is running, because sessions launched with a long-lived `CLAUDE_CODE_OAUTH_TOKEN` never renew `~/.claude/.credentials.json` themselves | `/usage` |
 | Grok CLI | `billing: fetched credits config` records in `~/.grok/logs/unified.jsonl` (historically `*.log`) — `creditUsagePercent` + weekly period + tier. Post-reset records omit `creditUsagePercent` (no usage yet) and are read as 0% used. The billing log is authoritative over the tmux `/usage` pane (its `Weekly limit left` border freezes between refreshes); a newer `balance exhausted` 402 error record with no later billing fetch reports 0% left | `/usage` |
 | OpenCode Go | Headless scrape of the workspace `/go` page on `opencode.ai` (same embedded `rollingUsage`/`weeklyUsage`/`monthlyUsage` JSON as the [`opencode-go-usage`](https://github.com/ridho9/opencode-go-usage) plugin). Credentials from `OPENCODE_GO_WORKSPACE_ID`/`OPENCODE_GO_AUTH_COOKIE` or `~/.config/opencode/opencode-go-usage.json`. Self-throttled to ≥300 s | `/ogc-usage` |
+| OpenCode Free | Local-only: Agent Command Center reads `~/.local/share/opencode/opencode.db` and publishes `~/.local/state/agentic-cli-status/opencode_free.json`, which this poller embeds as `clis.opencode_free`. No network, no credentials, default-on. The free tier has a **daily (24h) request window** — the reset epoch comes from the `provider.free-limit` error's `retryAfterMs` stored in the DB (the same value the TUI shows as "resets at …"); the 5h rolling window belongs to the paid Go plan above. The `OC` segment shows the estimated remaining budget as `~NN` (percent of the daily request cap left, scaled to ~tokens via the previous window's tokens-per-request) plus the reset clock; the details menu lists the window kind, requests used/cap, tokens this/previous window and the ~tokens-left estimate. When free tier is detected, the `opencode_go` segment is marked superseded and hidden | — |
 | OpenRouter | Management API `POST /api/v1/analytics/query` (read-only; not chat/completions). Daily window for the configured free-model slug (default `stealth/ox-alpha`, limit 1000). Key from `OPENROUTER_MANAGEMENT_API_KEY` or `~/.config/agentic-cli-status/.env`. Self-throttled to ≥60 s | — |
 | Mistral Vibe | Native `vibe-app-server` account read using the Vibe login. Reads the monthly included allowance and its reset every five minutes, refreshes at rollover, and retries failed reads after 30 seconds. | — |
 | Cursor | Headless scrape of the spending dashboard's own usage endpoints (`/api/usage-summary` + `/api/dashboard/get-sand-usage-status`). The HTML `/dashboard/spending` URL 307-loops through a web bootstrap and is not fetched. Session cookie from `CRS_AUTH_COOKIE` or `~/.config/agentic-cli-status/cursor-spending.json` (percent-decoded). Included Pro pools only: Cursor Models, Other Models, Grok Bot, usage-limit reset. On-demand is never collected. Self-throttled independently of the bar tick (`CRS_FETCH_INTERVAL_SECONDS` or config, default 30 s), including after errors | — |
@@ -1164,6 +1167,7 @@ shape and these defaults:
     "claude_code":   { "enabled": false, "source": "auto",     "stale_after_seconds": 1800, "endpoint_min_interval_seconds": 180 },
     "grok":          { "enabled": false, "source": "auto",     "stale_after_seconds": 1800 },
     "opencode_go":   { "enabled": false, "source": "auto",     "stale_after_seconds": 1800, "fetch_min_interval_seconds": 300 },
+    "opencode_free": { "enabled": true,  "source": "auto",     "stale_after_seconds": 300 },
     "openrouter":    { "enabled": false, "source": "headless", "stale_after_seconds": 1800, "fetch_min_interval_seconds": 60, "model_slug": "stealth/ox-alpha", "daily_limit": 1000 },
     "antigravity":   { "enabled": true,  "source": "headless", "stale_after_seconds": 300 },
     "vibe":          { "enabled": false, "source": "headless", "stale_after_seconds": 1800 },
