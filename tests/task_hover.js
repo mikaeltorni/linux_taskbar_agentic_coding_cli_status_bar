@@ -137,7 +137,9 @@ const spawn = {SubprocessFlags: {STDOUT_PIPE: 4, STDOUT_SILENCE: 8, STDERR_PIPE:
             communicate_utf8_finish: () => [true,
                 argv.includes('--category')
                     ? `category=${argv[argv.indexOf('--category') + 1]}\ncategory_source=manual\n`
-                    : 'category=feature\ncategory_source=ai\n',
+                    : String(argv.at(-1)).includes('bugfix')
+                        ? 'category=bugfix\ncategory_source=title\n'
+                        : 'category=feature\ncategory_source=ai\n',
                 exitOk ? '' : 'Unknown session'],
         }, {})};
     };
@@ -343,6 +345,17 @@ check(aiNotice?.classes?.has('ams-task-category-notice') && aiNotice.text === 'A
     'the AI-chosen category reported on stdout flashes at the popup top-left');
 runTimers();
 check(aiNotice.destroyed, 'the AI notice disappears after a moment');
+
+f2();
+focused.text = 'largest bugfix ever';
+key(clutter.KEY_Return);
+check(!launches.at(-1).argv.includes('--category'), 'a title naming a category still sends no --category');
+const titleNotice = popups.at(-1).child.children[0];
+check(titleNotice?.classes?.has('ams-task-category-notice') &&
+    titleNotice.text === 'Category: bugfix (from the new title)',
+    'a category word in the new title flashes as a title pick, not an AI guess');
+runTimers();
+check(titleNotice.destroyed, 'the title-source notice disappears after a moment');
 button._hideTaskHover();
 check(actions.size + stageSignals.size + grabs.size === 0, 'category editor teardown releases keys and modal');
 print('PASS: hover F2, inline title slot, save, cancellation, rejection and cleanup.');
