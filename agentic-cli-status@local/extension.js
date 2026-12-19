@@ -1014,14 +1014,10 @@ function resolveCodexFailoverTarget(
   priority = '',
   nowEpoch = GLib.get_real_time() / 1000000,
 ) {
-  print(`instance=${JSON.stringify(instance)} snapshot=${JSON.stringify(snapshot)} blockedAccounts=${blockedAccounts ? [...blockedAccounts].join(',') : 'null'} priority=${priority} nowEpoch=${nowEpoch}`);
   const rawTarget = instance?.failover_target ?? null;
   const tag = failoverTagText(rawTarget);
-  if (!tag || !tag.startsWith('CX')) {
-    const unchanged = {target: rawTarget, struckTarget: null, redirect: null};
-    print(JSON.stringify(unchanged));
-    return unchanged;
-  }
+  if (!tag || !tag.startsWith('CX'))
+    return {target: rawTarget, struckTarget: null, redirect: null};
   const instances = Array.isArray(snapshot?.instances) ? snapshot.instances : [];
   const sourceId = String(instance?.id ?? snapshot?.selected ?? 1);
   const targetId = tag.slice(2);
@@ -1033,11 +1029,8 @@ function resolveCodexFailoverTarget(
     (sourceOn5h || targetOn5h) &&
     fiveHourFailsafeWindow(targetInstance, nowEpoch, true) !== null
   );
-  if (!target5hLimited) {
-    const unchanged = {target: rawTarget, struckTarget: null, redirect: null};
-    print(JSON.stringify(unchanged));
-    return unchanged;
-  }
+  if (!target5hLimited)
+    return {target: rawTarget, struckTarget: null, redirect: null};
   const eligible = instances.filter(peer => {
     const peerId = String(peer?.id ?? '');
     if (!peerId || peerId === sourceId || peerId === targetId)
@@ -1063,9 +1056,7 @@ function resolveCodexFailoverTarget(
     eligible.sort((a, b) => Number(a?.id ?? 0) - Number(b?.id ?? 0))[0] ??
     null;
   const redirect = chosen ? chosen.id : null;
-  const result = {target: redirect, struckTarget: rawTarget, redirect};
-  print(JSON.stringify(result));
-  return result;
+  return {target: redirect, struckTarget: rawTarget, redirect};
 }
 
 /**
@@ -1110,7 +1101,6 @@ function codexInstanceTileMarkup(
   blockedAccounts = null,
   priority = '',
 ) {
-  print(`instance=${JSON.stringify(instance)} snapshot=${JSON.stringify(snapshot)} count=${count} nowEpoch=${nowEpoch} blocked=${blocked} blockedAccounts=${blockedAccounts ? [...blockedAccounts].join(',') : 'null'} priority=${priority}`);
   const id = instance?.id ?? snapshot?.selected ?? 1;
   const tag = `CX${id}`;
   const base = segmentMarkup(
@@ -1135,11 +1125,9 @@ function codexInstanceTileMarkup(
     codexLunaReserveWindow(snapshot, id),
     nowEpoch,
   );
-  const result = reserveMarkup
+  return reserveMarkup
     ? `${base}${failover}<span foreground="${NEUTRAL_COLOR}">·</span>${reserveMarkup}`
     : `${base}${failover}`;
-  print(result);
-  return result;
 }
 
 /**
@@ -1764,8 +1752,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
    *
    * A tile gets the red strike over its name while it is weekly-blocked, and
    * also while its 5h window is inside the failsafe reserve (below 5%
-   * remaining with the reset pending, mirroring ACC's low_five_hour) when
-   * the instance supports 5h failover (``failover_on_5h``); the strike marks
+   * remaining with the reset pending, mirroring ACC's low_five_hour) regardless
+   * of whether 5h failover is enabled on that instance; the strike marks
    * the account as limited, not the tile as unclickable, so a 5h-struck
    * tile keeps its failover arrow.
    *
@@ -1805,11 +1793,10 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       const id = String(instance?.id ?? snapshot?.selected ?? 1);
       const blocked = this._blockedCodexAccounts?.has(id) ?? false;
       // The red strike over the name marks a limited account: weekly-blocked,
-      // or inside the 5h failsafe reserve on an instance whose consoles fail
-      // over on 5h (below 5% remaining with the reset pending, mirroring ACC's
-      // low_five_hour; full exhaustion included).
+      // or inside the 5h failsafe reserve (below 5% remaining with the reset
+      // pending, mirroring ACC's low_five_hour; full exhaustion included).
       const struck = blocked ||
-        (instance?.failover_on_5h === true && fiveHourFailsafeWindow(instance, nowEpoch) !== null);
+        (typeof fiveHourFailsafeWindow === 'function' && fiveHourFailsafeWindow(instance, nowEpoch) !== null);
       const label = new St.Label({
         y_align: Clutter.ActorAlign.CENTER,
         reactive: !blocked,

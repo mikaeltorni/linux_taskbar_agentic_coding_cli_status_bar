@@ -216,6 +216,7 @@ fn agentic_results() -> Option<Value> {
     let functions = [
         "resetPassed",
         "percentLeft",
+        "creditBlocked",
         "fiveHourExhaustedWindow",
         "percentColor",
         "instanceTagColor",
@@ -905,11 +906,11 @@ fn cx_priority_tile_rendering() {
 }
 
 
-/// Verify the red strike also covers 5h-exhausted instances with 5h failover support.
+/// Verify the red strike covers any CX tile below 5% left on 5h (even without failover_on_5h).
 /// Parameters: none.
 /// Returns: None after the tile renderer assertions pass.
 #[test]
-fn five_hour_strike_marks_only_5h_supporting_instances() {
+fn five_hour_strike_marks_any_low_5h_instance() {
     println!("parameters=none");
     let source =
         fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
@@ -956,6 +957,7 @@ fn five_hour_strike_marks_only_5h_supporting_instances() {
           {{id: 5, failover_on_5h: true, windows: [{{label: '5h', used_percent: 97, resets_at: NOW + 3600}}]}},
           {{id: 6, failover_on_5h: true, windows: [{{label: '5h', used_percent: 95, resets_at: NOW + 3600}}]}},
           {{id: 7, failover_on_5h: true, windows: [{{label: '5h', used_percent: 96, resets_at: NOW - 60}}]}},
+          {{id: 8, failover_on_5h: false, windows: [{{label: '5h', used_percent: 97, resets_at: NOW + 3600}}]}},
         ]}};
         const strikeOf = label => {{
           const tile = painted.find(actor => actor.children?.[0] === label);
@@ -973,31 +975,30 @@ fn five_hour_strike_marks_only_5h_supporting_instances() {
     "#
     );
     let result = run_gjs(&helpers, &probe);
-    // CX2 (5h exhausted) and CX5 (below 5% left with reset pending, the
-    // failsafe reserve) are struck; CX1 has no 5h support, CX3 still has 5h
-    // budget, CX4's reset already passed, CX6 sits at exactly 5% left where
-    // the trigger waits, CX7's low reading already rolled over.
+    // CX1 (5h exhausted without failover_on_5h), CX2 (5h exhausted), CX5 (3% left
+    // with failover_on_5h), and CX8 (3% left without failover_on_5h) are struck;
+    // CX3 still has 5h budget, CX4/CX7 resets already passed, CX6 sits at 5% left.
     assert_eq!(
         result["struck"],
-        serde_json::json!([["1", false], ["2", true], ["3", false], ["4", false],
-                          ["5", true], ["6", false], ["7", false]])
+        serde_json::json!([["1", true], ["2", true], ["3", false], ["4", false],
+                          ["5", true], ["6", false], ["7", false], ["8", true]])
     );
     // A 5h strike marks the account as limited but keeps the tile clickable.
     assert_eq!(
         result["reactive"],
         serde_json::json!([["1", true], ["2", true], ["3", true], ["4", true],
-                           ["5", true], ["6", true], ["7", true]])
+                           ["5", true], ["6", true], ["7", true], ["8", true]])
     );
-    // Weekly-blocked CX3 is struck on top of CX2/CX5, and becomes unclickable.
+    // Weekly-blocked CX3 is struck on top of the low-5h accounts, and becomes unclickable.
     assert_eq!(
         result["weekly"],
-        serde_json::json!([["1", false], ["2", true], ["3", true], ["4", false],
-                           ["5", true], ["6", false], ["7", false]])
+        serde_json::json!([["1", true], ["2", true], ["3", true], ["4", false],
+                           ["5", true], ["6", false], ["7", false], ["8", true]])
     );
     assert_eq!(
         result["weeklyReactive"],
         serde_json::json!([["1", true], ["2", true], ["3", false], ["4", true],
-                           ["5", true], ["6", true], ["7", true]])
+                           ["5", true], ["6", true], ["7", true], ["8", true]])
     );
     println!("None");
 }
@@ -1015,6 +1016,7 @@ fn five_hour_limited_failover_target_is_struck_and_redirected() {
     let helpers = [
         "resetPassed",
         "percentLeft",
+        "creditBlocked",
         "fiveHourExhaustedWindow",
         "fiveHourFailsafeWindow",
         "percentColor",
@@ -1022,6 +1024,7 @@ fn five_hour_limited_failover_target_is_struck_and_redirected() {
         "failoverTagText",
         "failoverTargetMarkup",
         "resolveCodexFailoverTarget",
+        "lunaReserveWindow",
         "codexLunaReserveWindow",
         "lunaReserveMarkup",
         "windowGroupPrefix",
@@ -4337,6 +4340,7 @@ fn antigravity_menu_matches_codex_limit_format() {
     for name in [
         "resetPassed",
         "percentLeft",
+        "creditBlocked",
         "fiveHourExhaustedWindow",
         "percentColor",
         "resetClock",
@@ -4402,6 +4406,7 @@ fn opencode_free_segment_shows_estimate_and_reset_time() {
     for name in [
         "resetPassed",
         "percentLeft",
+        "creditBlocked",
         "fiveHourExhaustedWindow",
         "percentColor",
         "creditBlocked",
