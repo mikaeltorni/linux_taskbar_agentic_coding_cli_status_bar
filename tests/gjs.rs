@@ -4294,6 +4294,10 @@ fn opencode_free_segment_shows_estimate_and_reset_time() {
     ] {
         snippets.push(extract_function(&source, name));
     }
+    // Newer bases route grouped windows through this helper inside segmentMarkup.
+    if source.contains("function windowGroupPrefix(") {
+        snippets.push(extract_function(&source, "windowGroupPrefix"));
+    }
     let probe = r#"
         const GLib = {
           get_real_time: () => 2000 * 1000000,
