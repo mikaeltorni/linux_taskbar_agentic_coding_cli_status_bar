@@ -594,8 +594,16 @@ ellipsizing longer text.
 
 Hover a registered ACC agent's instance tile and press **F2** to rename it.
 The title becomes a focused text field in the same hover card, with the
-current title selected. **Enter** saves through ACC's session rename command
-and **Esc** cancels. A blank title leaves the summary unchanged. Keep the
+current title selected. Below the field the reconfiguring component lists the
+changeable task categories with their hotkeys — **Alt+1 feature**,
+**Alt+2 bugfix**, **Alt+3 docs**, **Alt+4 query**, **Alt+5 config**,
+**Alt+6 refactor**, **Alt+7 test**, **Alt+8 prompt**, **Alt+9 other** — in
+their palette colors, plus a hint that when no Alt+number is pressed the AI
+picks the category from the new title and the session's prompt context. Press
+**Enter** to save through ACC's session rename command (forwarding the pick as
+`--category`) and **Esc** cancels. A blank title leaves the summary unchanged.
+The chosen category — manual or AI — flashes briefly as a notice at the
+hover card's top-left corner. Keep the
 pointer on the tile to see the saved title appear in the same hover card.
 
 Progress bars are grouped by ascending workspace number, with agents ordered
@@ -676,7 +684,9 @@ windows open. Press **Right** after inspecting each file, then **P** or
 to include newly queued work.
 
 The hovered tile is the target of the console keys, both with and without
-**Super** held. **F2** renames the task, and **Shift+F2** starts a blank title.
+**Super** held. **F2** renames the task (with **Alt+1..Alt+9** picking the
+task category below the title field, otherwise chosen by AI from the title
+and session context), and **Shift+F2** starts a blank title.
 **F3** opens committed-change review. With Linux Keyboard Workflows running, **F4**
 opens review or completion, **F5** confirms a handoff copy, **F6** opens the
 transfer picker, **F8** opens the conversation history, **F9** opens the Codex
@@ -1264,7 +1274,7 @@ arguments the helper continues to report outside clicks for popup dismissal.
 | Right-click indicator, or `Alt+§` | Detailed agent status menu. |
 | `Super+Shift+F` | Search bar over live sessions (Up/Down + Enter to focus, Esc to close). |
 | `Super+§` | Cycle through unopened (green-highlighted) completions. |
-| Hover a tile + `F2` / `Shift+F2` | Rename the task / start a blank title (also with Super held). |
+| Hover a tile + `F2` / `Shift+F2` | Rename the task / start a blank title (also with Super held). While renaming, `Alt+1..Alt+9` pick the task category shown below the field; without a pick the AI classifies the new title with the session context and the choice flashes at the card's top-left. |
 | Hover a tile + `F3` | Open committed-change review. |
 | `F4` `F5` `F6` `F8` `F9` `F10` `F11` `F12` `F7` (with Linux Keyboard Workflows bridging) | Review/completion, handoff confirm, transfer picker, history, account picker, bind directory, archive/delete confirmations, STOPPED batch picker. |
 | `Ctrl`+click a tile | Temporarily hide the instance (recover via the workspace label popup). |
