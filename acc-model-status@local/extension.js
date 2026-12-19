@@ -1571,6 +1571,22 @@ function panelProgressWave(now) {
 }
 
 /**
+ * Flash an active workflow segment toward white on the shared three-second wave.
+ * Parameters: color - the segment's steady "r, g, b" phase color; alpha - its base style alpha;
+ *     now - epoch milliseconds for the pulse wave.
+ * Returns: a background-color style string lightened toward white while active.
+ */
+function taskSegmentFlashStyle(color, alpha, now) {
+    print(`color=${color} alpha=${alpha} now=${now}`);
+    const wave = panelProgressWave(now);
+    const mixed = String(color).split(',').map(channel =>
+        Math.round(Number(channel) + (255 - Number(channel)) * 0.85 * wave));
+    const result = `background-color: rgba(${mixed.join(', ')}, ${alpha + (0.66 - alpha) * wave});`;
+    print(result);
+    return result;
+}
+
+/**
  * Classify an agent whose current turn is actively doing work.
  * Parameters: agent - published open-window agent state.
  * Returns: true only for an active running turn.
@@ -2164,11 +2180,13 @@ function taskProgressRectangles(agent, width) {
     segments.forEach((segment, i) => {
         const x = Math.floor(usable * i / count) + inset;
         const right = Math.floor(usable * (i + 1) / count) + inset;
-        const color = segment.status === 'complete' ? palette[phases.indexOf(segment.phase)] :
-            segment.status === 'in_progress' ? '255, 198, 79' :
-                segment.status === 'skipped' ? '72, 77, 89' : '48, 52, 64';
+        // Every step keeps its phase color in every status; only the active
+        // step flashes toward white, never to another hue.
+        const color = palette[phases.indexOf(segment.phase)];
+        const active = segment.status === 'in_progress';
+        const alpha = active || segment.status === 'complete' ? 0.24 : 0.12;
         if (right > x)
-            rects.push({x, width: right - x, color});
+            rects.push({x, width: right - x, color, alpha, active});
         inset += gaps[i] || 0;
     });
     print(JSON.stringify(rects));
@@ -2344,7 +2362,11 @@ function buildTaskProgressLayer(item, row, badge, agent) {
             const block = this.blocks[i];
             block.set_position(rect.x, 0);
             block.set_size(rect.width, height);
-            block.set_style(`background-color: rgba(${rect.color}, 0.24);`);
+            block._amsColor = rect.color;
+            block._amsAlpha = rect.alpha;
+            block._amsActive = rect.active === true;
+            block._amsFlashing = false;
+            block.set_style(`background-color: rgba(${rect.color}, ${rect.alpha});`);
         });
     }};
     track.connect('notify::allocation', () => widgets.resize());
@@ -3555,6 +3577,23 @@ class AccModelStatusButton extends PanelMenu.Button {
     }
 
     /**
+     * Collect every live task progress layer: open-menu rows and panel hover details.
+     * Parameters: this - status button owning the task rows and panel bars.
+     * Returns: array of retained progress widget groups with their segment blocks.
+     */
+    _liveTaskProgressLayers() {
+        print(`this=${this}`);
+        const result = [...(this._taskRows?.values() ?? [])];
+        for (const bar of this._panelProgressBars?.values() ?? []) {
+            const detail = bar.get_parent()?._amsRecoveryDetail;
+            if (detail?._amsTaskProgress)
+                result.push(detail._amsTaskProgress);
+        }
+        print(result);
+        return result;
+    }
+
+    /**
      * Share one source for animation and completion ages.
      * Parameters: this - status button owning the bar actors and GLib source.
      * Returns: undefined.
@@ -3562,7 +3601,8 @@ class AccModelStatusButton extends PanelMenu.Button {
     _syncPanelPulseTimer() {
         print(`this=${this}`);
         const fresh = [...this._panelProgressBars.values()].filter(bar => !bar._amsStale);
-        const animated = fresh.some(bar => bar._amsUnderway || bar._amsReady || bar._amsResetCountdown || bar._amsAsking);
+        const animated = fresh.some(bar => bar._amsUnderway || bar._amsReady || bar._amsResetCountdown || bar._amsAsking) ||
+            this._liveTaskProgressLayers().some(widgets => (widgets.blocks || []).some(block => block._amsActive));
         const interval = animated ? 33 : fresh.some(bar => bar._amsCompletionAge) ? 1000 : 0;
         if (this._panelPulseId && interval !== this._panelPulseInterval) {
             GLib.source_remove(this._panelPulseId);
@@ -3609,6 +3649,18 @@ class AccModelStatusButton extends PanelMenu.Button {
                 if (bar._amsReady || panelProgressGoalActive(bar._amsAgent)) {
                     bar._amsPulseAt = now;
                     bar.queue_repaint();
+                }
+            }
+        }
+        // Active workflow steps keep their phase color and only flash toward white.
+        for (const widgets of this._liveTaskProgressLayers()) {
+            for (const block of widgets.blocks || []) {
+                if (block._amsActive) {
+                    block._amsFlashing = true;
+                    block.set_style(taskSegmentFlashStyle(block._amsColor, block._amsAlpha, now));
+                } else if (block._amsFlashing) {
+                    block._amsFlashing = false;
+                    block.set_style(`background-color: rgba(${block._amsColor}, ${block._amsAlpha});`);
                 }
             }
         }

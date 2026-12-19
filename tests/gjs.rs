@@ -2913,14 +2913,17 @@ const many = taskProgressRectangles({workflow: {segments: Array.from({length: 10
 const invalid = [{}, {workflow: {segments: 'bad'}},
     {workflow: {segments: [null]}}, {workflow: {segments: [{phase: 'unknown', status: 'complete'}]}},
     {workflow: {segments: [{phase: 'Plan', status: 'bad'}]}}];
-print(JSON.stringify({colors: rects.map(r => r.color), gaps, bounded,
+print(JSON.stringify({colors: rects.map(r => r.color), alphas: rects.map(r => r.alpha),
+    active: rects.map(r => r.active), gaps, bounded,
     edge: rects.at(-1)?.x + rects.at(-1)?.width, skipped, many: many.length, invalid: invalid.map(a => taskProgressRectangles(a, 280))}));
 "#,
     );
     assert_eq!(
         js,
-        serde_json::json!({"colors": ["151, 196, 111", "92, 168, 255", "174, 129, 255", "55, 211, 190", "55, 211, 190", "255, 198, 79", "48, 52, 64", "48, 52, 64"],
-        "gaps": [7,7,7,2,2,2,7], "bounded": true, "edge": 280, "skipped": "72, 77, 89", "many": 20, "invalid": [[],[],[],[],[]]})
+        serde_json::json!({"colors": ["151, 196, 111", "92, 168, 255", "174, 129, 255", "55, 211, 190", "55, 211, 190", "55, 211, 190", "55, 211, 190", "238, 171, 87"],
+        "alphas": [0.24, 0.24, 0.24, 0.24, 0.24, 0.24, 0.12, 0.12],
+        "active": [false, false, false, false, false, true, false, false],
+        "gaps": [7,7,7,2,2,2,7], "bounded": true, "edge": 280, "skipped": "92, 168, 255", "many": 20, "invalid": [[],[],[],[],[]]})
     );
     println!("{:?}", ());
 }
@@ -2947,7 +2950,7 @@ const agent = {phase: 'RUNNING', workflow: {fraction: .5, segments: [
 const widgets = buildTaskProgressLayer(item, row, badge, agent);
 const first = widgets.blocks[0];
 const initial = {count: widgets.blocks.length, fillHidden: !widgets.fill.visible,
-    firstColor: first.style, activeColor: widgets.blocks[1].style,
+    firstColor: first.style, activeColor: widgets.blocks[1].style, activeFlag: widgets.blocks[1]._amsActive,
     behind: item.children[0].children[0] === widgets.track && item.children[0].children[1] === row,
     inert: widgets.blocks.every(b => b.reactive === false)};
 widgets.track.width = 100; widgets.track.height = 24;
@@ -2955,7 +2958,7 @@ widgets.track.handlers['notify::allocation']();
 const resize = {edge: widgets.blocks[1].x + widgets.blocks[1].width, height: first.height,
     sameBlock: first === widgets.blocks[0]};
 agent.workflow.segments[1].status = 'complete'; updateTaskProgress(widgets, agent);
-const changed = widgets.blocks[1].style;
+const changed = {style: widgets.blocks[1].style, activeFlag: widgets.blocks[1]._amsActive};
 agent.workflow.segments.pop(); updateTaskProgress(widgets, agent);
 const shrunk = widgets.blocks.length;
 updateTaskProgress(widgets, {phase: 'DONE', ready_completed_at: 'finish', unread_completion: true});
@@ -2967,10 +2970,62 @@ print(JSON.stringify({initial, resize, changed, shrunk,
     assert_eq!(
         js,
         serde_json::json!({"initial": {"count": 2, "fillHidden": true,
-        "firstColor": "background-color: rgba(92, 168, 255, 0.24);", "activeColor": "background-color: rgba(255, 198, 79, 0.24);", "behind": true, "inert": true},
+        "firstColor": "background-color: rgba(92, 168, 255, 0.24);", "activeColor": "background-color: rgba(55, 211, 190, 0.24);", "activeFlag": true, "behind": true, "inert": true},
         "resize": {"edge": 100, "height": 24, "sameBlock": true},
-        "changed": "background-color: rgba(55, 211, 190, 0.24);", "shrunk": 1,
+        "changed": {"style": "background-color: rgba(55, 211, 190, 0.24);", "activeFlag": false}, "shrunk": 1,
         "done": {"hidden": true, "glow": true}, "sameItem": true})
+    );
+}
+
+#[test]
+fn model_status_active_segment_flashes_white_and_keeps_phase_hue() {
+    let source =
+        fs::read_to_string(repo_root().join("acc-model-status@local/extension.js")).unwrap();
+    let snippets = vec![
+        task_progress_stubs(),
+        extract_function(&source, "panelProgressWave"),
+        extract_function(&source, "taskSegmentFlashStyle"),
+        extract_function(&source, "taskProgressValue"),
+        extract_function(&source, "taskProgressRectangles"),
+        extract_function(&source, "taskEstimateText"),
+        extract_function(&source, "updateTaskProgress"),
+        extract_function(&source, "buildTaskProgressLayer"),
+        format!("const updater = {{ {}, {} }};",
+            extract_method(&source, "_liveTaskProgressLayers"),
+            extract_method(&source, "_applyPanelProgressPulse")),
+    ];
+    let js = run_gjs(
+        &snippets,
+        r#"
+const item = new Actor(); item.actor = item;
+const row = new Actor(), badge = new Actor();
+const agent = {phase: 'RUNNING', workflow: {fraction: .5, segments: [
+    {phase: 'Plan', status: 'complete'}, {phase: 'Write code', status: 'in_progress'}]}};
+const widgets = buildTaskProgressLayer(item, row, badge, agent);
+widgets.track.width = 200; widgets.track.height = 20;
+widgets.track.handlers['notify::allocation']();
+const active = widgets.blocks[1];
+const base = active.style;
+const button = Object.assign({_taskRows: new Map([['s', widgets]]), _panelProgressBars: new Map()}, updater);
+button._applyPanelProgressPulse(1500);
+const flash = active.style;
+button._applyPanelProgressPulse(0);
+const rest = active.style;
+agent.workflow.segments[1].status = 'complete'; updateTaskProgress(widgets, agent);
+const cleared = {style: active.style, flashing: active._amsFlashing};
+print(JSON.stringify({base, flash, rest, cleared,
+    direct: taskSegmentFlashStyle('55, 211, 190', 0.24, 1500)}));
+"#,
+    );
+    assert_eq!(
+        js,
+        serde_json::json!({
+            "base": "background-color: rgba(55, 211, 190, 0.24);",
+            "flash": "background-color: rgba(225, 248, 245, 0.66);",
+            "rest": "background-color: rgba(55, 211, 190, 0.24);",
+            "cleared": {"style": "background-color: rgba(55, 211, 190, 0.24);", "flashing": false},
+            "direct": "background-color: rgba(225, 248, 245, 0.66);"
+        })
     );
 }
 
