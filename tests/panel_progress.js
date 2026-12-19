@@ -167,6 +167,7 @@ const Clutter = {ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8},
     KEY_Escape: 27, KEY_Return: 13, KEY_Up: 38, KEY_Down: 40, EVENT_STOP: 1, EVENT_PROPAGATE: 0};
 const snippets = ['phaseColor', 'formatRunTimer', 'modelCapacityElapsed', 'agentPhaseBadgeText', 'sessionContextPresentation', 'buildTaskProgressLayer',
     'updateTaskProgress', 'completionCommand', 'instanceTagColor', 'codexInstanceLabel', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelAgentAwaitingAnswer', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'panelLogoFlashOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
+    ...(source.includes('function taskCategoryColor(') ? ['taskCategoryColor', 'taskCategoryModelMarkup'] : []),
     'workspaceSortValue', 'windowDisplaySortValue', 'monitorSortValue', 'compareWorkspaceEntries', 'groupWorkspaceEntries',
     'paintPanelWorkspaceSeparator', 'buildPanelWorkspaceSeparator', 'taskEstimateText',
     ...(source.includes('function buildPanelTaskCell(') ? ['panelAgentEstimateText', 'panelInstanceNumbers', 'buildPanelTaskCell'] : []),
@@ -192,6 +193,7 @@ let nextTimer = 1;
 const StateGLib = imports.gi.GLib;
 const GLib = {mkdir_with_parents: StateGLib.mkdir_with_parents, file_set_contents_full: StateGLib.file_set_contents_full,
     FileSetContentsFlags: StateGLib.FileSetContentsFlags, PRIORITY_DEFAULT: 0, SOURCE_CONTINUE: true,
+    markup_escape_text: StateGLib.markup_escape_text,
     timeout_add: (_priority, delay, callback) => {
         const id = nextTimer++;
         callback.delay = delay;
@@ -211,6 +213,7 @@ const services = {readPayload: () => snapshot, scopePayloadToWindows: value => v
 const makeOwners = new Function('St', 'Clutter', 'GLib', 'services', 'print', 'Cairo', 'Harbor', 'Gio', 'Pango', 'BoxPointer', 'Main', 'PopupMenu', 'global', 'Shell', 'Meta', `${source.slice(source.indexOf('const PHASE_COLORS ='), source.indexOf('};', source.indexOf('const PHASE_COLORS =')) + 2)}
 ${snippets.join('\n')}
     const FALLBACK_ICON = 'acc-provider-generic-symbolic';
+    ${source.match(/^const TASK_CATEGORIES = \[[\s\S]*?\];$/m)[0]}
     ${source.match(/^const HIDDEN_PANEL_FILENAME = .+;$/m)[0]}
     ${source.match(/^const PANEL_SLOT_PREFIX = .+;$/m)[0]}
     ${source.match(/^const INSTANCE_TAG_FIRST_RGB = .+;$/m)[0]}
@@ -1419,11 +1422,18 @@ button._updatePanelProgress({providers: [capacityProvider]}, false);
 const capacityTimer = button._panelProgressBars.get('capacity-wait')._amsRuntimeLabel;
 const hoverTask = {...capacityAgent, model: 'GPT-6.3 Astra', reasoning_effort: 'high', category: 'bugfix'};
 const hoverDetails = button._agentMenuItem(hoverTask, capacityProvider, 1, false)._amsTaskProgress;
-check(hoverDetails.modelLabel.text === 'GPT-6.3 Astra · high · Bugfix', 'category shares the hover model line');
+check(hoverDetails.modelLabel.use_markup === true &&
+    hoverDetails.modelLabel.text === 'GPT-6.3 Astra · high · <span foreground="#f87171">Bugfix</span>',
+    'hover model line renders the category word in its task color');
 owners.updateTaskProgress(hoverDetails, {...hoverTask, category: 'unknown'});
-check(hoverDetails.modelLabel.text === 'GPT-6.3 Astra · high', 'unknown category clears the previous label');
+check(hoverDetails.modelLabel.use_markup === false && hoverDetails.modelLabel.text === 'GPT-6.3 Astra · high',
+    'unknown category clears the previous label');
 owners.updateTaskProgress(hoverDetails, {...hoverTask, category: 'config', model: '', reasoning_effort: ''});
-check(hoverDetails.modelLabel.visible && hoverDetails.modelLabel.text === 'Config', 'category alone has no separators');
+check(hoverDetails.modelLabel.visible &&
+    hoverDetails.modelLabel.text === '<span foreground="#fbbf24">Config</span>', 'category alone has no separators');
+owners.updateTaskProgress(hoverDetails, {...hoverTask, category: 'feature', category_color: '4ade80', model: 'A & B'});
+check(hoverDetails.modelLabel.text === 'A &amp; B · high · <span foreground="#4ade80">Feature</span>',
+    'published category_color wins and model text is markup-escaped');
 const capacityBadge = button._agentMenuItem(capacityAgent, capacityProvider, 1, false)._amsTaskProgress.badge;
 check(capacityTimer.text === '00:54' && capacityBadge.text === '[2/3] RATE · 54:47',
     `capacity wait keeps its timer on the tile and popup; got ${capacityTimer.text}, ${capacityBadge.text}`);

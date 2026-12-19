@@ -2227,6 +2227,32 @@ function taskPromptExcerpt(prompts) {
     return result;
 }
 
+/** Resolve the CSS color of a task category from the published payload.
+ * Parameters: agent - published session row.
+ * Returns: #rrggbb from category_color when valid, else the shared palette color, else neutral silver.
+ */
+function taskCategoryColor(agent) {
+    print(`agent=${agent}`);
+    const published = String(agent?.category_color || '');
+    const palette = TASK_CATEGORIES.find(item => item.name === String(agent?.category || '').toLowerCase())?.color;
+    const result = /^[0-9a-f]{6}$/i.test(published) ? `#${published}` : palette || '#cbd5e1';
+    print(result);
+    return result;
+}
+
+/** Build the hover model line with the category word wrapped in its task color.
+ * Parameters: model - model name text; effort - reasoning effort text; category - display category text; color - CSS color for the category word.
+ * Returns: Pango markup for the model label.
+ */
+function taskCategoryModelMarkup(model, effort, category, color) {
+    print(`model=${model} effort=${effort} category=${category} color=${color}`);
+    const parts = [model, effort].filter(Boolean).map(part => GLib.markup_escape_text(part, -1));
+    parts.push(`<span foreground="${color}">${GLib.markup_escape_text(category, -1)}</span>`);
+    const result = parts.join(' · ');
+    print(result);
+    return result;
+}
+
 /** Update task progress, completion glow and session details in place.
  * Parameters: widgets - retained row actors; agent - current session snapshot.
  * Returns: undefined.
@@ -2251,7 +2277,13 @@ function updateTaskProgress(widgets, agent) {
     })[agent.category];
     const modelDetails = [model, effort, category].filter(Boolean).join(' · ');
     if (widgets.modelLabel) {
-        widgets.modelLabel.text = modelDetails;
+        if (category) {
+            widgets.modelLabel.use_markup = true;
+            widgets.modelLabel.text = taskCategoryModelMarkup(model, effort, String(category), taskCategoryColor(agent));
+        } else {
+            widgets.modelLabel.use_markup = false;
+            widgets.modelLabel.text = modelDetails;
+        }
         widgets.modelLabel.visible = Boolean(modelDetails);
     }
     widgets.item.accessible_name = [agent.title, modelDetails, agent.workflow?.label]
