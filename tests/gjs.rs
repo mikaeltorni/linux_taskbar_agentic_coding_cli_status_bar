@@ -216,6 +216,7 @@ fn agentic_results() -> Option<Value> {
     let functions = [
         "resetPassed",
         "percentLeft",
+        "creditBlocked",
         "fiveHourExhaustedWindow",
         "percentColor",
         "instanceTagColor",
@@ -905,11 +906,11 @@ fn cx_priority_tile_rendering() {
 }
 
 
-/// Verify the red strike also covers 5h-exhausted instances with 5h failover support.
+/// Verify the red strike covers any CX tile below 5% left on 5h (even without failover_on_5h).
 /// Parameters: none.
 /// Returns: None after the tile renderer assertions pass.
 #[test]
-fn five_hour_strike_marks_only_5h_supporting_instances() {
+fn five_hour_strike_marks_any_low_5h_instance() {
     println!("parameters=none");
     let source =
         fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
@@ -956,6 +957,7 @@ fn five_hour_strike_marks_only_5h_supporting_instances() {
           {{id: 5, failover_on_5h: true, windows: [{{label: '5h', used_percent: 97, resets_at: NOW + 3600}}]}},
           {{id: 6, failover_on_5h: true, windows: [{{label: '5h', used_percent: 95, resets_at: NOW + 3600}}]}},
           {{id: 7, failover_on_5h: true, windows: [{{label: '5h', used_percent: 96, resets_at: NOW - 60}}]}},
+          {{id: 8, failover_on_5h: false, windows: [{{label: '5h', used_percent: 97, resets_at: NOW + 3600}}]}},
         ]}};
         const strikeOf = label => {{
           const tile = painted.find(actor => actor.children?.[0] === label);
@@ -973,32 +975,152 @@ fn five_hour_strike_marks_only_5h_supporting_instances() {
     "#
     );
     let result = run_gjs(&helpers, &probe);
-    // CX2 (5h exhausted) and CX5 (below 5% left with reset pending, the
-    // failsafe reserve) are struck; CX1 has no 5h support, CX3 still has 5h
-    // budget, CX4's reset already passed, CX6 sits at exactly 5% left where
-    // the trigger waits, CX7's low reading already rolled over.
+    // CX1 (5h exhausted without failover_on_5h), CX2 (5h exhausted), CX5 (3% left
+    // with failover_on_5h), and CX8 (3% left without failover_on_5h) are struck;
+    // CX3 still has 5h budget, CX4/CX7 resets already passed, CX6 sits at 5% left.
     assert_eq!(
         result["struck"],
-        serde_json::json!([["1", false], ["2", true], ["3", false], ["4", false],
-                          ["5", true], ["6", false], ["7", false]])
+        serde_json::json!([["1", true], ["2", true], ["3", false], ["4", false],
+                          ["5", true], ["6", false], ["7", false], ["8", true]])
     );
     // A 5h strike marks the account as limited but keeps the tile clickable.
     assert_eq!(
         result["reactive"],
         serde_json::json!([["1", true], ["2", true], ["3", true], ["4", true],
-                           ["5", true], ["6", true], ["7", true]])
+                           ["5", true], ["6", true], ["7", true], ["8", true]])
     );
-    // Weekly-blocked CX3 is struck on top of CX2/CX5, and becomes unclickable.
+    // Weekly-blocked CX3 is struck on top of the low-5h accounts, and becomes unclickable.
     assert_eq!(
         result["weekly"],
-        serde_json::json!([["1", false], ["2", true], ["3", true], ["4", false],
-                           ["5", true], ["6", false], ["7", false]])
+        serde_json::json!([["1", true], ["2", true], ["3", true], ["4", false],
+                           ["5", true], ["6", false], ["7", false], ["8", true]])
     );
     assert_eq!(
         result["weeklyReactive"],
         serde_json::json!([["1", true], ["2", true], ["3", false], ["4", true],
-                           ["5", true], ["6", true], ["7", true]])
+                           ["5", true], ["6", true], ["7", true], ["8", true]])
     );
+    println!("None");
+}
+
+
+/// Verify that a Codex failover target at its 5h failover limit is struck through
+/// and automatically redirected to another available instance when possible.
+/// Parameters: none.
+/// Returns: None after all tile markup and resolution assertions pass.
+#[test]
+fn five_hour_limited_failover_target_is_struck_and_redirected() {
+    println!("parameters=none");
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let helpers = [
+        "resetPassed",
+        "percentLeft",
+        "creditBlocked",
+        "fiveHourExhaustedWindow",
+        "fiveHourFailsafeWindow",
+        "percentColor",
+        "instanceTagColor",
+        "failoverTagText",
+        "failoverTargetMarkup",
+        "resolveCodexFailoverTarget",
+        "lunaReserveWindow",
+        "codexLunaReserveWindow",
+        "lunaReserveMarkup",
+        "windowGroupPrefix",
+        "segmentMarkup",
+        "codexInstanceTileMarkup",
+    ]
+    .iter()
+    .map(|name| extract_function(&source, name))
+    .collect::<Vec<_>>();
+    let constants = [
+        "GRADIENT_FULL_RGB",
+        "GRADIENT_MID_RGB",
+        "GRADIENT_LOW_RGB",
+        "EMPTY_COLOR",
+        "NEUTRAL_COLOR",
+        "INSTANCE_TAG_FIRST_RGB",
+        "INSTANCE_TAG_LAST_RGB",
+    ]
+    .iter()
+    .map(|name| extract_constant(&source, name))
+    .chain(std::iter::once(extract_const_block(
+        &source,
+        "FAILOVER_PROVIDER_COLORS",
+    )))
+    .collect::<Vec<_>>()
+    .join("\n");
+    let probe = format!(
+        r#"
+        {constants}
+        const NOW = 1000000;
+        const snapshot = {{
+          selected: 3,
+          instances: [
+            {{id: 1, failover_target: 2, failover_on_5h: false,
+              windows: [{{label: '5h', used_percent: 81, resets_at: NOW + 3600}},
+                        {{label: 'week', used_percent: 83, resets_at: NOW + 86400}}]}},
+            {{id: 2, failover_target: 1, failover_on_5h: true,
+              windows: [{{label: '5h', used_percent: 97, resets_at: NOW + 3600}},
+                        {{label: 'week', used_percent: 76, resets_at: NOW + 86400}}]}},
+            {{id: 3, failover_target: 2, failover_on_5h: false,
+              windows: [{{label: '5h', used_percent: 83, resets_at: NOW + 3600}},
+                        {{label: 'week', used_percent: 13, resets_at: NOW + 86400}}]}},
+          ],
+        }};
+        const blocked = new Set();
+        const cx1Tile = codexInstanceTileMarkup(snapshot.instances[0], snapshot, 3, NOW, false, blocked, '3');
+        const cx2Tile = codexInstanceTileMarkup(snapshot.instances[1], snapshot, 3, NOW, false, blocked, '3');
+        const cx3Tile = codexInstanceTileMarkup(snapshot.instances[2], snapshot, 3, NOW, false, blocked, '3');
+        // No other instance available (CX3 is also 5h-limited): strike CX2 with no redirect.
+        const noPeerSnapshot = {{
+          selected: 1,
+          instances: [
+            snapshot.instances[0],
+            snapshot.instances[1],
+            {{id: 3, failover_target: 1, failover_on_5h: true,
+              windows: [{{label: '5h', used_percent: 96, resets_at: NOW + 3600}},
+                        {{label: 'week', used_percent: 13, resets_at: NOW + 86400}}]}},
+          ],
+        }};
+        const cx1NoPeer = codexInstanceTileMarkup(noPeerSnapshot.instances[0], noPeerSnapshot, 3, NOW, false, blocked, '3');
+        // After CX2 resets, CX1 goes back to normal ->CX2 without strikethrough or redirect.
+        const recoveredSnapshot = {{
+          selected: 3,
+          instances: [
+            snapshot.instances[0],
+            {{id: 2, failover_target: 1, failover_on_5h: true,
+              windows: [{{label: '5h', used_percent: 97, resets_at: NOW - 60}},
+                        {{label: 'week', used_percent: 76, resets_at: NOW + 86400}}]}},
+            snapshot.instances[2],
+          ],
+        }};
+        const cx1Recovered = codexInstanceTileMarkup(recoveredSnapshot.instances[0], recoveredSnapshot, 3, NOW, false, blocked, '3');
+        print(JSON.stringify({{cx1Tile, cx2Tile, cx3Tile, cx1NoPeer, cx1Recovered}}));
+        "#
+    );
+    let result = run_gjs(&helpers, &probe);
+    let cx1_tile = result["cx1Tile"].as_str().unwrap();
+    let cx2_tile = result["cx2Tile"].as_str().unwrap();
+    let cx3_tile = result["cx3Tile"].as_str().unwrap();
+    let cx1_no_peer = result["cx1NoPeer"].as_str().unwrap();
+    let cx1_recovered = result["cx1Recovered"].as_str().unwrap();
+
+    assert!(cx1_tile.contains("strikethrough=\"true\"") && cx1_tile.contains("→CX2"),
+        "CX1 tile must strike through 5h-limited CX2: {cx1_tile}");
+    assert!(cx1_tile.contains("→CX3"),
+        "CX1 tile must redirect to available CX3: {cx1_tile}");
+    assert!(!cx2_tile.contains("strikethrough=\"true\"") && cx2_tile.contains("→CX1"),
+        "CX2 tile targeting healthy CX1 must not strike through: {cx2_tile}");
+    assert!(cx3_tile.contains("strikethrough=\"true\"") && cx3_tile.contains("→CX2") && cx3_tile.contains("→CX1"),
+        "CX3 tile targeting 5h-limited CX2 must strike through CX2 and redirect to CX1: {cx3_tile}");
+    assert!(cx1_no_peer.contains("strikethrough=\"true\"") && cx1_no_peer.contains("→CX2"),
+        "CX1 tile with no available peer must strike through CX2: {cx1_no_peer}");
+    assert!(!cx1_no_peer.contains("→CX3"),
+        "CX1 tile with no available peer must not redirect: {cx1_no_peer}");
+    assert!(!cx1_recovered.contains("strikethrough=\"true\"") && cx1_recovered.contains("→CX2") && !cx1_recovered.contains("→CX3"),
+        "CX1 tile after CX2 reset must restore normal ->CX2: {cx1_recovered}");
     println!("None");
 }
 
@@ -4218,6 +4340,7 @@ fn antigravity_menu_matches_codex_limit_format() {
     for name in [
         "resetPassed",
         "percentLeft",
+        "creditBlocked",
         "fiveHourExhaustedWindow",
         "percentColor",
         "resetClock",
@@ -4283,6 +4406,7 @@ fn opencode_free_segment_shows_estimate_and_reset_time() {
     for name in [
         "resetPassed",
         "percentLeft",
+        "creditBlocked",
         "fiveHourExhaustedWindow",
         "percentColor",
         "creditBlocked",
