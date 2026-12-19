@@ -4314,10 +4314,13 @@ fn opencode_free_segment_shows_estimate_and_reset_time() {
         const generic = segmentMarkup('OC', {
           windows: [{ label: '24h', used_percent: 25, resets_at: now + 3600, estimated: true }],
         }, now);
+        const genericExhausted = segmentMarkup('OC', {
+          windows: [{ label: '24h', used_percent: 100, resets_at: now + 3600, estimated: true }],
+        }, now);
         const noEstimate = segmentMarkup('OC', {
           windows: [{ label: 'week', used_percent: 25, resets_at: now + 3600 }],
         }, now);
-        print(JSON.stringify({ healthy, exhausted, generic, noEstimate }));
+        print(JSON.stringify({ healthy, exhausted, generic, genericExhausted, noEstimate }));
     "#;
     let result = run_gjs(&snippets, probe);
     let healthy = result["healthy"].as_str().unwrap();
@@ -4325,10 +4328,13 @@ fn opencode_free_segment_shows_estimate_and_reset_time() {
     assert!(healthy.contains("~75"), "estimate marker or percent left missing: {healthy}");
     assert!(healthy.contains("Sat 14:40"), "reset clock missing: {healthy}");
     let exhausted = result["exhausted"].as_str().unwrap();
-    assert!(exhausted.contains("1h00m"), "exhausted segment should show reset countdown: {exhausted}");
+    assert!(exhausted.contains("~1h00m"), "exhausted segment should show the estimated reset countdown: {exhausted}");
     assert!(!exhausted.contains("~0"), "exhausted segment shows countdown instead of ~0: {exhausted}");
     let generic = result["generic"].as_str().unwrap();
     assert!(generic.contains("~75"), "generic segmentMarkup should mark estimates: {generic}");
+    let genericExhausted = result["genericExhausted"].as_str().unwrap();
+    assert!(genericExhausted.contains("~"), "estimated exhausted window keeps ~ on its reset clock: {genericExhausted}");
+    assert!(genericExhausted.contains("Sat 14:40"), "exhausted non-weekly window shows reset clock: {genericExhausted}");
     let noEstimate = result["noEstimate"].as_str().unwrap();
     assert!(!noEstimate.contains("~"), "non-estimated window must not get ~: {noEstimate}");
     println!("None");
