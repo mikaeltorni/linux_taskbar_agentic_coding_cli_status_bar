@@ -39,20 +39,24 @@ const Parent = GObject.registerClass(class CodexStatusNativeParent extends GObje
 });
 const {Button, applyRecords, arrowMarkup, heading} = new Function('GObject', 'PanelMenu', 'Extension', 'St', 'Clutter', 'GLib',
     `${source}\nreturn {Button: AgenticCliStatusButton, applyRecords: applyFailoverRecords, arrowMarkup: failoverTargetMarkup, heading: cliSectionHeading};`)(GObject, {Button: Parent}, class {},
-    {BoxLayout: Actor, Label: Actor, Icon: Actor}, {ActorAlign: {CENTER: 0}}, {get_real_time: () => 2000000000});
+    {BoxLayout: Actor, Label: Actor, Icon: Actor}, {ActorAlign: {CENTER: 0}},
+    {get_real_time: () => 2000000000,
+     DateTime: {new_from_unix_local: () => ({format: f => f === '%a %H:%M' ? 'Sat 14:40' : '19 Dec'})}});
 const mistralIcon = new Gio.FileIcon({file: Gio.File.new_for_path(`${ARGV[0]}/acc-model-status@local/icons/mistral.svg`)});
 const button = new Button(mistralIcon);
-if (!(button._codexTracking instanceof Map) || button._segments.size !== 8 || !button._segments.has('vibe') || !button._segments.has('antigravity'))
+if (!(button._codexTracking instanceof Map) || button._segments.size !== 9 || !button._segments.has('vibe') || !button._segments.has('antigravity'))
     throw Error('Codex tracking and all status labels must initialize on a native button');
 button._appendMenuSection = () => {};
 button.menu = {removeAll: () => {}, isEmpty: () => true};
 const verified = {enabled: true, available: true, windows: [{label: '5h', used_percent: 5}]};
-const snapshot = {generated_at: 2000, clis: {
+const snapshot = {generated_at: 2000, poll_interval_seconds: 5, clis: {
     vibe: {...verified, failover_target: 'CX1'},
     antigravity: {...verified, failover_target: 'VB1', failover_on_5h: true},
     claude_code: {...verified},
     grok: {...verified},
     opencode_go: {...verified},
+    opencode_free: {enabled: true, available: true, free_tier: true, window_kind: 'daily-24h',
+        windows: [{label: '24h', used_percent: 25, resets_at: 2003600, estimated: true}]},
     openrouter: {...verified},
     cursor: verified,
 }};
@@ -68,6 +72,9 @@ for (const [provider, badge] of providers) {
         (target && !tile.markup.includes(`→${target}`)))
         throw Error(`${provider} must be an individually hoverable tile with its persisted destination`);
 }
+const oc = button._segments.get('opencode_free');
+if (!oc.visible || !oc.markup.includes('~75') || !oc.markup.includes('Sat 14:40'))
+    throw Error(`OpenCode Free tile must show the estimate marker and reset clock: ${oc.markup}`);
 const ag = button._segments.get('antigravity');
 if (ag.markup.includes('>5h<'))
     throw Error('tile must hide the 5h marker; the details-menu heading carries it');

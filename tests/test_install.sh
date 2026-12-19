@@ -185,11 +185,13 @@ assert_file_contains "$EXT_DIR/extension.js" "poll_interval_seconds" \
 
 CONFIG_FILE="$TARGET_HOME/.config/agentic-cli-status/config.json"
 assert_file_exists "$CONFIG_FILE" "Should seed the default config"
-for cli in codex claude_code grok opencode_go openrouter cursor; do
+for cli in codex claude_code grok opencode_go opencode_free openrouter cursor; do
   assert_file_contains "$CONFIG_FILE" "\"$cli\"" "Config should have a $cli entry"
 done
 # A default install enables Codex but leaves Grok and Claude Code opt-in.
-for cli in codex; do
+# OpenCode Free reads a local file published by Agent Command Center, so it
+# is default-on and costs no quota.
+for cli in codex opencode_free; do
   assert_eq "$(cfg_get "clis.$cli.enabled")" "true" "default install must enable $cli"
 done
 assert_eq "$(cfg_get clis.grok.enabled)" "false" \
