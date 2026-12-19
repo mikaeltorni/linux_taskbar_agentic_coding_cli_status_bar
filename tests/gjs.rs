@@ -4227,3 +4227,125 @@ fn antigravity_menu_matches_codex_limit_format() {
     }
     println!("None");
 }
+
+/// Render the OpenCode Free segment: estimate marker, reset clock, exhaustion countdown.
+/// Parameters: none.
+/// Returns: None after the gjs probe assertions pass.
+#[test]
+fn opencode_free_segment_shows_estimate_and_reset_time() {
+    println!("parameters=none");
+    if !gjs_available() {
+        eprintln!("gjs not installed; skipping");
+        return;
+    }
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let (_, tags) = source.split_once("const CLI_TAGS = [").unwrap();
+    let (tags, _) = tags.split_once("\n];").unwrap();
+    assert!(tags.contains("['opencode_free', 'OC']"), "CLI_TAGS missing opencode_free OC entry");
+    let constants = [
+        "GRADIENT_FULL_RGB",
+        "GRADIENT_MID_RGB",
+        "GRADIENT_LOW_RGB",
+        "EMPTY_COLOR",
+        "NEUTRAL_COLOR",
+    ]
+    .map(|name| extract_constant(&source, name));
+    let mut snippets: Vec<String> = constants.into();
+    for name in [
+        "resetPassed",
+        "percentLeft",
+        "fiveHourExhaustedWindow",
+        "percentColor",
+        "creditBlocked",
+        "resetClock",
+        "resetDate",
+        "resetCountdown",
+        "segmentMarkup",
+        "opencodeFreeBarMarkup",
+    ] {
+        snippets.push(extract_function(&source, name));
+    }
+    let probe = r#"
+        const GLib = {
+          get_real_time: () => 2000 * 1000000,
+          DateTime: { new_from_unix_local: () => ({ format: f => f === '%a %H:%M' ? 'Sat 14:40' : '19 Dec' }) },
+        };
+        const now = 2000;
+        const healthy = opencodeFreeBarMarkup('OC', {
+          windows: [{ label: '24h', used_percent: 25, resets_at: now + 3600, estimated: true, window_kind: 'daily-24h' }],
+          free_tier: true,
+        }, now);
+        const exhausted = opencodeFreeBarMarkup('OC', {
+          windows: [{ label: '24h', used_percent: 100, resets_at: now + 3600, estimated: true }],
+        }, now);
+        const generic = segmentMarkup('OC', {
+          windows: [{ label: '24h', used_percent: 25, resets_at: now + 3600, estimated: true }],
+        }, now);
+        const noEstimate = segmentMarkup('OC', {
+          windows: [{ label: 'week', used_percent: 25, resets_at: now + 3600 }],
+        }, now);
+        print(JSON.stringify({ healthy, exhausted, generic, noEstimate }));
+    "#;
+    let result = run_gjs(&snippets, probe);
+    let healthy = result["healthy"].as_str().unwrap();
+    assert!(healthy.contains("OC"), "tag missing: {healthy}");
+    assert!(healthy.contains("~75"), "estimate marker or percent left missing: {healthy}");
+    assert!(healthy.contains("Sat 14:40"), "reset clock missing: {healthy}");
+    let exhausted = result["exhausted"].as_str().unwrap();
+    assert!(exhausted.contains("1h00m"), "exhausted segment should show reset countdown: {exhausted}");
+    assert!(!exhausted.contains("~0"), "exhausted segment shows countdown instead of ~0: {exhausted}");
+    let generic = result["generic"].as_str().unwrap();
+    assert!(generic.contains("~75"), "generic segmentMarkup should mark estimates: {generic}");
+    let noEstimate = result["noEstimate"].as_str().unwrap();
+    assert!(!noEstimate.contains("~"), "non-estimated window must not get ~: {noEstimate}");
+    println!("None");
+}
+
+/// The details menu lists the window kind and extra detail lines for OpenCode Free.
+/// Parameters: none.
+/// Returns: None after the gjs probe assertions pass.
+#[test]
+fn opencode_free_menu_lists_window_kind_and_detail_lines() {
+    println!("parameters=none");
+    if !gjs_available() {
+        eprintln!("gjs not installed; skipping");
+        return;
+    }
+    let source =
+        fs::read_to_string(repo_root().join("agentic-cli-status@local/extension.js")).unwrap();
+    let method = extract_method(
+        &source.replace("\n  _appendMenuSection(", "\n    _appendMenuSection("),
+        "_appendMenuSection",
+    );
+    let probe = r#"
+        const GLib = { get_real_time: () => 2000 * 1000000, markup_escape_text: s => s };
+        const PopupMenu = { PopupMenuItem: class { constructor() { this.label = { clutter_text: { set_markup: s => lines.push(s) } }; } } };
+        const cliSectionHeading = n => n, creditDetailText = () => '', percentLeft = () => 75,
+          resetPassed = () => false, resetsText = (e, l) => ` — resets ${l}`, codexWindowTitle = w => w.label,
+          percentColor = () => 'green';
+        let lines = [];
+        class Button { METHOD_PLACEHOLDER }
+        const button = new Button();
+        button.menu = { addMenuItem: () => {} };
+        button._appendMenuSection('OpenCode Free', {
+          windows: [{ label: '24h', used_percent: 25, resets_at: 2003600, estimated: true }],
+          window_kind: 'daily-24h',
+          detail_lines: [
+            'window: 24h daily (free tier) — the 5h rolling window belongs to paid OpenCode Go',
+            'requests: 150/200 used in the current window',
+            '~520k tokens left (estimated from yesterday: 1.3M tokens / 173 requests)',
+          ],
+        });
+        print(JSON.stringify(lines));
+    "#
+    .replace("METHOD_PLACEHOLDER", &method);
+    let result = run_gjs(&[], &probe);
+    let lines: Vec<&str> = result.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    assert_eq!(lines[0], "   24h: <span foreground=\"green\">~75% left</span> — resets 24h");
+    assert_eq!(lines[1], "   window: daily-24h");
+    assert_eq!(lines[2], "   window: 24h daily (free tier) — the 5h rolling window belongs to paid OpenCode Go");
+    assert_eq!(lines[3], "   requests: 150/200 used in the current window");
+    assert_eq!(lines[4], "   ~520k tokens left (estimated from yesterday: 1.3M tokens / 173 requests)");
+    println!("None");
+}

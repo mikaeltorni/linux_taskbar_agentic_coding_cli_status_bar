@@ -47,6 +47,7 @@ const CLI_TAGS = [
   ['claude_code', 'CC', 'CC1'],
   ['grok', 'GK', 'GK1'],
   ['opencode_go', 'OG', 'OC1'],
+  ['opencode_free', 'OC'],
   ['openrouter', 'OR', 'OA1'],
   ['cursor', 'CRS'],
   ['vibe', 'VB', 'VB1'],
@@ -56,12 +57,14 @@ const CLI_TAGS = [
 // Poller-side default enablement, mirroring `default_config()` in src/config.rs.
 // Grok, Claude Code, OpenCode Go, OpenRouter, and Cursor are opt-in: their
 // segments must stay off the bar until the user enables them, including
-// before the first status.json write.
+// before the first status.json write. OpenCode Free is default-on because it
+// only reads a local file Agent Command Center publishes.
 const DEFAULT_CLI_ENABLED = {
   codex: true,
   claude_code: false,
   grok: false,
   opencode_go: false,
+  opencode_free: true,
   openrouter: false,
   cursor: false,
   vibe: false,
@@ -526,6 +529,10 @@ function segmentMarkup(tag, snapshot, nowEpoch = GLib.get_real_time() / 1000000,
   const parts = windows
     .map(w => {
       const left = percentLeft(w, nowEpoch);
+      // Estimated windows (OpenCode free tier) carry a "~" prefix on the
+      // remaining percent: the reading is derived from local session data,
+      // not reported by the provider.
+      const estimateMark = w.estimated === true ? '~' : '';
       if (w === shortTerm && fiveHourExhausted) {
         return `<span foreground="${EMPTY_COLOR}">` +
           `${resetCountdown(w.resets_at, nowEpoch)}</span>`;
@@ -537,13 +544,56 @@ function segmentMarkup(tag, snapshot, nowEpoch = GLib.get_real_time() / 1000000,
         return `<span foreground="${EMPTY_COLOR}">` +
           `${reset}</span>`;
       }
-      return `<span foreground="${percentColor(left)}">${left}</span>`;
+      return `<span foreground="${percentColor(left)}">${estimateMark}${left}</span>`;
     })
     .join(`<span foreground="${NEUTRAL_COLOR}">${separator}</span>`);
   const staleMark = snapshot.stale
     ? `<span foreground="${labelColor}">?</span>`
     : '';
   return `<span foreground="${labelColor}">${tag} </span>${parts}${staleMark}${creditMark}`;
+}
+
+/**
+ * Format the OpenCode Free segment: estimated remaining percent plus the
+ * reset wall-clock time alongside it.
+ *
+ * The free tier's allowance is a daily (24h) request window, so its reset is
+ * a clock time rather than a rolling countdown; the compact tile always
+ * shows that reset time next to the `~NN` estimate. When the window is
+ * exhausted, the red reset countdown takes over exactly like other CLIs.
+ *
+ * @param {string} tag - Display tag, always ``OC``.
+ * @param {object} snapshot - One CLI entry from status.json.
+ * @param {number} [nowEpoch] - Current epoch seconds; injectable for tests.
+ * @returns {string} Segment markup.
+ */
+function opencodeFreeBarMarkup(tag, snapshot, nowEpoch = GLib.get_real_time() / 1000000) {
+  print(`tag=${tag}, snapshot=${JSON.stringify(snapshot)}, nowEpoch=${nowEpoch}`);
+  const windows = (snapshot?.windows ?? [])
+    .filter(window => window?.label !== 'luna_reserve');
+  if (!windows.length || snapshot.error)
+    return segmentMarkup(tag, snapshot, nowEpoch);
+  const first = windows[0];
+  const left = percentLeft(first, nowEpoch);
+  const color = percentColor(left);
+  const estimateMark = first.estimated === true ? '~' : '';
+  if (left === 0 && Number(first.resets_at) > nowEpoch) {
+    const result = `<span foreground="${EMPTY_COLOR}">${tag} </span>` +
+      `<span foreground="${EMPTY_COLOR}">${resetCountdown(first.resets_at, nowEpoch)}</span>`;
+    print(result);
+    return result;
+  }
+  const reset = Number(first.resets_at) > nowEpoch ? resetClock(first.resets_at) : '';
+  const resetPart = reset
+    ? `<span foreground="${NEUTRAL_COLOR}"> ${reset}</span>`
+    : '';
+  const staleMark = snapshot.stale
+    ? `<span foreground="${color}">?</span>`
+    : '';
+  const result = `<span foreground="${color}">${tag} </span>` +
+    `<span foreground="${color}">${estimateMark}${left}</span>${resetPart}${staleMark}`;
+  print(result);
+  return result;
 }
 
 /**
@@ -1708,6 +1758,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       claude_code: 'Claude Code',
       grok: 'Grok CLI',
       opencode_go: 'OpenCode Go',
+      opencode_free: 'OpenCode Free',
       openrouter: 'OpenRouter',
       cursor: 'Cursor',
       vibe: 'Mistral Vibe',
@@ -1732,7 +1783,9 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       } else {
         const markup = cliId === 'cursor'
           ? cursorBarMarkup(tag, snapshot)
-          : segmentMarkup(tag, snapshot);
+          : cliId === 'opencode_free'
+            ? opencodeFreeBarMarkup(tag, snapshot, now)
+            : segmentMarkup(tag, snapshot, now);
         if (label._divider)
           label._divider.visible = hasVisibleSegment;
         const eligible = Boolean(badge && snapshot.enabled === true && snapshot.available === true &&
@@ -1902,11 +1955,30 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       const title = name === 'Cursor'
         ? cursorWindowLabel(window.label)
         : codexWindowTitle(window);
+      // Estimated windows (OpenCode free tier) mark the remaining percent
+      // with "~" in the menu exactly as on the compact segment.
+      const estimateMark = window.estimated === true ? '~' : '';
       const item = new PopupMenu.PopupMenuItem('', { reactive: false });
       item.label.clutter_text.set_markup(
         `   ${GLib.markup_escape_text(title, -1)}: ` +
-        `<span foreground="${percentColor(left)}">${left}% left</span>` +
+        `<span foreground="${percentColor(left)}">${estimateMark}${left}% left</span>` +
         GLib.markup_escape_text(reset, -1));
+      this.menu.addMenuItem(item);
+    }
+    // Closer stats for windows that declare their kind: the OpenCode free
+    // tier is a 24h daily window, while the 5h rolling window belongs to the
+    // paid OpenCode Go plan — the menu says which one applies.
+    if (typeof snapshot.window_kind === 'string' && snapshot.window_kind) {
+      const item = new PopupMenu.PopupMenuItem('', { reactive: false });
+      item.label.clutter_text.set_markup(
+        `   ${GLib.markup_escape_text(`window: ${snapshot.window_kind}`, -1)}`);
+      this.menu.addMenuItem(item);
+    }
+    for (const line of Array.isArray(snapshot.detail_lines) ? snapshot.detail_lines : []) {
+      if (typeof line !== 'string' || !line)
+        continue;
+      const item = new PopupMenu.PopupMenuItem('', { reactive: false });
+      item.label.clutter_text.set_markup(`   ${GLib.markup_escape_text(line, -1)}`);
       this.menu.addMenuItem(item);
     }
     if (name === 'Cursor') {
