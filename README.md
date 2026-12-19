@@ -739,11 +739,14 @@ instance's tile stays hidden when you reopen the same session, and its count
 appears on the workspace where it opens. Tasks without a stable identity can be
 hidden for the current desktop session.
 
-When a visible tracked Vibe terminal asks a question, its tile flashes in the
-**Awaiting answers** row above the taskbar. Left-click the tile to focus the
-asking terminal. Opening any workspace's hidden sessions, such as **W2**,
-replaces that row with the workspace popup. Closing the popup automatically
-brings back any questions that still need an answer.
+When ACC reports a pending question, including an Antigravity or Vibe
+picker, the terminal’s **INPUT** tile flashes in **Awaiting answers** above
+the taskbar. Left-click the tile to focus the asking terminal. The question
+stays there through outside clicks, searches and changes to other sessions.
+Opening a workspace’s hidden sessions shows them below the question.
+
+A question uses no slot in the bottom row. When you answer, the tile returns
+to its workspace or to hidden sessions according to its saved visibility.
 
 To finish a task, hold **Left Alt** and **left-click** its instance tile
 on the taskbar or in the workspace recovery popup. A confirmation appears
