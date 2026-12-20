@@ -10,7 +10,18 @@ use serde_json::{json, Value};
 /// Returns: None.
 #[test]
 fn vibe_recovers_from_missing_billing_metadata() {
+
     println!("parameters=none");
+    let (_sandbox, home, budget) = vibe_usage_sandbox();
+    vibe_usage_run_ticks(&home, &budget);
+    println!("None");
+}
+
+/// Create the sandboxed home with config, env vars, and the fake vibe-app-server.
+///
+/// Parameters: none.
+/// Returns: the tempdir, home path, and budget path.
+fn vibe_usage_sandbox() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
     let sandbox = tempfile::tempdir().unwrap();
     let home = sandbox.path();
     let config = home.join("config/agentic-cli-status");
@@ -49,8 +60,70 @@ while read -r request; do exit 1; done
     fs::set_permissions(&server, fs::Permissions::from_mode(0o755)).unwrap();
 
     let budget = home.join("budget.json");
+    let home_owned = home.to_path_buf();
+    (sandbox, home_owned, budget)
+}
+
+/// Drive the poll ticks and assert the published vibe quota fields.
+///
+/// Parameters: home - sandboxed home path; budget - budget.json path.
+/// Returns: none.
+fn vibe_usage_run_ticks(home: &std::path::Path, budget: &std::path::Path) {
     let mut previous = None;
-    for (now, reply, fetches, observed_at, used_percent, reset_at) in [
+    for (now, reply, fetches, observed_at, used_percent, reset_at) in vibe_usage_ticks() {
+        fs::write(budget, reply.to_string()).unwrap();
+        let status = poll_once(
+            Some(home),
+            previous.as_ref(),
+            Some(f64::from(now)),
+            None,
+            None,
+            &PollHooks::default(),
+        );
+        let published: Value =
+            serde_json::from_slice(&fs::read(status_path(Some(home))).unwrap()).unwrap();
+        let vibe = &published["clis"]["vibe"];
+        assert_eq!(vibe["enabled"], true, "tick {now}");
+        assert_eq!(vibe["available"], observed_at.is_some(), "tick {now}");
+        assert_eq!(vibe["source"], "vibe_account_read", "tick {now}");
+        assert_eq!(
+            vibe["observed_at"].as_f64(),
+            observed_at.map(f64::from),
+            "tick {now}"
+        );
+        if let (Some(used_percent), Some(reset_at)) = (used_percent, reset_at) {
+            assert_eq!(vibe["windows"][0]["label"], "month", "tick {now}");
+            assert_eq!(
+                vibe["windows"][0]["used_percent"], used_percent,
+                "tick {now}"
+            );
+            assert_eq!(vibe["windows"][0]["resets_at"], reset_at, "tick {now}");
+            assert!(vibe["error"].is_null(), "tick {now}");
+        } else {
+            assert_eq!(vibe["windows"], json!([]), "tick {now}");
+            assert_eq!(
+                vibe["error"], "Vibe monthly allowance unavailable",
+                "tick {now}"
+            );
+        }
+        assert_eq!(
+            fs::read_to_string(home.join("vibe-requests"))
+                .unwrap()
+                .lines()
+                .count(),
+            fetches,
+            "tick {now}"
+        );
+        previous = Some(status);
+    }
+}
+
+
+/// The vibe poll tick table: now, budget reply, fetch count, observed_at, used_percent, reset_at.
+/// Parameters: none.
+/// Returns: the tick table.
+fn vibe_usage_ticks() -> [(i32, Value, usize, Option<i32>, Option<f64>, Option<i32>); 8] {
+    [
         (1000, json!(null), 1, None, None, None),
         (
             1029,
@@ -101,51 +174,5 @@ while read -r request; do exit 1; done
             Some(1.0),
             Some(2200),
         ),
-    ] {
-        fs::write(&budget, reply.to_string()).unwrap();
-        let status = poll_once(
-            Some(home),
-            previous.as_ref(),
-            Some(f64::from(now)),
-            None,
-            None,
-            &PollHooks::default(),
-        );
-        let published: Value =
-            serde_json::from_slice(&fs::read(status_path(Some(home))).unwrap()).unwrap();
-        let vibe = &published["clis"]["vibe"];
-        assert_eq!(vibe["enabled"], true, "tick {now}");
-        assert_eq!(vibe["available"], observed_at.is_some(), "tick {now}");
-        assert_eq!(vibe["source"], "vibe_account_read", "tick {now}");
-        assert_eq!(
-            vibe["observed_at"].as_f64(),
-            observed_at.map(f64::from),
-            "tick {now}"
-        );
-        if let (Some(used_percent), Some(reset_at)) = (used_percent, reset_at) {
-            assert_eq!(vibe["windows"][0]["label"], "month", "tick {now}");
-            assert_eq!(
-                vibe["windows"][0]["used_percent"], used_percent,
-                "tick {now}"
-            );
-            assert_eq!(vibe["windows"][0]["resets_at"], reset_at, "tick {now}");
-            assert!(vibe["error"].is_null(), "tick {now}");
-        } else {
-            assert_eq!(vibe["windows"], json!([]), "tick {now}");
-            assert_eq!(
-                vibe["error"], "Vibe monthly allowance unavailable",
-                "tick {now}"
-            );
-        }
-        assert_eq!(
-            fs::read_to_string(home.join("vibe-requests"))
-                .unwrap()
-                .lines()
-                .count(),
-            fetches,
-            "tick {now}"
-        );
-        previous = Some(status);
-    }
-    println!("None");
+    ]
 }

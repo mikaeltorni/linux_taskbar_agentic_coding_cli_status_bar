@@ -552,7 +552,18 @@ fn private_config_fields() {
 /// Returns: None after adaptive, startup, finalization and terminal checks pass.
 #[test]
 fn adaptive_estimates() {
+
     println!("parameters=none");
+    let (_temp, root, path, mut data) = adaptive_estimate_sandbox();
+    adaptive_estimate_phases(&root, &path, &mut data);
+    println!("None");
+}
+
+/// Create the temp root with the short-history and current jobs.
+///
+/// Parameters: none.
+/// Returns: the tempdir, root path, current job path, and mutable job data.
+fn adaptive_estimate_sandbox() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf, serde_json::Value) {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     job(
@@ -562,9 +573,18 @@ fn adaptive_estimates() {
         "finished_at": "2026-10-19T00:01:00Z", "n_total_trials": 4,
         "stats": {"n_completed_trials": 4}}),
     );
-    let mut data = json!({"started_at": (chrono::Utc::now() - chrono::Duration::seconds(600)).to_rfc3339(),
+    let data = json!({"started_at": (chrono::Utc::now() - chrono::Duration::seconds(600)).to_rfc3339(),
         "finished_at": null, "n_total_trials": 4, "stats": {"n_completed_trials": 2}});
     let path = job(root, "current", data.clone());
+    let root_owned = root.to_path_buf();
+    (temp, root_owned, path, data)
+}
+
+/// Poll and assert the adaptive estimate across history, revision, and terminal states.
+///
+/// Parameters: root - temp root path; path - current job directory path; data - mutable job result data.
+/// Returns: none.
+fn adaptive_estimate_phases(root: &std::path::Path, path: &std::path::Path, data: &mut serde_json::Value) {
     let snapshot = poll(root, &[]);
     let current = snapshot["jobs"]
         .as_array()
@@ -632,8 +652,8 @@ fn adaptive_estimates() {
         .unwrap();
     assert_eq!(current["status"], "complete");
     assert!(current["estimate"].is_null());
-    println!("None");
 }
+
 
 /// Hide explicitly quiet jobs through live progress, restart and completion without speech.
 /// Parameters: none.

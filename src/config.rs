@@ -4,18 +4,22 @@
 //! `${XDG_CONFIG_HOME:-~/.config}/agentic-cli-status/config.json` and is owned
 //! by the installer components. The poller re-reads it on every tick so
 //! reconfiguration never requires a restart.
+#![allow(unused_imports)]
+
+#[cfg(test)]
+mod tests;
+
 
 use std::fs;
 use std::path::{Path, PathBuf};
-
 use serde_json::{json, Map, Value};
-
 use crate::collectors::codex_reset_forecast::{
     CONSENSUS_HORIZONS, FORECAST_SITES, RESET_REFERENCE_SITES,
 };
 use crate::logging;
 
 pub const CONFIG_DIR_NAME: &str = "agentic-cli-status";
+
 pub const CONFIG_FILE_NAME: &str = "config.json";
 
 /// CLI ids in display order. Cline is intentionally absent. `cursor` is the
@@ -33,14 +37,19 @@ pub const CLI_IDS: &[&str] = &[
 ];
 
 pub const DEFAULT_POLL_INTERVAL_SECONDS: i64 = 5;
+
 pub const MIN_POLL_INTERVAL_SECONDS: i64 = 5;
+
 pub const MAX_POLL_INTERVAL_SECONDS: i64 = 3600;
+
 pub const MIN_STALE_AFTER_SECONDS: i64 = 60;
 
 pub const CLAUDE_ENDPOINT_MIN_INTERVAL_SECONDS: i64 = 180;
+
 pub const MIN_CLAUDE_ENDPOINT_INTERVAL_SECONDS: i64 = 60;
 
 pub const OPENCODE_GO_FETCH_MIN_INTERVAL_SECONDS: i64 = 300;
+
 pub const MIN_OPENCODE_GO_FETCH_INTERVAL_SECONDS: i64 = 300;
 
 /// The free-tier reading is a local file Agent Command Center rewrites, so a
@@ -48,23 +57,33 @@ pub const MIN_OPENCODE_GO_FETCH_INTERVAL_SECONDS: i64 = 300;
 pub const OPENCODE_FREE_READ_MIN_INTERVAL_SECONDS: i64 = 5;
 
 pub const OPENROUTER_FETCH_MIN_INTERVAL_SECONDS: i64 = 60;
+
 pub const MIN_OPENROUTER_FETCH_INTERVAL_SECONDS: i64 = 60;
+
 pub const OPENROUTER_DAILY_LIMIT_DEFAULT: i64 = 1000;
+
 pub const MIN_OPENROUTER_DAILY_LIMIT: i64 = 1;
+
 pub const MAX_OPENROUTER_DAILY_LIMIT: i64 = 100_000;
+
 pub const OPENROUTER_MODEL_SLUG_DEFAULT: &str = "stealth/ox-alpha";
 
 pub const CURSOR_FETCH_MIN_INTERVAL_SECONDS: i64 = 30;
+
 pub const MIN_CURSOR_FETCH_INTERVAL_SECONDS: i64 = 5;
+
 pub const CURSOR_SPENDING_URL_DEFAULT: &str = "https://cursor.com/dashboard/spending";
 
 /// Codex reset-forecast cadence. The configured value is still raised per site
 /// to that site's own politeness floor in the collector's registry.
 pub const CODEX_RESET_FORECAST_FETCH_INTERVAL_DEFAULT: i64 = 30;
+
 pub const MIN_CODEX_RESET_FORECAST_FETCH_INTERVAL_SECONDS: i64 = 30;
+
 /// Forecast sources refresh roughly hourly, so a reading stays useful far
 /// longer than a CLI's live rate-limit window.
 pub const CODEX_RESET_FORECAST_STALE_AFTER_SECONDS: i64 = 10_800;
+
 pub const CODEX_RESET_FORECAST_HORIZON_DEFAULT: &str = "24h";
 
 const VALID_SOURCES: &[&str] = &["auto", "headless", "tmux"];
@@ -93,6 +112,73 @@ fn default_forecast_sites() -> Value {
     Value::Object(sites)
 }
 
+/// Build the default per-CLI configuration object.
+///
+/// Parameters: none.
+/// Returns: the `clis` object mapping each CLI id to its defaults.
+fn default_clis_config() -> Value {
+    json!({
+        "codex": {
+            "enabled": true,
+            "source": "auto",
+            "stale_after_seconds": 1800,
+        },
+        // Opt-in: Claude Code usage monitoring is enabled by the installer
+        // component only when the user explicitly selects it.
+        "claude_code": {
+            "enabled": false,
+            "source": "auto",
+            "stale_after_seconds": 1800,
+            "endpoint_min_interval_seconds": CLAUDE_ENDPOINT_MIN_INTERVAL_SECONDS,
+        },
+        // Opt-in: keep Grok usage off the default bar for now.
+        "grok": {
+            "enabled": false,
+            "source": "auto",
+            "stale_after_seconds": 1800,
+        },
+        "opencode_go": {
+            "enabled": false,
+            "source": "auto",
+            "stale_after_seconds": 1800,
+            "fetch_min_interval_seconds": OPENCODE_GO_FETCH_MIN_INTERVAL_SECONDS,
+        },
+        // Default-on: the free-tier reading is a local file published by
+        // Agent Command Center, so it costs no quota and no network. When
+        // free tier is detected, the opencode_go segment yields to this one.
+        "opencode_free": {
+            "enabled": true,
+            "source": "auto",
+            "stale_after_seconds": 300,
+        },
+        // Opt-in: OpenRouter needs a management API key and a chosen
+        // model slug, so the OR segment stays off (and hidden) until the
+        // user enables it through the installer or config.
+        "openrouter": {
+            "enabled": false,
+            "source": "headless",
+            "stale_after_seconds": 1800,
+            "fetch_min_interval_seconds": OPENROUTER_FETCH_MIN_INTERVAL_SECONDS,
+            "model_slug": OPENROUTER_MODEL_SLUG_DEFAULT,
+            "daily_limit": OPENROUTER_DAILY_LIMIT_DEFAULT,
+        },
+        "antigravity": {"enabled": true, "source": "headless", "stale_after_seconds": 300},
+        "vibe": {
+            "enabled": false,
+            "source": "headless",
+            "stale_after_seconds": 1800,
+        },
+        // Opt-in: Cursor is not a CLI. The CRS segment scrapes the
+        // spending page and stays off until credentials are set up.
+        "cursor": {
+            "enabled": false,
+            "source": "headless",
+            "stale_after_seconds": 1800,
+            "fetch_min_interval_seconds": CURSOR_FETCH_MIN_INTERVAL_SECONDS,
+        },
+    })
+}
+
 /// Build the default configuration object.
 ///
 /// Parameters: none.
@@ -105,66 +191,7 @@ pub fn default_config() -> Value {
             "enabled": true,
             "session": "agentic-cli-status",
         },
-        "clis": {
-            "codex": {
-                "enabled": true,
-                "source": "auto",
-                "stale_after_seconds": 1800,
-            },
-            // Opt-in: Claude Code usage monitoring is enabled by the installer
-            // component only when the user explicitly selects it.
-            "claude_code": {
-                "enabled": false,
-                "source": "auto",
-                "stale_after_seconds": 1800,
-                "endpoint_min_interval_seconds": CLAUDE_ENDPOINT_MIN_INTERVAL_SECONDS,
-            },
-            // Opt-in: keep Grok usage off the default bar for now.
-            "grok": {
-                "enabled": false,
-                "source": "auto",
-                "stale_after_seconds": 1800,
-            },
-            "opencode_go": {
-                "enabled": false,
-                "source": "auto",
-                "stale_after_seconds": 1800,
-                "fetch_min_interval_seconds": OPENCODE_GO_FETCH_MIN_INTERVAL_SECONDS,
-            },
-            // Default-on: the free-tier reading is a local file published by
-            // Agent Command Center, so it costs no quota and no network. When
-            // free tier is detected, the opencode_go segment yields to this one.
-            "opencode_free": {
-                "enabled": true,
-                "source": "auto",
-                "stale_after_seconds": 300,
-            },
-            // Opt-in: OpenRouter needs a management API key and a chosen
-            // model slug, so the OR segment stays off (and hidden) until the
-            // user enables it through the installer or config.
-            "openrouter": {
-                "enabled": false,
-                "source": "headless",
-                "stale_after_seconds": 1800,
-                "fetch_min_interval_seconds": OPENROUTER_FETCH_MIN_INTERVAL_SECONDS,
-                "model_slug": OPENROUTER_MODEL_SLUG_DEFAULT,
-                "daily_limit": OPENROUTER_DAILY_LIMIT_DEFAULT,
-            },
-            "antigravity": {"enabled": true, "source": "headless", "stale_after_seconds": 300},
-            "vibe": {
-                "enabled": false,
-                "source": "headless",
-                "stale_after_seconds": 1800,
-            },
-            // Opt-in: Cursor is not a CLI. The CRS segment scrapes the
-            // spending page and stays off until credentials are set up.
-            "cursor": {
-                "enabled": false,
-                "source": "headless",
-                "stale_after_seconds": 1800,
-                "fetch_min_interval_seconds": CURSOR_FETCH_MIN_INTERVAL_SECONDS,
-            },
-        },
+        "clis": default_clis_config(),
         // Third-party predictions of the next discretionary Codex weekly-limit
         // reset, rendered left of the Codex segments. This follows the
         // default-on Codex monitor and is skipped whenever Codex is disabled.
@@ -261,7 +288,25 @@ pub fn load_config(path: Option<&Path>) -> Value {
     let target = path
         .map(Path::to_path_buf)
         .unwrap_or_else(|| config_path(None));
-    let raw = match fs::read_to_string(&target) {
+    let raw = read_config_file(&target);
+    let mut config = merge_defaults(&default_config(), &raw);
+    validate_poll_interval(&mut config);
+    let defaults = default_config();
+    validate_cli_entries(&mut config, &defaults);
+    validate_claude_endpoint_interval(&mut config);
+    validate_opencode_go_fetch_interval(&mut config);
+    validate_openrouter_fields(&mut config);
+    validate_cursor_fetch_interval(&mut config);
+    validate_codex_reset_forecast(&mut config);
+    config
+}
+
+/// Read and parse the config file, falling back to an empty object on any error.
+///
+/// Parameters: target - config file path to read.
+/// Returns: the parsed config object, or an empty object when unreadable.
+fn read_config_file(target: &Path) -> Value {
+    match fs::read_to_string(target) {
         Ok(text) => match serde_json::from_str::<Value>(&text) {
             Ok(Value::Object(map)) => Value::Object(map),
             Ok(_) => {
@@ -293,9 +338,14 @@ pub fn load_config(path: Option<&Path>) -> Value {
             ));
             json!({})
         }
-    };
-    let mut config = merge_defaults(&default_config(), &raw);
+    }
+}
 
+/// Clamp `poll_interval_seconds` back into the supported range.
+///
+/// Parameters: config - merged config object mutated in place.
+/// Returns: none.
+fn validate_poll_interval(config: &mut Value) {
     let interval = config
         .get("poll_interval_seconds")
         .cloned()
@@ -309,162 +359,176 @@ pub fn load_config(path: Option<&Path>) -> Value {
         ));
         config["poll_interval_seconds"] = json!(DEFAULT_POLL_INTERVAL_SECONDS);
     }
-
-    let defaults = default_config();
-    for cli_id in CLI_IDS {
-        let default_cli = defaults["clis"][cli_id].clone();
-        {
-            let cli = cli_object(&mut config, cli_id);
-            if matches!(*cli_id, "openrouter" | "cursor" | "vibe" | "antigravity") {
-                if cli.get("source").and_then(Value::as_str) != Some("headless") {
-                    logging::warn(format!(
-                        "cli {cli_id} only supports headless collection; forcing headless"
-                    ));
-                    cli.insert("source".into(), json!("headless"));
-                }
-            } else if !cli
-                .get("source")
-                .and_then(Value::as_str)
-                .map(|s| VALID_SOURCES.contains(&s))
-                .unwrap_or(false)
-            {
-                let fallback = default_cli["source"].clone();
-                logging::warn(format!(
-                    "cli {cli_id} has invalid source {:?}; using {fallback}",
-                    cli.get("source")
-                ));
-                cli.insert("source".into(), fallback);
-            }
-            let stale = cli
-                .get("stale_after_seconds")
-                .cloned()
-                .unwrap_or(Value::Null);
-            if as_i64(&stale)
-                .map(|v| v < MIN_STALE_AFTER_SECONDS)
-                .unwrap_or(true)
-            {
-                cli.insert(
-                    "stale_after_seconds".into(),
-                    default_cli["stale_after_seconds"].clone(),
-                );
-            }
-            let enabled = cli
-                .get("enabled")
-                .and_then(Value::as_bool)
-                .unwrap_or_else(|| default_cli["enabled"].as_bool().unwrap_or(true));
-            cli.insert("enabled".into(), json!(enabled));
-        }
-    }
-
-    {
-        let claude = cli_object(&mut config, "claude_code");
-        let endpoint_interval = claude
-            .get("endpoint_min_interval_seconds")
-            .cloned()
-            .unwrap_or(Value::Null);
-        if as_i64(&endpoint_interval)
-            .map(|v| {
-                !(MIN_CLAUDE_ENDPOINT_INTERVAL_SECONDS..=MAX_POLL_INTERVAL_SECONDS).contains(&v)
-            })
-            .unwrap_or(true)
-        {
-            logging::warn(format!(
-                "claude endpoint_min_interval_seconds {endpoint_interval:?} out of range [{MIN_CLAUDE_ENDPOINT_INTERVAL_SECONDS}, {MAX_POLL_INTERVAL_SECONDS}]; using default {CLAUDE_ENDPOINT_MIN_INTERVAL_SECONDS}"
-            ));
-            claude.insert(
-                "endpoint_min_interval_seconds".into(),
-                json!(CLAUDE_ENDPOINT_MIN_INTERVAL_SECONDS),
-            );
-        }
-    }
-    {
-        let opencode = cli_object(&mut config, "opencode_go");
-        let fetch_interval = opencode
-            .get("fetch_min_interval_seconds")
-            .cloned()
-            .unwrap_or(Value::Null);
-        if as_i64(&fetch_interval)
-            .map(|v| {
-                !(MIN_OPENCODE_GO_FETCH_INTERVAL_SECONDS..=MAX_POLL_INTERVAL_SECONDS).contains(&v)
-            })
-            .unwrap_or(true)
-        {
-            logging::warn(format!(
-                "opencode_go fetch_min_interval_seconds {fetch_interval:?} out of range [{MIN_OPENCODE_GO_FETCH_INTERVAL_SECONDS}, {MAX_POLL_INTERVAL_SECONDS}]; using default {OPENCODE_GO_FETCH_MIN_INTERVAL_SECONDS}"
-            ));
-            opencode.insert(
-                "fetch_min_interval_seconds".into(),
-                json!(OPENCODE_GO_FETCH_MIN_INTERVAL_SECONDS),
-            );
-        }
-    }
-    {
-        let openrouter = cli_object(&mut config, "openrouter");
-        let or_fetch = openrouter
-            .get("fetch_min_interval_seconds")
-            .cloned()
-            .unwrap_or(Value::Null);
-        if as_i64(&or_fetch)
-            .map(|v| {
-                !(MIN_OPENROUTER_FETCH_INTERVAL_SECONDS..=MAX_POLL_INTERVAL_SECONDS).contains(&v)
-            })
-            .unwrap_or(true)
-        {
-            logging::warn(format!(
-                "openrouter fetch_min_interval_seconds {or_fetch:?} out of range [{MIN_OPENROUTER_FETCH_INTERVAL_SECONDS}, {MAX_POLL_INTERVAL_SECONDS}]; using default {OPENROUTER_FETCH_MIN_INTERVAL_SECONDS}"
-            ));
-            openrouter.insert(
-                "fetch_min_interval_seconds".into(),
-                json!(OPENROUTER_FETCH_MIN_INTERVAL_SECONDS),
-            );
-        }
-        let daily_limit = openrouter
-            .get("daily_limit")
-            .cloned()
-            .unwrap_or(Value::Null);
-        if as_i64(&daily_limit)
-            .map(|v| !(MIN_OPENROUTER_DAILY_LIMIT..=MAX_OPENROUTER_DAILY_LIMIT).contains(&v))
-            .unwrap_or(true)
-        {
-            logging::warn(format!(
-                "openrouter daily_limit {daily_limit:?} out of range [{MIN_OPENROUTER_DAILY_LIMIT}, {MAX_OPENROUTER_DAILY_LIMIT}]; using default {OPENROUTER_DAILY_LIMIT_DEFAULT}"
-            ));
-            openrouter.insert("daily_limit".into(), json!(OPENROUTER_DAILY_LIMIT_DEFAULT));
-        }
-        let model_slug = openrouter
-            .get("model_slug")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        if model_slug.trim().is_empty() {
-            openrouter.insert("model_slug".into(), json!(OPENROUTER_MODEL_SLUG_DEFAULT));
-        } else {
-            let trimmed = model_slug.trim().to_string();
-            openrouter.insert("model_slug".into(), json!(trimmed));
-        }
-    }
-    {
-        let cursor = cli_object(&mut config, "cursor");
-        let fetch_interval = cursor
-            .get("fetch_min_interval_seconds")
-            .cloned()
-            .unwrap_or(Value::Null);
-        if as_i64(&fetch_interval)
-            .map(|v| !(MIN_CURSOR_FETCH_INTERVAL_SECONDS..=MAX_POLL_INTERVAL_SECONDS).contains(&v))
-            .unwrap_or(true)
-        {
-            logging::warn(format!(
-                "cursor fetch_min_interval_seconds {fetch_interval:?} out of range [{MIN_CURSOR_FETCH_INTERVAL_SECONDS}, {MAX_POLL_INTERVAL_SECONDS}]; using default {CURSOR_FETCH_MIN_INTERVAL_SECONDS}"
-            ));
-            cursor.insert(
-                "fetch_min_interval_seconds".into(),
-                json!(CURSOR_FETCH_MIN_INTERVAL_SECONDS),
-            );
-        }
-    }
-    validate_codex_reset_forecast(&mut config);
-    config
 }
 
+/// Insert a ranged numeric field back into range, warning with owner context.
+///
+/// Parameters: obj - object owning the field; owner - label used in the warning;
+///   key - field name; min - inclusive minimum; max - inclusive maximum;
+///   default - replacement value when out of range.
+/// Returns: none.
+fn clamp_interval_field(obj: &mut Map<String, Value>, owner: &str, key: &str, min: i64, max: i64, default: i64) {
+    let value = obj.get(key).cloned().unwrap_or(Value::Null);
+    if as_i64(&value)
+        .map(|v| !(min..=max).contains(&v))
+        .unwrap_or(true)
+    {
+        logging::warn(format!(
+            "{owner} {key} {value:?} out of range [{min}, {max}]; using default {default}"
+        ));
+        obj.insert(key.into(), json!(default));
+    }
+}
+
+/// Clamp a numeric field to an inclusive minimum without warning.
+///
+/// Parameters: obj - object owning the field; key - field name; min - inclusive
+///   minimum; default - replacement value when below the minimum.
+/// Returns: none.
+fn clamp_min_field(obj: &mut Map<String, Value>, key: &str, min: i64, default: Value) {
+    let value = obj.get(key).cloned().unwrap_or(Value::Null);
+    if as_i64(&value).map(|v| v < min).unwrap_or(true) {
+        obj.insert(key.into(), default);
+    }
+}
+
+/// Validate the `source` field of one CLI entry against the valid source list.
+///
+/// Parameters: cli - CLI entry object; cli_id - CLI identifier; default_cli -
+///   that CLI's defaults used as fallback.
+/// Returns: none.
+fn validate_cli_source(cli: &mut Map<String, Value>, cli_id: &str, default_cli: &Value) {
+    if matches!(cli_id, "openrouter" | "cursor" | "vibe" | "antigravity") {
+        if cli.get("source").and_then(Value::as_str) != Some("headless") {
+            logging::warn(format!(
+                "cli {cli_id} only supports headless collection; forcing headless"
+            ));
+            cli.insert("source".into(), json!("headless"));
+        }
+    } else if !cli
+        .get("source")
+        .and_then(Value::as_str)
+        .map(|s| VALID_SOURCES.contains(&s))
+        .unwrap_or(false)
+    {
+        let fallback = default_cli["source"].clone();
+        logging::warn(format!(
+            "cli {cli_id} has invalid source {:?}; using {fallback}",
+            cli.get("source")
+        ));
+        cli.insert("source".into(), fallback);
+    }
+}
+
+/// Validate source, staleness, and enabled flag for every CLI entry.
+///
+/// Parameters: config - merged config object; defaults - default config used as fallback.
+/// Returns: none.
+fn validate_cli_entries(config: &mut Value, defaults: &Value) {
+    for cli_id in CLI_IDS {
+        let default_cli = defaults["clis"][cli_id].clone();
+        let cli = cli_object(config, cli_id);
+        validate_cli_source(cli, cli_id, &default_cli);
+        clamp_min_field(
+            cli,
+            "stale_after_seconds",
+            MIN_STALE_AFTER_SECONDS,
+            default_cli["stale_after_seconds"].clone(),
+        );
+        let enabled = cli
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| default_cli["enabled"].as_bool().unwrap_or(true));
+        cli.insert("enabled".into(), json!(enabled));
+    }
+}
+
+/// Clamp the Claude Code endpoint minimum interval into range.
+///
+/// Parameters: config - merged config object mutated in place.
+/// Returns: none.
+fn validate_claude_endpoint_interval(config: &mut Value) {
+    let claude = cli_object(config, "claude_code");
+    clamp_interval_field(
+        claude,
+        "claude",
+        "endpoint_min_interval_seconds",
+        MIN_CLAUDE_ENDPOINT_INTERVAL_SECONDS,
+        MAX_POLL_INTERVAL_SECONDS,
+        CLAUDE_ENDPOINT_MIN_INTERVAL_SECONDS,
+    );
+}
+
+/// Clamp the OpenCode Go fetch interval into range.
+///
+/// Parameters: config - merged config object mutated in place.
+/// Returns: none.
+fn validate_opencode_go_fetch_interval(config: &mut Value) {
+    let opencode = cli_object(config, "opencode_go");
+    clamp_interval_field(
+        opencode,
+        "opencode_go",
+        "fetch_min_interval_seconds",
+        MIN_OPENCODE_GO_FETCH_INTERVAL_SECONDS,
+        MAX_POLL_INTERVAL_SECONDS,
+        OPENCODE_GO_FETCH_MIN_INTERVAL_SECONDS,
+    );
+}
+
+/// Clamp the OpenRouter fetch interval, daily limit, and model slug.
+///
+/// Parameters: config - merged config object mutated in place.
+/// Returns: none.
+fn validate_openrouter_fields(config: &mut Value) {
+    let openrouter = cli_object(config, "openrouter");
+    clamp_interval_field(
+        openrouter,
+        "openrouter",
+        "fetch_min_interval_seconds",
+        MIN_OPENROUTER_FETCH_INTERVAL_SECONDS,
+        MAX_POLL_INTERVAL_SECONDS,
+        OPENROUTER_FETCH_MIN_INTERVAL_SECONDS,
+    );
+    clamp_interval_field(
+        openrouter,
+        "openrouter",
+        "daily_limit",
+        MIN_OPENROUTER_DAILY_LIMIT,
+        MAX_OPENROUTER_DAILY_LIMIT,
+        OPENROUTER_DAILY_LIMIT_DEFAULT,
+    );
+    let model_slug = openrouter
+        .get("model_slug")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if model_slug.trim().is_empty() {
+        openrouter.insert("model_slug".into(), json!(OPENROUTER_MODEL_SLUG_DEFAULT));
+    } else {
+        let trimmed = model_slug.trim().to_string();
+        openrouter.insert("model_slug".into(), json!(trimmed));
+    }
+}
+
+/// Clamp the Cursor fetch interval into range.
+///
+/// Parameters: config - merged config object mutated in place.
+/// Returns: none.
+fn validate_cursor_fetch_interval(config: &mut Value) {
+    let cursor = cli_object(config, "cursor");
+    clamp_interval_field(
+        cursor,
+        "cursor",
+        "fetch_min_interval_seconds",
+        MIN_CURSOR_FETCH_INTERVAL_SECONDS,
+        MAX_POLL_INTERVAL_SECONDS,
+        CURSOR_FETCH_MIN_INTERVAL_SECONDS,
+    );
+}
+
+/// Clamp the `codex_reset_forecast` section back into supported ranges.
+///
+/// Kept separate from the per-CLI loop because the forecast is not a CLI: it
+/// has no source/window shape and aggregates third-party sites instead.
 /// Clamp the `codex_reset_forecast` section back into supported ranges.
 ///
 /// Kept separate from the per-CLI loop because the forecast is not a CLI: it
@@ -486,34 +550,30 @@ fn validate_codex_reset_forecast(config: &mut Value) {
     );
     forecast["enabled"] = json!(enabled);
 
-    let interval = forecast
-        .get("fetch_min_interval_seconds")
-        .cloned()
-        .unwrap_or(Value::Null);
-    if as_i64(&interval)
-        .map(|v| {
-            !(MIN_CODEX_RESET_FORECAST_FETCH_INTERVAL_SECONDS..=MAX_POLL_INTERVAL_SECONDS)
-                .contains(&v)
-        })
-        .unwrap_or(true)
-    {
-        logging::warn(format!(
-            "codex_reset_forecast fetch_min_interval_seconds {interval:?} out of range [{MIN_CODEX_RESET_FORECAST_FETCH_INTERVAL_SECONDS}, {MAX_POLL_INTERVAL_SECONDS}]; using default {CODEX_RESET_FORECAST_FETCH_INTERVAL_DEFAULT}"
-        ));
-        forecast["fetch_min_interval_seconds"] = json!(CODEX_RESET_FORECAST_FETCH_INTERVAL_DEFAULT);
-    }
+    let forecast_obj = forecast.as_object_mut().expect("forecast is an object");
+    clamp_interval_field(
+        forecast_obj,
+        "codex_reset_forecast",
+        "fetch_min_interval_seconds",
+        MIN_CODEX_RESET_FORECAST_FETCH_INTERVAL_SECONDS,
+        MAX_POLL_INTERVAL_SECONDS,
+        CODEX_RESET_FORECAST_FETCH_INTERVAL_DEFAULT,
+    );
+    clamp_min_field(
+        forecast_obj,
+        "stale_after_seconds",
+        MIN_STALE_AFTER_SECONDS,
+        json!(CODEX_RESET_FORECAST_STALE_AFTER_SECONDS),
+    );
+    validate_forecast_horizon(forecast);
+    validate_forecast_sites(forecast);
+}
 
-    let stale = forecast
-        .get("stale_after_seconds")
-        .cloned()
-        .unwrap_or(Value::Null);
-    if as_i64(&stale)
-        .map(|v| v < MIN_STALE_AFTER_SECONDS)
-        .unwrap_or(true)
-    {
-        forecast["stale_after_seconds"] = json!(CODEX_RESET_FORECAST_STALE_AFTER_SECONDS);
-    }
-
+/// Clamp the forecast horizon to the supported consensus horizons.
+///
+/// Parameters: forecast - codex_reset_forecast object mutated in place.
+/// Returns: none.
+fn validate_forecast_horizon(forecast: &mut Value) {
     let horizon = forecast
         .get("horizon")
         .and_then(Value::as_str)
@@ -524,7 +584,13 @@ fn validate_codex_reset_forecast(config: &mut Value) {
         ));
         forecast["horizon"] = json!(CODEX_RESET_FORECAST_HORIZON_DEFAULT);
     }
+}
 
+/// Drop unknown forecast site ids and normalize each site's enabled flag.
+///
+/// Parameters: forecast - codex_reset_forecast object mutated in place.
+/// Returns: none.
+fn validate_forecast_sites(forecast: &mut Value) {
     if !forecast.get("sites").map(Value::is_object).unwrap_or(false) {
         forecast["sites"] = default_forecast_sites();
     }
@@ -602,383 +668,3 @@ pub fn format_config_value(value: &Value) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_support::Sandbox;
-
-    #[test]
-    /// Use the default config when the sandbox has no config file.
-    ///
-    /// Parameters: none.
-    /// Returns: None.
-    fn defaults_when_missing() {
-        println!("parameters=none");
-        let _sandbox = Sandbox::new();
-        let cfg = load_config(None);
-        assert_eq!(cfg["poll_interval_seconds"], json!(5));
-        let default_on = ["codex", "antigravity", "opencode_free"];
-        for cli in CLI_IDS {
-            let enabled = cfg["clis"][cli]["enabled"].as_bool().unwrap();
-            assert_eq!(enabled, default_on.contains(cli), "{cli}");
-            let expected_source = if matches!(*cli, "openrouter" | "cursor" | "vibe" | "antigravity") {
-                "headless"
-            } else {
-                "auto"
-            };
-            assert_eq!(cfg["clis"][cli]["source"], json!(expected_source));
-        }
-        println!("()");
-    }
-
-    /// Write a config file into the sandbox and load it back.
-    fn load_with(forecast: Value) -> Value {
-        let path = config_path(None);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(
-            &path,
-            serde_json::to_string(&json!({"codex_reset_forecast": forecast})).unwrap(),
-        )
-        .unwrap();
-        load_config(None)["codex_reset_forecast"].clone()
-    }
-
-    #[test]
-    fn codex_reset_forecast_defaults_cover_every_registry_site() {
-        let _sandbox = Sandbox::new();
-        let forecast = load_config(None)["codex_reset_forecast"].clone();
-        assert_eq!(forecast["enabled"], json!(true));
-        assert_eq!(forecast["horizon"], json!("24h"));
-        assert_eq!(forecast["fetch_min_interval_seconds"], json!(30));
-        let sites = forecast["sites"].as_object().unwrap();
-        assert_eq!(
-            sites.len(),
-            FORECAST_SITES.len() + RESET_REFERENCE_SITES.len()
-        );
-        for id in FORECAST_SITES
-            .iter()
-            .map(|site| site.id)
-            .chain(RESET_REFERENCE_SITES.iter().map(|site| site.id))
-        {
-            assert_eq!(sites[id]["enabled"], json!(true), "{id}");
-        }
-    }
-
-    #[test]
-    fn codex_reset_forecast_clamps_a_too_fast_fetch_interval() {
-        let _sandbox = Sandbox::new();
-        let forecast = load_with(json!({"fetch_min_interval_seconds": 1}));
-        assert_eq!(forecast["fetch_min_interval_seconds"], json!(30));
-    }
-
-    #[test]
-    fn codex_reset_forecast_keeps_a_slower_fetch_interval() {
-        let _sandbox = Sandbox::new();
-        let forecast = load_with(json!({"fetch_min_interval_seconds": 600}));
-        assert_eq!(forecast["fetch_min_interval_seconds"], json!(600));
-    }
-
-    #[test]
-    fn codex_reset_forecast_rejects_an_unknown_horizon() {
-        let _sandbox = Sandbox::new();
-        assert_eq!(
-            load_with(json!({"horizon": "72h"}))["horizon"],
-            json!("24h")
-        );
-        assert_eq!(
-            load_with(json!({"horizon": "48h"}))["horizon"],
-            json!("48h")
-        );
-    }
-
-    #[test]
-    /// Verify stale site settings are discarded and retained defaults are filled.
-    /// Parameters: none.
-    /// Returns: None.
-    fn codex_reset_forecast_drops_unknown_sites_and_fills_missing_ones() {
-        println!("parameters=none");
-        let _sandbox = Sandbox::new();
-        let forecast = load_with(json!({
-            "sites": {
-                "polymarket": {"enabled": true},
-                "codex_reset_monitor": {"enabled": false},
-                "nextreset": {"enabled": true},
-                "codex_observatory": {"enabled": true},
-                "codex_resets": {"enabled": true},
-                "some_removed_site": {"enabled": true}
-            }
-        }));
-        let sites = forecast["sites"].as_object().unwrap();
-        assert_eq!(
-            sites.len(),
-            FORECAST_SITES.len() + RESET_REFERENCE_SITES.len()
-        );
-        assert!(!sites.contains_key("some_removed_site"));
-        assert!(!sites.contains_key("nextreset"));
-        assert!(!sites.contains_key("codex_observatory"));
-        assert!(!sites.contains_key("codex_resets"));
-        // An explicit opt-out survives; unlisted sites default to on.
-        assert_eq!(sites["polymarket"]["enabled"], json!(true));
-        assert_eq!(sites["codex_reset_monitor"]["enabled"], json!(false));
-        assert_eq!(sites["whenreset"]["enabled"], json!(true));
-        println!("None");
-    }
-
-    #[test]
-    fn codex_reset_forecast_survives_a_malformed_section() {
-        let _sandbox = Sandbox::new();
-        let forecast = load_with(json!("not an object"));
-        assert_eq!(forecast["enabled"], json!(true));
-        assert_eq!(forecast["horizon"], json!("24h"));
-        assert_eq!(
-            forecast["sites"].as_object().unwrap().len(),
-            FORECAST_SITES.len() + RESET_REFERENCE_SITES.len()
-        );
-    }
-
-    #[test]
-    fn opencode_go_is_disabled_by_default() {
-        let _sandbox = Sandbox::new();
-        assert_eq!(
-            load_config(None)["clis"]["opencode_go"]["enabled"],
-            json!(false)
-        );
-    }
-
-    #[test]
-    fn opencode_free_is_enabled_by_default_with_auto_source() {
-        let _sandbox = Sandbox::new();
-        let cfg = load_config(None);
-        assert_eq!(cfg["clis"]["opencode_free"]["enabled"], json!(true));
-        assert_eq!(cfg["clis"]["opencode_free"]["source"], json!("auto"));
-        assert_eq!(cfg["clis"]["opencode_free"]["stale_after_seconds"], json!(300));
-    }
-
-    #[test]
-    fn openrouter_is_disabled_by_default() {
-        let _sandbox = Sandbox::new();
-        assert_eq!(
-            load_config(None)["clis"]["openrouter"]["enabled"],
-            json!(false)
-        );
-    }
-
-    #[test]
-    fn cursor_is_disabled_by_default_and_scrapes_on_its_own_interval() {
-        let _sandbox = Sandbox::new();
-        let cfg = load_config(None);
-        assert_eq!(cfg["clis"]["cursor"]["enabled"], json!(false));
-        assert_eq!(cfg["clis"]["cursor"]["source"], json!("headless"));
-        assert_eq!(
-            cfg["clis"]["cursor"]["fetch_min_interval_seconds"],
-            json!(CURSOR_FETCH_MIN_INTERVAL_SECONDS)
-        );
-    }
-
-    #[test]
-    fn cursor_fetch_interval_clamps_below_minimum() {
-        let _sandbox = Sandbox::new();
-        let path = config_path(None);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(
-            &path,
-            r#"{"clis": {"cursor": {"fetch_min_interval_seconds": 1}}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            load_config(None)["clis"]["cursor"]["fetch_min_interval_seconds"],
-            json!(CURSOR_FETCH_MIN_INTERVAL_SECONDS)
-        );
-    }
-
-    #[test]
-    fn cursor_fetch_interval_keeps_a_non_default_value() {
-        let _sandbox = Sandbox::new();
-        let path = config_path(None);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(
-            &path,
-            r#"{"clis": {"cursor": {"fetch_min_interval_seconds": 45}}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            load_config(None)["clis"]["cursor"]["fetch_min_interval_seconds"],
-            json!(45)
-        );
-    }
-
-    #[test]
-    fn openrouter_opt_in_is_honored() {
-        let _sandbox = Sandbox::new();
-        let path = config_path(None);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, r#"{"clis": {"openrouter": {"enabled": true}}}"#).unwrap();
-        assert_eq!(
-            load_config(None)["clis"]["openrouter"]["enabled"],
-            json!(true)
-        );
-    }
-
-    #[test]
-    fn cline_is_not_monitored() {
-        assert!(!CLI_IDS.contains(&"cline"));
-    }
-
-    #[test]
-    fn partial_config_merges_over_defaults() {
-        let sandbox = Sandbox::new();
-        let path = config_path(None);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(
-            &path,
-            r#"{"poll_interval_seconds": 120, "clis": {"grok": {"enabled": false}}}"#,
-        )
-        .unwrap();
-        let cfg = load_config(None);
-        assert_eq!(cfg["poll_interval_seconds"], json!(120));
-        assert_eq!(cfg["clis"]["grok"]["enabled"], json!(false));
-        assert_eq!(cfg["clis"]["grok"]["source"], json!("auto"));
-        assert_eq!(cfg["clis"]["codex"]["enabled"], json!(true));
-        drop(sandbox);
-    }
-
-    #[test]
-    fn out_of_range_interval_falls_back() {
-        let _sandbox = Sandbox::new();
-        let path = config_path(None);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, r#"{"poll_interval_seconds": 2}"#).unwrap();
-        assert_eq!(load_config(None)["poll_interval_seconds"], json!(5));
-    }
-
-    #[test]
-    fn opencode_go_fetch_interval_defaults_and_floor() {
-        let _sandbox = Sandbox::new();
-        assert_eq!(
-            load_config(None)["clis"]["opencode_go"]["fetch_min_interval_seconds"],
-            json!(300)
-        );
-        let path = config_path(None);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(
-            &path,
-            r#"{"clis": {"opencode_go": {"fetch_min_interval_seconds": 60}}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            load_config(None)["clis"]["opencode_go"]["fetch_min_interval_seconds"],
-            json!(300)
-        );
-    }
-
-    #[test]
-    fn openrouter_defaults_and_validation() {
-        let _sandbox = Sandbox::new();
-        let openrouter = &load_config(None)["clis"]["openrouter"];
-        assert_eq!(openrouter["source"], json!("headless"));
-        assert_eq!(
-            openrouter["model_slug"],
-            json!(OPENROUTER_MODEL_SLUG_DEFAULT)
-        );
-        assert_eq!(openrouter["daily_limit"], json!(1000));
-        assert_eq!(openrouter["fetch_min_interval_seconds"], json!(60));
-        let path = config_path(None);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(
-            &path,
-            r#"{"clis": {"openrouter": {"fetch_min_interval_seconds": 30, "daily_limit": 0, "model_slug": "  "}}}"#,
-        )
-        .unwrap();
-        let fixed = &load_config(None)["clis"]["openrouter"];
-        assert_eq!(fixed["fetch_min_interval_seconds"], json!(60));
-        assert_eq!(fixed["daily_limit"], json!(1000));
-        assert_eq!(fixed["model_slug"], json!(OPENROUTER_MODEL_SLUG_DEFAULT));
-    }
-
-    #[test]
-    fn claude_endpoint_interval_defaults_and_floor() {
-        let _sandbox = Sandbox::new();
-        assert_eq!(
-            load_config(None)["clis"]["claude_code"]["endpoint_min_interval_seconds"],
-            json!(180)
-        );
-        let path = config_path(None);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(
-            &path,
-            r#"{"clis": {"claude_code": {"endpoint_min_interval_seconds": 5}}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            load_config(None)["clis"]["claude_code"]["endpoint_min_interval_seconds"],
-            json!(180)
-        );
-        fs::write(
-            &path,
-            r#"{"clis": {"claude_code": {"endpoint_min_interval_seconds": 60}}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            load_config(None)["clis"]["claude_code"]["endpoint_min_interval_seconds"],
-            json!(60)
-        );
-    }
-
-    #[test]
-    fn openrouter_source_always_headless() {
-        let _sandbox = Sandbox::new();
-        let path = config_path(None);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, r#"{"clis": {"openrouter": {"source": "auto"}}}"#).unwrap();
-        assert_eq!(
-            load_config(None)["clis"]["openrouter"]["source"],
-            json!("headless")
-        );
-    }
-
-    #[test]
-    fn invalid_source_falls_back() {
-        let _sandbox = Sandbox::new();
-        let path = config_path(None);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(
-            &path,
-            r#"{"clis": {"codex": {"source": "carrier-pigeon"}}}"#,
-        )
-        .unwrap();
-        assert_eq!(load_config(None)["clis"]["codex"]["source"], json!("auto"));
-    }
-
-    #[test]
-    fn corrupt_file_yields_defaults() {
-        let _sandbox = Sandbox::new();
-        let path = config_path(None);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, "{nope").unwrap();
-        assert_eq!(load_config(None)["poll_interval_seconds"], json!(5));
-    }
-
-    #[test]
-    fn round_trip() {
-        let _sandbox = Sandbox::new();
-        let mut cfg = load_config(None);
-        cfg["poll_interval_seconds"] = json!(240);
-        cfg["clis"]["claude_code"]["source"] = json!("headless");
-        save_config(&cfg, None).unwrap();
-        let loaded = load_config(None);
-        assert_eq!(loaded["poll_interval_seconds"], json!(240));
-        assert_eq!(loaded["clis"]["claude_code"]["source"], json!("headless"));
-    }
-
-    #[test]
-    fn write_is_atomic() {
-        let _sandbox = Sandbox::new();
-        save_config(&load_config(None), None).unwrap();
-        let leftovers: Vec<_> = fs::read_dir(config_path(None).parent().unwrap())
-            .unwrap()
-            .filter_map(|e| e.ok())
-            .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("tmp"))
-            .collect();
-        assert!(leftovers.is_empty());
-    }
-}
