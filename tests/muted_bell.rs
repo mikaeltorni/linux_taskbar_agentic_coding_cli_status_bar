@@ -51,14 +51,26 @@ fn method(source: &str, name: &str) -> String {
 /// Returns: None.
 #[test]
 fn panel_bell_is_leftmost_and_menu_keeps_announcements_toggle() {
+
     eprintln!("parameters=none");
     let source = extension_source("acc-model-status@local");
+    assert_mute_bell_source(&source);
+    let script = mute_bell_script(&source);
+    assert_mute_bell_probe(&script);
+    eprintln!("None");
+}
+
+/// Assert the extension source wires the bell indicator and announcements toggle.
+///
+/// Parameters: source - extension JS source text.
+/// Returns: none.
+fn assert_mute_bell_source(source: &str) {
     assert!(source.contains("_syncMuteIndicator"), "the panel bar must render the bell indicator");
     assert!(source.contains("_muteButton"), "a mute button actor must live in the panel box");
     assert!(source.contains("ams-mute-button"), "the bell button style must exist");
     assert!(source.contains("announcementsMuted: parsed.announcements_muted === true"),
         "payload mute state stays parsed for the bell and the menu toggle");
-    let refresh = method(&source, "_refresh");
+    let refresh = method(source, "_refresh");
     let early = refresh.find("if (this.menu.isOpen)").unwrap();
     assert!(refresh[early..].find("this._syncMuteIndicator").unwrap() < refresh[early..].find("return;").unwrap(),
         "the open menu still syncs the bell before returning");
@@ -68,14 +80,21 @@ fn panel_bell_is_leftmost_and_menu_keeps_announcements_toggle() {
     assert!(refresh[clear..].find("this._syncMuteIndicator").unwrap() < refresh[clear..].find("this._renderEmpty").unwrap(),
         "the bell is re-synced after the panel children are rebuilt");
     assert!(refresh.contains("child !== this._muteButton"), "refresh must preserve the bell actor");
-    let render_menu = method(&source, "_renderMenu");
+    let render_menu = method(source, "_renderMenu");
     assert!(render_menu.contains("Mute ACC announcements") && render_menu.contains("Unmute ACC announcements"),
         "the drop-down menu keeps the announcements toggle in both states");
     assert!(render_menu.contains("this._toggleAnnouncements()"),
         "the menu toggle dispatches the shared silent toggle");
-    let sync = method(&source, "_syncMuteIndicator");
-    let toggle = method(&source, "_toggleAnnouncements");
-    let reader = method(&source, "readPayload");
+}
+
+/// Build the gjs probe script for the bell indicator behaviour.
+///
+/// Parameters: source - extension JS source text.
+/// Returns: the probe script text.
+fn mute_bell_script(source: &str) -> String {    let sync = method(source, "_syncMuteIndicator");
+    let toggle = method(source, "_toggleAnnouncements");
+    let reader = method(source, "readPayload");
+
     let script = format!(r#"
 const emit = print; print = () => {{}};
 imports.gi.versions.Gtk = '3.0';
@@ -140,7 +159,15 @@ failed = true; actor.signals.clicked();
 button._syncMuteIndicator(true);
 emit(JSON.stringify({{flags, absent, unmuted, muted, restored, same: box.children[0] === actor, calls, errors}}) + '\n');
 "#);
-    let result = Command::new("gjs").args(["-c", &script]).output().unwrap();
+    script
+}
+
+/// Run the bell probe script and assert its observed output plus stylesheet rules.
+///
+/// Parameters: script - probe script text.
+/// Returns: none.
+fn assert_mute_bell_probe(script: &str) {
+    let result = Command::new("gjs").args(["-c", script]).output().unwrap();
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     let observed: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(observed, serde_json::json!({"flags": [false, true, false, false], "absent": null, "unmuted": [2, "preferences-system-notifications-symbolic", true], "muted": ["notifications-disabled-symbolic", true, true], "restored": ["preferences-system-notifications-symbolic", true, true], "same": true, "calls": [["/test/.local/bin/agent-command-center", "silent", "toggle"], ["/test/.local/bin/agent-command-center", "silent", "toggle"], ["/test/.local/bin/agent-command-center", "silent", "toggle"]], "errors": ["acc-model-status: could not toggle announcements", "acc-model-status: could not toggle announcements"]}));
@@ -149,5 +176,4 @@ emit(JSON.stringify({{flags, absent, unmuted, muted, restored, same: box.childre
     assert!(css.contains("min-width: 28px;") && css.contains("min-height: 24px;"));
     assert!(css.contains(".ams-mute-button:hover"));
     assert!(css.contains(".ams-count"), "the merged total count style stays");
-    eprintln!("None");
 }

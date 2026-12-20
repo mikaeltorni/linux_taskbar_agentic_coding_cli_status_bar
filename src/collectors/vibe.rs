@@ -70,62 +70,81 @@ fn read_allowance(home: &Path) -> Option<(Window, bool)> {
             }
         });
         let deadline = Instant::now() + Duration::from_secs(10);
-        let result = (|| {
-            let mut send = |method: &str, params: Value, id: Option<u64>| {
-                let mut request = json!({"jsonrpc": "2.0", "method": method, "params": params});
-                if let Some(id) = id {
-                    request["id"] = json!(id);
-                }
-                writeln!(input, "{request}").ok()
-            };
-            send(
-                "initialize",
-                json!({"clientInfo": {"name": "agentic-cli-status", "version": env!("CARGO_PKG_VERSION")}}),
-                Some(1),
-            )?;
-            response(&messages, 1, deadline)?;
-            send("initialized", json!({}), None)?;
-            send(
-                "session/start",
-                json!({"kind": "ephemeral", "historyLimit": 1}),
-                Some(2),
-            )?;
-            let state = response(&messages, 2, deadline)?;
-            let id = state.pointer("/state/session/id")?.as_str()?;
-            send("account/read", json!({"sessionId": id}), Some(3))?;
-            let result = response(&messages, 3, deadline)?;
-            let budget = result.pointer("/account/budget")?;
-            let used_percent = budget["usagePercentage"]
-                .as_f64()
-                .filter(|v| v.is_finite() && *v >= 0.0)?;
-            Some((
-                Window {
-                    label: "month".into(),
-                    used_percent,
-                    resets_at: to_epoch(&budget["resetAt"]),
-                },
-                budget["paygEnabled"].as_bool().unwrap_or(false),
-            ))
-        })();
+        let result = vibe_rpc_exchange(&mut input, &messages, deadline);
         drop(input);
         drop(messages);
-        // EOF lets Vibe discard its ephemeral session before shutdown.
-        let shutdown = Instant::now() + Duration::from_millis(500);
-        loop {
-            match child.try_wait() {
-                Ok(Some(_)) => break,
-                Ok(None) if Instant::now() < shutdown => thread::sleep(Duration::from_millis(10)),
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break;
-                }
-            }
-        }
+        shutdown_child(&mut child);
         result
     })();
     println!("{result:?}");
     result
+}
+
+/// Run the JSON-RPC allowance exchange with the vibe app server.
+///
+/// Parameters: input - server stdin; messages - response lines; deadline -
+///   response deadline.
+/// Returns: the allowance window and payg flag, or None on failure.
+fn vibe_rpc_exchange(
+    input: &mut std::process::ChildStdin,
+    messages: &mpsc::Receiver<String>,
+    deadline: Instant,
+) -> Option<(Window, bool)> {
+    let mut send = |method: &str, params: Value, id: Option<u64>| {
+        let mut request = json!({"jsonrpc": "2.0", "method": method, "params": params});
+        if let Some(id) = id {
+            request["id"] = json!(id);
+        }
+        writeln!(input, "{request}").ok()
+    };
+    send(
+        "initialize",
+        json!({"clientInfo": {"name": "agentic-cli-status", "version": env!("CARGO_PKG_VERSION")}}),
+        Some(1),
+    )?;
+    response(messages, 1, deadline)?;
+    send("initialized", json!({}), None)?;
+    send(
+        "session/start",
+        json!({"kind": "ephemeral", "historyLimit": 1}),
+        Some(2),
+    )?;
+    let state = response(messages, 2, deadline)?;
+    let id = state.pointer("/state/session/id")?.as_str()?;
+    send("account/read", json!({"sessionId": id}), Some(3))?;
+    let result = response(messages, 3, deadline)?;
+    let budget = result.pointer("/account/budget")?;
+    let used_percent = budget["usagePercentage"]
+        .as_f64()
+        .filter(|v| v.is_finite() && *v >= 0.0)?;
+    Some((
+        Window {
+            label: "month".into(),
+            used_percent,
+            resets_at: to_epoch(&budget["resetAt"]),
+        },
+        budget["paygEnabled"].as_bool().unwrap_or(false),
+    ))
+}
+
+/// Shut down the vibe app server child, letting it discard its session on EOF.
+///
+/// Parameters: child - spawned child process mutated in place.
+/// Returns: none.
+fn shutdown_child(child: &mut std::process::Child) {
+    // EOF lets Vibe discard its ephemeral session before shutdown.
+    let shutdown = Instant::now() + Duration::from_millis(500);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < shutdown => thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+        }
+    }
 }
 
 /// Publish the Vibe quota without spending model usage.

@@ -56,9 +56,6 @@ pub fn collect_grok(home: &Path) -> Value {
 }
 
 fn grok_last_billing(log_file: &Path) -> Option<Value> {
-    let mut last_ctx: Option<Value> = None;
-    let mut last_billing_ts: Option<i64> = None;
-    let mut last_exhaust_ts: Option<i64> = None;
     let lines = match tail_lines(log_file, TAIL_READ_BYTES) {
         Ok(lines) => lines,
         Err(exc) => {
@@ -69,8 +66,20 @@ fn grok_last_billing(log_file: &Path) -> Option<Value> {
             return None;
         }
     };
+    let (last_ctx, last_billing_ts, last_exhaust_ts) = scan_grok_log(&lines);
+    grok_billing_snapshot(log_file, last_ctx, last_billing_ts, last_exhaust_ts)
+}
+
+/// Scan grok log lines for the newest billing config and exhaust marker.
+///
+/// Parameters: lines - log tail lines.
+/// Returns: (last billing ctx, billing ts, newest exhaust ts).
+fn scan_grok_log(lines: &[String]) -> (Option<Value>, Option<i64>, Option<i64>) {
+    let mut last_ctx: Option<Value> = None;
+    let mut last_billing_ts: Option<i64> = None;
+    let mut last_exhaust_ts: Option<i64> = None;
     for line in lines {
-        let record: Value = match serde_json::from_str(&line) {
+        let record: Value = match serde_json::from_str(line) {
             Ok(v) => v,
             Err(_) => continue,
         };
@@ -95,6 +104,20 @@ fn grok_last_billing(log_file: &Path) -> Option<Value> {
             }
         }
     }
+    (last_ctx, last_billing_ts, last_exhaust_ts)
+}
+
+/// Build the grok billing snapshot from the scanned log state.
+///
+/// Parameters: log_file - log file (for mtime); last_ctx - newest billing ctx;
+///   last_billing_ts - billing fetch timestamp; last_exhaust_ts - exhaust marker.
+/// Returns: the billing snapshot, or None when no billing config was seen.
+fn grok_billing_snapshot(
+    log_file: &Path,
+    last_ctx: Option<Value>,
+    last_billing_ts: Option<i64>,
+    last_exhaust_ts: Option<i64>,
+) -> Option<Value> {
     let last_ctx = last_ctx?;
     let billing = last_ctx.get("config")?;
     let mut used = if billing.get("creditUsagePercent").is_some() {

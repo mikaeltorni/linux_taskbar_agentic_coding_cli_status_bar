@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use super::util::{now_epoch, to_percent};
 use crate::config::OPENCODE_GO_FETCH_MIN_INTERVAL_SECONDS;
+use crate::http::HttpError;
 use crate::http::{HttpOpener, HttpRequest, UreqOpener};
 use crate::logging;
 use crate::snapshot::{carry_last_reading, snapshot, Window};
@@ -118,6 +119,31 @@ pub fn collect_opencode_go(
 ) -> Value {
     let now = now.unwrap_or_else(now_epoch);
     let min_interval = min_interval.unwrap_or(OPENCODE_GO_FETCH_MIN_INTERVAL_SECONDS as f64);
+    if cached_skip(last_result, now, min_interval) {
+        return last_result.unwrap().clone();
+    }
+    let (workspace, cookie) = match opencode_go_credentials(home) {
+        Ok(creds) => creds,
+        Err(error) => return error_snapshot(error, now, last_result),
+    };
+    if !workspace_id_re().is_match(&workspace) {
+        return error_snapshot("invalid workspace ID format".into(), now, last_result);
+    }
+    let request = usage_request(&workspace, &cookie);
+    let default_opener = UreqOpener;
+    let opener: &dyn HttpOpener = opener.unwrap_or(&default_opener);
+    match opener.open(&request) {
+        Ok(response) => handle_page_response(&response.text(), now, last_result),
+        Err(exc) => handle_page_error(&exc, now, last_result),
+    }
+}
+
+/// Return whether the cached snapshot is fresh enough to reuse.
+///
+/// Parameters: last_result - previous snapshot; now - current time; min_interval -
+///   minimum seconds between fetches.
+/// Returns: true when the cached snapshot should be returned unchanged.
+fn cached_skip(last_result: Option<&Value>, now: f64, min_interval: f64) -> bool {
     if let Some(last) = last_result {
         if let Some(checked) = last.get("checked_at").and_then(Value::as_f64) {
             if now - checked < min_interval
@@ -128,31 +154,31 @@ pub fn collect_opencode_go(
                     .unwrap_or(false)
                 && last.get("error").map(|e| e.is_null()).unwrap_or(true)
             {
-                return last.clone();
+                return true;
             }
         }
     }
-    let (workspace, cookie) = match opencode_go_credentials(home) {
-        Ok(creds) => creds,
-        Err(error) => {
-            let mut snap = snapshot("opencode_go_page", None, None, Vec::new(), Some(error));
-            snap["checked_at"] = json!(now);
-            return carry_last_reading(snap, last_result);
-        }
-    };
-    if !workspace_id_re().is_match(&workspace) {
-        let mut snap = snapshot(
-            "opencode_go_page",
-            None,
-            None,
-            Vec::new(),
-            Some("invalid workspace ID format".into()),
-        );
-        snap["checked_at"] = json!(now);
-        return carry_last_reading(snap, last_result);
-    }
-    let url = OPENCODE_GO_USAGE_URL.replace("{workspace_id}", &workspace);
-    let request = HttpRequest {
+    false
+}
+
+/// Build an error snapshot carried over the last reading.
+///
+/// Parameters: error - error message; now - current time; last_result - previous
+///   snapshot.
+/// Returns: the published snapshot.
+fn error_snapshot(error: String, now: f64, last_result: Option<&Value>) -> Value {
+    let mut snap = snapshot("opencode_go_page", None, None, Vec::new(), Some(error));
+    snap["checked_at"] = json!(now);
+    carry_last_reading(snap, last_result)
+}
+
+/// Build the usage-page GET request.
+///
+/// Parameters: workspace - workspace id; cookie - auth cookie.
+/// Returns: the usage-page request.
+fn usage_request(workspace: &str, cookie: &str) -> HttpRequest {
+    let url = OPENCODE_GO_USAGE_URL.replace("{workspace_id}", workspace);
+    HttpRequest {
         url,
         method: "GET".into(),
         headers: vec![
@@ -168,43 +194,41 @@ pub fn collect_opencode_go(
         ],
         body: None,
         timeout: Duration::from_secs(20),
-    };
-    let default_opener = UreqOpener;
-    let opener: &dyn HttpOpener = opener.unwrap_or(&default_opener);
-    match opener.open(&request) {
-        Ok(response) => {
-            let html = response.text();
-            let windows = opencode_go_usage_from_html(&html, now);
-            if windows.is_empty() {
-                let mut snap = snapshot(
-                    "opencode_go_page",
-                    None,
-                    None,
-                    Vec::new(),
-                    Some("no usage windows in page response".into()),
-                );
-                snap["checked_at"] = json!(now);
-                carry_last_reading(snap, last_result)
-            } else {
-                let mut snap = snapshot("opencode_go_page", Some(now), None, windows, None);
-                snap["checked_at"] = json!(now);
-                snap
-            }
-        }
-        Err(exc) => {
-            let error = if let Some(status) = exc.status {
-                logging::error(format!("opencode go page HTTP {status}"));
-                format!("HTTP {status}")
-            } else {
-                logging::error(format!("opencode go page failed: {exc}"));
-                exc.to_string()
-            };
-            let mut snap = snapshot("opencode_go_page", None, None, Vec::new(), Some(error));
-            snap["checked_at"] = json!(now);
-            carry_last_reading(snap, last_result)
-        }
     }
 }
+
+/// Turn a successful usage-page response into a snapshot.
+///
+/// Parameters: html - response body; now - current time; last_result - previous
+///   snapshot.
+/// Returns: the published snapshot.
+fn handle_page_response(html: &str, now: f64, last_result: Option<&Value>) -> Value {
+    let windows = opencode_go_usage_from_html(html, now);
+    if windows.is_empty() {
+        error_snapshot("no usage windows in page response".into(), now, last_result)
+    } else {
+        let mut snap = snapshot("opencode_go_page", Some(now), None, windows, None);
+        snap["checked_at"] = json!(now);
+        snap
+    }
+}
+
+/// Turn a failed usage-page call into a snapshot.
+///
+/// Parameters: exc - HTTP error; now - current time; last_result - previous
+///   snapshot.
+/// Returns: the published snapshot.
+fn handle_page_error(exc: &HttpError, now: f64, last_result: Option<&Value>) -> Value {
+    let error = if let Some(status) = exc.status {
+        logging::error(format!("opencode go page HTTP {status}"));
+        format!("HTTP {status}")
+    } else {
+        logging::error(format!("opencode go page failed: {exc}"));
+        exc.to_string()
+    };
+    error_snapshot(error, now, last_result)
+}
+
 
 #[cfg(test)]
 mod tests {
