@@ -328,9 +328,10 @@ const categoryBox = renameContent.children.at(-1);
 check(categoryBox !== renameRow && categoryBox.children.length === 2,
     'the category row and AI hint sit below the rename entry');
 const [pickerRow, categoryHint] = categoryBox.children;
-check(pickerRow.children.length === 9 && pickerRow.children[0].text === 'Alt+1 feature' &&
-    pickerRow.children[1].text === 'Alt+2 bugfix' && pickerRow.children[8].text === 'Alt+9 other',
-    'all nine changeable categories are listed with their Alt+number hotkeys');
+check(pickerRow.children.length === 10 && pickerRow.children[0].text === 'Alt+1 feature' &&
+    pickerRow.children[1].text === 'Alt+2 bugfix' && pickerRow.children[8].text === 'Alt+9 other' &&
+    pickerRow.children[9].text === 'performance',
+    'all ten categories are listed; the first nine carry their Alt+number hotkey and the tenth renders bare');
 check(pickerRow.children[1].style.includes('#f87171'), 'category hotkeys use the shared palette colors');
 check(categoryHint.text.includes('AI picks'), 'the hint says the AI picks the category when none is selected');
 check(altKey(clutter.KEY_2) === clutter.EVENT_STOP, 'Alt+2 is consumed by the category picker');
