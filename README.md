@@ -612,7 +612,8 @@ The title becomes a focused text field in the same hover card, with the
 current title selected. Below the field the reconfiguring component lists the
 changeable task categories with their hotkeys — **Alt+1 feature**,
 **Alt+2 bugfix**, **Alt+3 docs**, **Alt+4 query**, **Alt+5 config**,
-**Alt+6 refactor**, **Alt+7 test**, **Alt+8 prompt**, **Alt+9 other** — in
+**Alt+6 refactor**, **Alt+7 test**, **Alt+8 prompt**, **Alt+9 other**, plus
+**performance** as a bare tenth entry (only Alt+1..Alt+9 exist) — in
 their palette colors, plus a hint that when no Alt+number is pressed the AI
 picks the category from the new title and the session's prompt context. Press
 **Enter** to save through ACC's session rename command (forwarding the pick as

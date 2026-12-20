@@ -55,7 +55,7 @@ const POLL_SECONDS = 15;
 const RENAME_MATCH_TIMEOUT_MS = 2 * POLL_SECONDS * 1000;
 
 // Mirrors TASK_COLORS in linux_agent_command_center scripts/agent_activity_age.py:
-// this order defines the Alt+1..Alt+9 hotkeys in the rename editor below.
+// the first nine entries define the Alt+1..Alt+9 hotkeys in the rename editor below.
 const TASK_CATEGORIES = [
     {name: 'feature', color: '#4ade80'},
     {name: 'bugfix', color: '#f87171'},
@@ -66,6 +66,7 @@ const TASK_CATEGORIES = [
     {name: 'test', color: '#f472b6'},
     {name: 'prompt', color: '#2dd4bf'},
     {name: 'other', color: '#cbd5e1'},
+    {name: 'performance', color: '#38bdf8'},
 ];
 
 // Mirrors CATEGORY_AI_HINT in scripts/task_category.py.

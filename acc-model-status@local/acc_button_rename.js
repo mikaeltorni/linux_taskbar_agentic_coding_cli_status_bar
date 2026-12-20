@@ -37,8 +37,10 @@ function buildTaskCategoryBox() {
     const categoryBox = new St.BoxLayout({vertical: true, style_class: 'ams-task-category-box'});
     const categoryRow = new St.BoxLayout({style_class: 'ams-task-category-row'});
     const categoryItems = TASK_CATEGORIES.map((item, index) => {
+        // Only Alt+1..Alt+9 exist; later entries render as a bare name.
+        const label = index < 9 ? `Alt+${index + 1} ${item.name}` : item.name;
         const tag = new St.Label({
-            text: `Alt+${index + 1} ${item.name}`,
+            text: label,
             style_class: 'ams-task-category-item',
             y_align: Clutter.ActorAlign.CENTER,
         });

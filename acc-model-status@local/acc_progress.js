@@ -847,6 +847,7 @@ function updateTaskProgress(widgets, agent) {
         __proto__: null,
         feature: 'Feature', bugfix: 'Bugfix', docs: 'Docs', config: 'Config',
         query: 'Question', refactor: 'Refactor', test: 'Testing', other: 'Other',
+        performance: 'Performance',
     })[agent.category];
     const modelDetails = [model, effort, category].filter(Boolean).join(' · ');
     if (widgets.modelLabel) {
