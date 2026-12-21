@@ -314,7 +314,9 @@ fn model_status_icons_are_symbolic_svgs() {
     for icon in &icons {
         assert!(icon_re.is_match(icon), "{icon}");
         let svg = read(&format!("acc-model-status@local/{icon}"));
-        assert!(svg.contains("<svg"), "{icon}");
+        // GdkPixbuf only sniffs the start of the file, so a long preamble hides the mark.
+        let root = svg.find("<svg").unwrap_or_else(|| panic!("{icon} has no svg root"));
+        assert!(root < 256, "{icon}: <svg starts at byte {root}");
     }
     println!("None");
 }
@@ -841,7 +843,7 @@ fn codex_provider_mark_is_a_blossom() {
         ),
         (
             "acc-provider-claude-symbolic.svg",
-            "b5ec2a62b19d4dfa43e6e115d2ef695612ceaa41f4ed4ea3e68dd3ab0119beac",
+            "ec5183827684967fd9cf606cc7240980a3a4e8845823a4c2ae945d12b5b8c472",
         ),
         (
             "acc-provider-cline-symbolic.svg",
