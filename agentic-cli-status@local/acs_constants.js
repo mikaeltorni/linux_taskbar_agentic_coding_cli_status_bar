@@ -144,8 +144,8 @@ const CODEX_FAILOVER_SUBCOMMAND = 'codex-failover-click';
 const ACTIVE_SESSION_MAX_AGE_SECONDS = 30;
 
 // Text opacity on the dim phase of the active-session flash; 255 is full, so
-// the dip stays very slight.
-const SESSION_FLASH_DIM_OPACITY = 232;
+// the dip (40/255 ≈ 16%) stays subtle but clearly visible.
+const SESSION_FLASH_DIM_OPACITY = 215;
 
 
 
