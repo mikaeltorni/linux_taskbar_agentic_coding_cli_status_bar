@@ -328,7 +328,7 @@ pub fn status_panel_hides_providers_without_verified_usage() {
 /// Returns: the probe JS text.
 fn status_panel_probe(source: &str) -> String {
     let render = extract_method(source, "render");
-    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment",
+    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment", "setTileMarkup",
         "appendCodexInstanceMenuSections", "cliMenuTitle"]
         .iter()
         .map(|name| extract_function(source, name))
@@ -437,7 +437,7 @@ pub fn status_panel_filters_codex_accounts_independently() {
     let source =
         extension_source("agentic-cli-status@local");
     let render = extract_method(&source, "render");
-    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment",
+    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment", "setTileMarkup",
         "appendCodexInstanceMenuSections", "cliMenuTitle"]
         .iter()
         .map(|name| extract_function(&source, name))
@@ -563,7 +563,7 @@ pub fn status_panel_routes_each_codex_account_to_its_menu() {
     .collect::<Vec<_>>()
     .join("\n");
     let render = extract_method(&source, "render");
-    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment",
+    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment", "setTileMarkup",
         "appendCodexInstanceMenuSections", "cliMenuTitle"]
         .iter()
         .map(|name| extract_function(&source, name))

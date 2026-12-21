@@ -190,7 +190,7 @@ pub fn cx_priority_tile_rendering() {
     );
     let panel_divider = extract_constant(&source, "PANEL_DIVIDER");
     let clutter_prefix = extract_constant(&source, "CLUTTER_MARKUP_PREFIX");
-    let helpers = ["resetPassed", "percentLeft", "fiveHourExhaustedWindow", "fiveHourFailsafeWindow"]
+    let helpers = ["resetPassed", "percentLeft", "fiveHourExhaustedWindow", "fiveHourFailsafeWindow", "setTileMarkup"]
         .iter()
         .map(|name| extract_function(&source, name))
         .collect::<Vec<_>>();
@@ -264,7 +264,7 @@ pub fn five_hour_strike_marks_any_low_5h_instance() {
     );
     let panel_divider = extract_constant(&source, "PANEL_DIVIDER");
     let clutter_prefix = extract_constant(&source, "CLUTTER_MARKUP_PREFIX");
-    let helpers = ["resetPassed", "percentLeft", "fiveHourExhaustedWindow", "fiveHourFailsafeWindow"]
+    let helpers = ["resetPassed", "percentLeft", "fiveHourExhaustedWindow", "fiveHourFailsafeWindow", "setTileMarkup"]
         .iter()
         .map(|name| extract_function(&source, name))
         .collect::<Vec<_>>();
@@ -532,7 +532,7 @@ pub fn usage_panel_separates_visible_forecast_accounts_and_providers() {
     let source =
         extension_source("agentic-cli-status@local");
     let render = extract_method(&source, "render");
-    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment",
+    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment", "setTileMarkup",
         "appendCodexInstanceMenuSections", "cliMenuTitle"]
         .iter()
         .map(|name| extract_function(&source, name))

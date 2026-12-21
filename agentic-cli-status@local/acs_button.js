@@ -16,7 +16,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {log, readActiveAgentSessions, readCodexPriority} from './acs_config.js';
-import {CLI_TAGS, CLUTTER_MARKUP_PREFIX, CONTROL_MASK, EMPTY_COLOR, MOD1_MASK, NEUTRAL_COLOR, PANEL_DIVIDER, SESSION_FLASH_DIM_OPACITY, SHIFT_MASK, SUPER_MASK} from './acs_constants.js';
+import {CLI_TAGS, CLUTTER_MARKUP_PREFIX, CONTROL_MASK, EMPTY_COLOR, MOD1_MASK, NEUTRAL_COLOR, PANEL_DIVIDER, SESSION_FLASH_FOREGROUND, SHIFT_MASK, SUPER_MASK} from './acs_constants.js';
 import {applyFailoverRecords, cliSectionHeading, codexFailoverClickArgv, codexFailoverPollerPath, codexForecastPrefixMarkup, codexInstanceIdAtX, codexInstanceTileMarkup, codexInstanceTitle, codexResetForecastMenuEntries, failoverTagText, failoverTargetMarkup, flashCodexInstanceChunk, forecastMenuMarkup, openExternalUrl, resetsText, resolveCodexFailoverTarget} from './acs_failover.js';
 import {codexWindowTitle, creditBlocked, creditDetailText, cursorBarMarkup, cursorExtraDetailTexts, cursorWindowLabel, fiveHourFailsafeWindow, hasVerifiedUsage, opencodeFreeBarMarkup, percentColor, percentLeft, resetPassed, segmentMarkup, statusIsCurrent, updateCodexWindowTracking, verifiedCodexSnapshot} from './acs_format.js';
 
@@ -53,6 +53,30 @@ function cliActivityKey(cliId, instanceId = null) {
     antigravity: 'antigravity',
   };
   const result = kinds[cliId] || cliId;
+  print(result);
+  return result;
+}
+
+/** Store a tile's base markup and paint it; the session flash recolors from the stored base.
+ * Parameters: label - tile text actor; markup - Pango markup without the clutter prefix.
+ * Returns: undefined.
+ */
+function setTileMarkup(label, markup) {
+  print(`label=${label}, markup=${markup}`);
+  label._acsBaseMarkup = markup;
+  label._acsFlashed = false;
+  label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + markup);
+  print(undefined);
+}
+
+/** Recolor every span of a tile's markup to the white session-flash foreground.
+ * Parameters: markup - stored base Pango markup.
+ * Returns: markup whose every foreground span uses SESSION_FLASH_FOREGROUND.
+ */
+function whiteFlashMarkup(markup) {
+  print(`markup=${markup}`);
+  const result = String(markup).replace(
+    /foreground="#[0-9a-fA-F]{6}"/g, `foreground="${SESSION_FLASH_FOREGROUND}"`);
   print(result);
   return result;
 }
@@ -103,7 +127,7 @@ function renderNonCodexSegment(button, cliId, tag, badge, snapshot, hasVisibleSe
     label.style_class = '';
     label._mistralMark.visible = !badge.startsWith('VB') && failoverTagText(target).startsWith('VB');
   }
-  label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + markup + arrow);
+  setTileMarkup(label, markup + arrow);
 }
 
 /** Append one menu section per Codex instance, skipping blocked accounts.
@@ -159,7 +183,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     this._codexStatus = null;
     this._activeSessions = new Set();
     this._sessionFlashId = 0;
-    this._sessionFlashBright = true;
+    this._sessionFlashWhite = false;
     // The Codex segment groups numbered labels; each other CLI has one tile.
     this._codexTiles = new Map();
     this._box = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER });
@@ -423,7 +447,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       );
       if (bright && !instance?.error)
         markup = flashCodexInstanceChunk(markup, instance, snapshot, nowEpoch, this._codexTracking);
-      label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + markup);
+      setTileMarkup(label, markup);
       this._codexTiles.set(id, label);
       if (struck) {
         const tile = new St.Widget({
@@ -601,25 +625,36 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     return false;
   }
 
-  /** Paint the very slight text flash: only active tiles' text dims on the dim phase.
-   * Parameters: self - button instance; bright - current flash phase (true is full opacity).
+  /** Paint the session text flash: on the white phase only active tiles' text turns white.
+   * Parameters: self - button instance; white - current flash phase (true paints SESSION_FLASH_FOREGROUND).
    * Returns: None.
    */
-    _applySessionFlash(bright) {
-    print(`self=${this}, bright=${bright}`);
+    _applySessionFlash(white) {
+    print(`self=${this}, white=${white}`);
     const active = this._activeSessions || new Set();
-    const dim = bright ? 255 : SESSION_FLASH_DIM_OPACITY;
+    const paint = (label, isActive) => {
+      const base = label._acsBaseMarkup;
+      if (base == null)
+        return;
+      if (isActive && white && !label._acsFlashed) {
+        label._acsFlashed = true;
+        label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + whiteFlashMarkup(base));
+      } else if ((!isActive || !white) && label._acsFlashed) {
+        label._acsFlashed = false;
+        label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + base);
+      }
+    };
     for (const [id, label] of this._codexTiles)
-      label.opacity = active.has(`codex:${id}`) ? dim : 255;
+      paint(label, active.has(`codex:${id}`));
     for (const [cliId, label] of this._segments) {
       if (cliId === 'codex')
         continue;
-      label.opacity = label.visible && active.has(cliActivityKey(cliId)) ? dim : 255;
+      paint(label, label.visible && active.has(cliActivityKey(cliId)));
     }
     print(null);
   }
 
-  /** Keep the one-second text flash running while an active session owns a visible tile.
+  /** Keep the one-second white text flash running while an active session owns a visible tile.
    * Parameters: self - button instance.
    * Returns: None.
    */
@@ -631,8 +666,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       this._sessionFlashId = 0;
     } else if (active && !this._sessionFlashId) {
       this._sessionFlashId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
-        this._sessionFlashBright = !this._sessionFlashBright;
-        this._applySessionFlash(this._sessionFlashBright);
+        this._sessionFlashWhite = !this._sessionFlashWhite;
+        this._applySessionFlash(this._sessionFlashWhite);
         if (!this._hasActiveSessionTile()) {
           this._sessionFlashId = 0;
           return GLib.SOURCE_REMOVE;
@@ -640,7 +675,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         return GLib.SOURCE_CONTINUE;
       });
     }
-    this._applySessionFlash(this._sessionFlashBright);
+    this._applySessionFlash(this._sessionFlashWhite);
     print(null);
   }
 

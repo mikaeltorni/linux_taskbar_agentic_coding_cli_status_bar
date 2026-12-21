@@ -869,20 +869,23 @@ fn assert_codex_idle_flash_results(result: &serde_json::Value) {
 
 
 
-/// Verify an active agent session dims only its own tile's text, very slightly.
+/// Verify an active agent session flashes only its own tile's text white.
 ///
 /// Parameters: none.
 /// Returns: None.
 #[test]
-pub fn session_flash_dims_text_only_for_active_cli_tiles() {
+pub fn session_flash_paints_active_tiles_white() {
     println!("parameters=none");
     assert!(gjs_available(), "gjs is required for session flash checks");
     let source = extension_source("agentic-cli-status@local");
     let snippets = [
         extract_constant(&source, "ACTIVE_SESSION_MAX_AGE_SECONDS"),
-        extract_constant(&source, "SESSION_FLASH_DIM_OPACITY"),
+        extract_constant(&source, "SESSION_FLASH_FOREGROUND"),
+        extract_constant(&source, "CLUTTER_MARKUP_PREFIX"),
         extract_function(&source, "readActiveAgentSessions"),
         extract_function(&source, "cliActivityKey"),
+        extract_function(&source, "setTileMarkup"),
+        extract_function(&source, "whiteFlashMarkup"),
     ]
     .join("\n");
     let methods = [
@@ -902,7 +905,7 @@ pub fn session_flash_dims_text_only_for_active_cli_tiles() {
         "disable must stop the session flash timer"
     );
     let probe = format!(
-        r#"
+        r##"
         const timers = new Map();
         let next = 1;
         let clock = 1120;
@@ -925,53 +928,70 @@ pub fn session_flash_dims_text_only_for_active_cli_tiles() {
         const TextDecoder = class {{ decode(value) {{ return value; }} }};
         class Button {{ {methods} }}
         const button = new Button();
-        const label = () => ({{opacity: 255, visible: true}});
+        const label = () => ({{visible: true, clutter_text: {{markup: '', set_markup(m) {{ this.markup = m; }}}}}});
         button._segments = new Map([['codex', {{visible: true}}],
           ['vibe', label()], ['antigravity', label()], ['opencode_free', label()], ['grok', label()]]);
         button._codexTiles = new Map([['1', label()], ['2', label()]]);
+        const base = '<span foreground="#8ff0a4">TAG</span> <span foreground="#9a9996">43</span>';
+        for (const [, l] of button._segments) if (l.clutter_text) setTileMarkup(l, base);
+        for (const [, l] of button._codexTiles) setTileMarkup(l, base);
         button._activeSessions = readActiveAgentSessions(clock);
         const keys = [...button._activeSessions].sort().join(',');
         button._sessionFlashId = 0;
-        button._sessionFlashBright = true;
+        button._sessionFlashWhite = false;
         button._syncSessionFlash();
         const timerCount = timers.size;
-        const opacities = () => [...button._codexTiles.values()].map(l => l.opacity).join(',') +
-          '|' + [...button._segments].filter(([k]) => k !== 'codex').map(([, l]) => l.opacity).join(',');
-        const brightFirst = opacities();
+        const flashed = () => [...button._codexTiles.values()].map(l => l._acsFlashed).join(',') +
+          '|' + [...button._segments].filter(([k]) => k !== 'codex').map(([, l]) => l._acsFlashed).join(',');
+        const initial = flashed();
         const id = button._sessionFlashId;
         const cont1 = timers.get(id)();
-        const dimPhase = opacities();
+        const whitePhase = flashed();
+        const whiteMarkup = button._codexTiles.get('1').clutter_text.markup;
+        const inactiveMarkup = button._codexTiles.get('2').clutter_text.markup;
+        const otherForegrounds = (whiteMarkup.match(/foreground="#[0-9a-fA-F]{{6}}"/g) || [])
+          .filter(tag => tag !== `foreground="${{SESSION_FLASH_FOREGROUND}}"`).length;
         const cont2 = timers.get(id)();
-        const brightAgain = [...button._codexTiles.values()].map(l => l.opacity).join(',');
+        const restored = flashed();
+        const restoredMarkup = button._codexTiles.get('1').clutter_text.markup;
         button._activeSessions = new Set();
         button._syncSessionFlash();
         const stopped = timers.size;
-        const steady = opacities();
         button.stopSessionFlash();
         clock = 1120 + 3600;
         const staleKeys = [...readActiveAgentSessions(clock)].join(',');
-        const dim = SESSION_FLASH_DIM_OPACITY;
-        print(JSON.stringify({{keys, timerCount, brightFirst, cont1, dimPhase, cont2, brightAgain,
-          stopped, steady, staleKeys, flashId: button._sessionFlashId, dim}}));
-    "#
+        print(JSON.stringify({{keys, timerCount, initial, cont1, whitePhase, whiteMarkup, inactiveMarkup,
+          otherForegrounds, cont2, restored, restoredMarkup, stopped, staleKeys,
+          flashId: button._sessionFlashId, flashColor: SESSION_FLASH_FOREGROUND}}));
+    "##
     );
     let result = run_gjs(&[snippets], &probe);
     assert_eq!(result["keys"], "antigravity,codex:1,opencode,vibe");
     assert_eq!(result["timerCount"], 1);
-    assert_eq!(result["brightFirst"], "255,255|255,255,255,255");
+    assert_eq!(result["initial"], "false,false|false,false,false,false");
     assert_eq!(result["cont1"], true);
-    assert_eq!(
-        result["dimPhase"].as_str().unwrap(),
-        format!("{0},255|{0},{0},{0},255", result["dim"].as_u64().unwrap())
+    assert_eq!(result["whitePhase"], "true,false|true,true,true,false");
+    assert_eq!(result["flashColor"], "#ffffff");
+    let white = result["whiteMarkup"].as_str().unwrap();
+    assert!(
+        white.contains("foreground=\"#ffffff\""),
+        "active tile text must flash white: {white}"
+    );
+    assert_eq!(result["otherForegrounds"], 0, "every span turns white: {white}");
+    let inactive = result["inactiveMarkup"].as_str().unwrap();
+    assert!(
+        !inactive.contains("#ffffff") && inactive.ends_with("43</span>"),
+        "inactive tile keeps its own colors: {inactive}"
     );
     assert_eq!(result["cont2"], true);
-    assert_eq!(result["brightAgain"], "255,255");
+    assert_eq!(result["restored"], "false,false|false,false,false,false");
+    assert!(
+        result["restoredMarkup"].as_str().unwrap().ends_with("43</span>") &&
+            !result["restoredMarkup"].as_str().unwrap().contains("#ffffff"),
+        "the white phase restores the base markup"
+    );
     assert_eq!(result["stopped"], 0);
-    assert_eq!(result["steady"], "255,255|255,255,255,255");
     assert_eq!(result["staleKeys"], "");
     assert_eq!(result["flashId"], 0);
-    let dim = result["dim"].as_u64().unwrap();
-    assert_eq!(dim, 215, "the flash dip is 40/255 (~16%), ~75% stronger than the first 232");
-    assert!(dim < 255, "the dim phase must stay below full opacity");
     println!("None");
 }
