@@ -158,12 +158,12 @@ click(anonymousCell, 1, Clutter.ModifierType.MOD1_MASK);
 check(popups.length === previousPopups, 'the gesture cannot arm an unregistered task');
 print('PASS: Left Alt-click opens an anchored confirmation with explicit buttons and keyboard handling.');
 
-const registry = {sessions: {'session-a': {id: 'session-a', launch_env: {PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID: 'note-a', PHRASE_AUTOMATION_NOTES_FILE: '/tmp/isolated-notes.json'}}}};
+const registry = {sessions: {'session-a': {id: 'session-a', launch_env: {KBW_IN_PROGRESS_NOTE_ID: 'note-a', KBW_NOTES_FILE: '/tmp/isolated-notes.json'}}}};
 const command = Button.completionCommand(agent, registry);
 check(JSON.stringify(command) === JSON.stringify(['pa', 'mark-in-progress-done', '--close-session', 'session-a']), 'completion passes the exact registered task and notes document as argv');
 for (const invalid of [{...agent, session_id: ''}, {...agent, session_id: '   '}, {...agent, session_id: null}]) {
     check(Button.completionCommand(invalid, registry) === null, 'missing or changed session identity cannot complete another task');
-    check(registry.sessions['session-a'].launch_env.PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID === 'note-a', 'rejected identity preserves registered ownership');
+    check(registry.sessions['session-a'].launch_env.KBW_IN_PROGRESS_NOTE_ID === 'note-a', 'rejected identity preserves registered ownership');
 }
 check(JSON.stringify(Button.completionCommand(agent, {sessions: {}})) === JSON.stringify(['pa', 'mark-in-progress-done', '--close-session', 'session-a']), 'native owner validates missing frontend registry instead of frontend rejecting it');
 print('PASS: completion uses registered note ownership; missing and mismatched identities are rejected.');
