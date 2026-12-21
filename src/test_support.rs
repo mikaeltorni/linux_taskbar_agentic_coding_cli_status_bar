@@ -146,16 +146,16 @@ impl Sandbox {
         );
         unsafe { std::env::remove_var("OPENROUTER_MANAGEMENT_API_KEY") };
         for key in [
-            "CRS_AUTH_COOKIE",
-            "CRS_FETCH_INTERVAL_SECONDS",
-            "CRS_SPENDING_URL",
+            "ACS_CRS_AUTH_COOKIE",
+            "ACS_CRS_FETCH_INTERVAL_SECONDS",
+            "ACS_CRS_SPENDING_URL",
         ] {
             originals.insert(key.to_string(), std::env::var_os(key));
             unsafe { std::env::remove_var(key) };
         }
         for key in [
-            "CODEX_AGENT_TRACKER_STATE_DIR",
-            "AGENT_COMMAND_CENTER_STATE_DIR",
+            "ACC_TRACKER_STATE_DIR",
+            "ACC_STATE_DIR",
         ] {
             originals.insert(key.to_string(), std::env::var_os(key));
             unsafe { std::env::remove_var(key) };

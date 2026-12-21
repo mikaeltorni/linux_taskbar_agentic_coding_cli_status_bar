@@ -341,7 +341,7 @@ pub fn model_status_extension_contract() {
     let js = extension_source("acc-model-status@local");
     let code = code_only(&js);
     assert!(code.contains("model_status_bar.json"));
-    assert!(code.contains("CODEX_AGENT_TRACKER_STATE_DIR"));
+    assert!(code.contains("ACC_TRACKER_STATE_DIR"));
     for forbidden in ["GLib.spawn", "Soup", "subprocess"] {
         assert!(!code.contains(forbidden), "{forbidden}");
     }

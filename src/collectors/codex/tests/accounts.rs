@@ -28,7 +28,7 @@ use serde_json::json;
         let sandbox = Sandbox::new();
         let custom = sandbox.home.join("custom-tracker");
         unsafe {
-            std::env::set_var("CODEX_AGENT_TRACKER_STATE_DIR", &custom);
+            std::env::set_var("ACC_TRACKER_STATE_DIR", &custom);
         }
         assert_eq!(tracker_state_dir(&sandbox.home), custom);
     }
@@ -38,7 +38,7 @@ use serde_json::json;
         let sandbox = Sandbox::new();
         let custom = sandbox.home.join("acc-state");
         unsafe {
-            std::env::set_var("AGENT_COMMAND_CENTER_STATE_DIR", &custom);
+            std::env::set_var("ACC_STATE_DIR", &custom);
         }
         assert_eq!(tracker_state_dir(&sandbox.home), custom);
     }

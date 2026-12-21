@@ -5,11 +5,11 @@
 # Logs are best-effort and go to .log/install.log without changing stdout or
 # stderr contracts.
 
-if [[ -z "${AGENTIC_CLI_STATUS_LOGGING_SH_LOADED:-}" ]]; then
-  AGENTIC_CLI_STATUS_LOGGING_SH_LOADED=1
+if [[ -z "${ACS_LOGGING_SH_LOADED:-}" ]]; then
+  ACS_LOGGING_SH_LOADED=1
 
   _acs_log_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  ACS_LOG_DIR_SH="${AGENTIC_CLI_STATUS_LOG_DIR:-$_acs_log_root/.log}"
+  ACS_LOG_DIR_SH="${ACS_LOG_DIR:-$_acs_log_root/.log}"
   ACS_INSTALL_LOG="${ACS_INSTALL_LOG:-$ACS_LOG_DIR_SH/install.log}"
 
   # acs_log: Append one timestamped line to the centralized installer log.

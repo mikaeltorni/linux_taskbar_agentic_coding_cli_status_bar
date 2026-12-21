@@ -77,15 +77,15 @@ pub fn collect_codex_at(codex_home: &Path, now: Option<f64>) -> Value {
 
 /// Return the ACC tracker state directory that owns `codex-instances.json`.
 ///
-/// Matches Agent Command Center: `CODEX_AGENT_TRACKER_STATE_DIR`, then
-/// `AGENT_COMMAND_CENTER_STATE_DIR`, then `~/.local/state/codex-agent-tracker`.
+/// Matches Agent Command Center: `ACC_TRACKER_STATE_DIR`, then
+/// `ACC_STATE_DIR`, then `~/.local/state/codex-agent-tracker`.
 pub fn tracker_state_dir(home: &Path) -> PathBuf {
-    if let Ok(dir) = std::env::var("CODEX_AGENT_TRACKER_STATE_DIR") {
+    if let Ok(dir) = std::env::var("ACC_TRACKER_STATE_DIR") {
         if !dir.is_empty() {
             return PathBuf::from(dir);
         }
     }
-    if let Ok(dir) = std::env::var("AGENT_COMMAND_CENTER_STATE_DIR") {
+    if let Ok(dir) = std::env::var("ACC_STATE_DIR") {
         if !dir.is_empty() {
             return PathBuf::from(dir);
         }

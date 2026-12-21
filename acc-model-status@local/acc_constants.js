@@ -36,7 +36,7 @@ const TASK_HOVER_LEAVE_DELAY_MS = 250;
 const STATE_DIR_NAME = 'codex-agent-tracker';
 
 /** Environment override honored by the tracker (and therefore by us). */
-const STATE_DIR_ENV = 'CODEX_AGENT_TRACKER_STATE_DIR';
+const STATE_DIR_ENV = 'ACC_TRACKER_STATE_DIR';
 
 /** Mutter key names that can alias the physical key above Tab. */
 const AGENT_STATUS_MENU_ACCELERATORS = new Set(['<alt>above_tab', '<alt>section', '<alt>grave', '<alt>0x31']);

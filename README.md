@@ -252,11 +252,11 @@ poller's own components remove. To go back to the default, set it explicitly:
 | Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` plus every extra home listed in Agent Command Center's `~/.local/state/codex-agent-tracker/codex-instances.json` (each `CODEX_HOME` independently; trial/free plans are just another instance). `token_count` events (`rate_limits.primary/secondary` labeled from `window_minutes`: Plus 5h + weekly, free/inactive short windows ~monthly; `used_percent`, `resets_at`, plan). The debug-console Codex window is started with the last `caN`/`catN` `CODEX_HOME`. Stale-login detection reads that variable from the pane process (`/proc/<pid>/environ`), not `tmux show-environment`, which never sees `new-window -e`. When that process home is the selected login, `/status` updates that account even if used-percent jumped (for example remaining 0). Otherwise `/status` still applies only to the instance whose usage matches the pane | Read-only `account/rateLimits/read` for each account’s current reset count; bare `/usage` and `/status` still refresh visible 5h/weekly and/or monthly limits, and the redeem entry is never selected. Debug consoles still running an older `codex` binary are recreated onto the resolved one. The count is rechecked every minute and zero is displayed explicitly |
 | Claude Code | OAuth usage endpoint (`api.anthropic.com/api/oauth/usage`) called with Claude Code's own stored credentials; returns the same 5h, weekly, and model-scoped weekly windows (including Fable) as `/usage`. Self-throttled to a configurable interval (60–3600 s, default 180) regardless of polling rate; 429 `Retry-After` lockouts are honored and the last good reading is kept on errors. An expired access token is refreshed from the stored refresh token — under an advisory lock, re-reading the credentials once held and writing them back atomically — even while Claude Code is running, because sessions launched with a long-lived `CLAUDE_CODE_OAUTH_TOKEN` never renew `~/.claude/.credentials.json` themselves | `/usage` |
 | Grok CLI | `billing: fetched credits config` records in `~/.grok/logs/unified.jsonl` (historically `*.log`) — `creditUsagePercent` + weekly period + tier. Post-reset records omit `creditUsagePercent` (no usage yet) and are read as 0% used. The billing log is authoritative over the tmux `/usage` pane (its `Weekly limit left` border freezes between refreshes); a newer `balance exhausted` 402 error record with no later billing fetch reports 0% left | `/usage` |
-| OpenCode Go | Headless scrape of the workspace `/go` page on `opencode.ai` (same embedded `rollingUsage`/`weeklyUsage`/`monthlyUsage` JSON as the [`opencode-go-usage`](https://github.com/ridho9/opencode-go-usage) plugin). Credentials from `OPENCODE_GO_WORKSPACE_ID`/`OPENCODE_GO_AUTH_COOKIE` or `~/.config/opencode/opencode-go-usage.json`. Self-throttled to ≥300 s | `/ogc-usage` |
+| OpenCode Go | Headless scrape of the workspace `/go` page on `opencode.ai` (same embedded `rollingUsage`/`weeklyUsage`/`monthlyUsage` JSON as the [`opencode-go-usage`](https://github.com/ridho9/opencode-go-usage) plugin). Credentials from `ACS_OPENCODE_GO_WORKSPACE_ID`/`ACS_OPENCODE_GO_AUTH_COOKIE` or `~/.config/opencode/opencode-go-usage.json`. Self-throttled to ≥300 s | `/ogc-usage` |
 | OpenCode Free | Local-only: Agent Command Center reads `~/.local/share/opencode/opencode.db` and publishes `~/.local/state/agentic-cli-status/opencode_free.json`, which this poller embeds as `clis.opencode_free`. No network, no credentials, default-on. The free tier has a **daily (24h) request window** — the reset epoch comes from the `provider.free-limit` error's `retryAfterMs` stored in the DB (the same value the TUI shows as "resets at …"); the 5h rolling window belongs to the paid Go plan above. The `OC` segment shows the estimated remaining budget as `~NN` (percent of the daily request cap left, scaled to ~tokens via the previous window's tokens-per-request) plus the reset clock; the details menu lists the window kind, requests used/cap, tokens this/previous window and the ~tokens-left estimate. When free tier is detected, the `opencode_go` segment is marked superseded and hidden | — |
 | OpenRouter | Management API `POST /api/v1/analytics/query` (read-only; not chat/completions). Daily window for the configured free-model slug (default `stealth/ox-alpha`, limit 1000). Key from `OPENROUTER_MANAGEMENT_API_KEY` or `~/.config/agentic-cli-status/.env`. Self-throttled to ≥60 s | — |
 | Mistral Vibe | Native `vibe-app-server` account read using the Vibe login. Reads the monthly included allowance and its reset every five minutes, refreshes at rollover, and retries failed reads after 30 seconds. | — |
-| Cursor | Headless scrape of the spending dashboard's own usage endpoints (`/api/usage-summary` + `/api/dashboard/get-sand-usage-status`). The HTML `/dashboard/spending` URL 307-loops through a web bootstrap and is not fetched. Session cookie from `CRS_AUTH_COOKIE` or `~/.config/agentic-cli-status/cursor-spending.json` (percent-decoded). Included Pro pools only: Cursor Models, Other Models, Grok Bot, usage-limit reset. On-demand is never collected. Self-throttled independently of the bar tick (`CRS_FETCH_INTERVAL_SECONDS` or config, default 30 s), including after errors | — |
+| Cursor | Headless scrape of the spending dashboard's own usage endpoints (`/api/usage-summary` + `/api/dashboard/get-sand-usage-status`). The HTML `/dashboard/spending` URL 307-loops through a web bootstrap and is not fetched. Session cookie from `ACS_CRS_AUTH_COOKIE` or `~/.config/agentic-cli-status/cursor-spending.json` (percent-decoded). Included Pro pools only: Cursor Models, Other Models, Grok Bot, usage-limit reset. On-demand is never collected. Self-throttled independently of the bar tick (`ACS_CRS_FETCH_INTERVAL_SECONDS` or config, default 30 s), including after errors | — |
 
 For Codex, a recognized plan in a fresh `/status` capture replaces an older rollout plan for the matching account. Business is displayed as Team; if the status omits a recognized plan, the rollout plan is retained.
 
@@ -310,7 +310,7 @@ without appending a matching local `token_count` event. Only slash commands
 are ever typed — never a prompt.
 
 Console windows are created with `ATTS_SUPPRESS_ANNOUNCEMENTS=1` and
-`CODEX_AGENT_SKIP_TRACKER=1` in their environment so the idle TUIs stay
+`ACC_SKIP_TRACKER=1` in their environment so the idle TUIs stay
 silent monitoring surfaces: their lifecycle hooks never speak TTS
 announcements and the codex launcher skips agent-tracker registration.
 
@@ -356,7 +356,7 @@ default config) always runs; keep `~/.local/bin` on `PATH`. The components are:
 | `opencode_go_monitor` | **off (opt-in)** | OpenCode Go monitoring; registers `opencode-go-usage` in `~/.config/opencode/opencode.json` and walks through workspace ID + auth cookie setup (paste, edit `~/.config/opencode/opencode-go-usage.json`, or read from a file) |
 | `openrouter_monitor` | **off (opt-in)** | OpenRouter free-model daily usage; enabling it adds the OR segment and walks through the management API key + monitored model slug. While off, no OR segment is shown and no analytics query is made |
 | `vibe_monitor` | **off (opt-in)** | Vibe Code monthly allowance and reset. Enable the `VB` segment with `bash install.sh --select vibe_monitor`. |
-| `cursor_monitor` | **off (opt-in)** | Cursor spending-page scrape (not a CLI); enabling it adds the CRS segment. Single-command setup: `CRS_AUTH_COOKIE=… [CRS_FETCH_INTERVAL_SECONDS=30] crs setup` |
+| `cursor_monitor` | **off (opt-in)** | Cursor spending-page scrape (not a CLI); enabling it adds the CRS segment. Single-command setup: `ACS_CRS_AUTH_COOKIE=… [ACS_CRS_FETCH_INTERVAL_SECONDS=30] crs setup` |
 | `polling_rate` | on | How often limits are checked — **always in seconds** (5–3600, default 5) |
 | `tmux_console` | on | The background tmux debug console / refresher |
 | `startup_service` | on | Poller starts at login (`systemd --user`) and keeps running |
@@ -476,16 +476,16 @@ limit reset. On-demand usage is never collected. A default install leaves CRS
 hidden. Enable it with one command (no TTY):
 
 ```bash
-CRS_AUTH_COOKIE='WorkosCursorSessionToken-value' \
-  CRS_FETCH_INTERVAL_SECONDS=30 \
+ACS_CRS_AUTH_COOKIE='WorkosCursorSessionToken-value' \
+  ACS_CRS_FETCH_INTERVAL_SECONDS=30 \
   crs setup
 ```
 
-`CRS_FETCH_INTERVAL_SECONDS` (default 30, range 5–3600) is independent of the
+`ACS_CRS_FETCH_INTERVAL_SECONDS` (default 30, range 5–3600) is independent of the
 bar's 5-second poll tick. The cookie is the **WorkosCursorSessionToken** value
 from DevTools → Application → Cookies → `cursor.com` while logged in on the
 spending page. Equivalent installer path:
-`CRS_AUTH_COOKIE=… bash install.sh --select cursor_monitor`.
+`ACS_CRS_AUTH_COOKIE=… bash install.sh --select cursor_monitor`.
 
 `claude_code_monitor` additionally exposes **endpoint_min_interval_seconds**
 (60–3600, default 180) — how often the OAuth usage endpoint may be checked.
@@ -994,7 +994,7 @@ the mark belongs to OpenAI.
 
 The agent portion has no poller of its own: it renders
 `~/.local/state/codex-agent-tracker/model_status_bar.json`, which the Agent
-Command Center monitor publishes (honoring `CODEX_AGENT_TRACKER_STATE_DIR`).
+Command Center monitor publishes (honoring `ACC_TRACKER_STATE_DIR`).
 It joins those agent rows to GNOME's live window titles and actual workspace
 metadata; it only launches the shared selector when an agent row is clicked,
 and never polls tmux. Segments are green while
@@ -1170,7 +1170,7 @@ journalctl --user -u agentic-cli-status.service      # poller logs (installed)
 | `has-openrouter-key` | Exit 0 when an OpenRouter management API key is configured. |
 | `register-opencode-plugin PATH` | Register the opencode-go-usage plugin in an `opencode.json`. |
 | `write-opencode-creds PATH WS COOKIE` / `opencode-creds-valid PATH` / `opencode-workspace-id PATH` | Write / validate OpenCode Go credentials; print the stored workspace ID. |
-| `crs setup` | Enable the Cursor spending monitor from `CRS_AUTH_COOKIE` / `CRS_FETCH_INTERVAL_SECONDS` (no TTY). |
+| `crs setup` | Enable the Cursor spending monitor from `ACS_CRS_AUTH_COOKIE` / `ACS_CRS_FETCH_INTERVAL_SECONDS` (no TTY). |
 | `write-cursor-creds PATH COOKIE` / `cursor-creds-valid PATH` | Write / validate the Cursor spending session cookie. |
 | `codex-failover-click MODE [ID]` | Cycle a CLI tile's persisted ACC failover destination. `MODE` is `account` (same-provider accounts), `account-5h` (toggle early CX switching), `provider`, `provider-5h`, or legacy `single`/`all`; `ID` is a badge like `AG1` or numeric CX id (required except with `all`). |
 
@@ -1178,6 +1178,44 @@ The sibling `harbor-taskbar` binary observes Harbor job directories:
 `--once`, `--jobs-dir DIR` (repeatable, default `~/jobs`), `--state-dir`
 (default `$XDG_STATE_HOME/harbor-taskbar`), `--proc-root` (default `/proc`),
 `--interval` (default 2 s), `--tts-command` (default `~/.local/bin/agent-tts`).
+
+## Environment variables
+
+All environment variables owned by this repository use the `ACS_` prefix
+(**A**gentic **C**LI **S**tatus bar); the stack-owned Agent Command Center
+variables it reads are `ACC_*` (renamed from `AGENT_COMMAND_CENTER_*` /
+`CODEX_AGENT_*`). `install.sh` prints a notice on mutating runs when any of
+them is already set in the current environment, a shell rc file,
+`/etc/environment`, or the systemd user environment, and
+`acs_write_openrouter_management_key` prints a notice before overwriting an
+existing `OPENROUTER_MANAGEMENT_API_KEY` in `~/.config/agentic-cli-status/.env`.
+
+| Variable | Meaning | Default | Read / written |
+| --- | --- | --- | --- |
+| `ACS_LOG_DIR` | Rust logger file-sink directory | repo `.log/` | read by `src/logging.rs`; shell side via `lib/logging.sh` (was `AGENTIC_CLI_STATUS_LOG_DIR`) |
+| `ACS_INSTALL_LOG` | Installer log file | `$ACS_LOG_DIR/install.log` | read by `lib/logging.sh` |
+| `ACS_LOGGING_SH_LOADED` | Source guard for `lib/logging.sh` | unset | read by `lib/logging.sh` (was `AGENTIC_CLI_STATUS_LOGGING_SH_LOADED`) |
+| `ACS_FRAMEWORK_LOADED` | Source guard for the installer framework bootstrap | unset | read by `install.sh` |
+| `ACS_BIN` | Prebuilt `agentic-cli-status` binary path | built `dist/agentic-cli-status` | read/exported by `lib/acs_bin.sh` |
+| `ACS_QUERY_BIN` | Override binary for native config queries | `$ACS_BIN` | read by `lib/acs_bin.sh` |
+| `ACS_RUST_IMAGE` | Container image for the build fallback | `rust:1.99.1-bookworm` | read by `scripts/build_agentic_cli_status.sh` |
+| `ACS_POLL_INTERVAL_SECONDS` | Poller interval for non-interactive `--select polling_rate` runs (5–3600) | config `poll_interval_seconds` (5) | read by `lib/status_setup_poller.sh` |
+| `ACS_CRS_AUTH_COOKIE` | Cursor `WorkosCursorSessionToken` cookie for the spending scrape | unset | read by `lib/status_setup_cursor.sh`, `scripts/crs`, `src/collectors/cursor/` (was `CRS_AUTH_COOKIE`) |
+| `ACS_CRS_FETCH_INTERVAL_SECONDS` | Cursor spending scrape interval (5–3600 s) | `30` | read by `lib/status_setup_cursor.sh`, `src/collectors/cursor/config.rs`, `src/installer_ops.rs` (was `CRS_FETCH_INTERVAL_SECONDS`) |
+| `ACS_CRS_SPENDING_URL` | Override URL for the Cursor spending page (tests/diagnostics) | dashboard URL | read by `src/collectors/cursor/config.rs` (was `CRS_SPENDING_URL`) |
+| `ACS_OPENCODE_GO_WORKSPACE_ID` | opencode.ai workspace id for the `/go` scrape | from `~/.config/opencode/opencode-go-usage.json` | read by `lib/status_setup_opencode_go.sh`, `src/collectors/opencode_go.rs` (was `OPENCODE_GO_WORKSPACE_ID`) |
+| `ACS_OPENCODE_GO_AUTH_COOKIE` | opencode Go auth cookie | from the config file | read by `lib/status_setup_opencode_go.sh`, `src/collectors/opencode_go.rs` (was `OPENCODE_GO_AUTH_COOKIE`) |
+| `ACC_TRACKER_STATE_DIR` | Codex agent tracker state dir (stack-owned, linux_agent_command_center) | `~/.local/state/codex-agent-tracker` | read by `src/collectors/codex/accounts.rs`, `acc-model-status@local/acc_constants.js`, `agentic-cli-status@local/acs_config.js` (was `CODEX_AGENT_TRACKER_STATE_DIR`) |
+| `ACC_STATE_DIR` | Agent Command Center state dir fallback (stack-owned) | unset | read by `src/collectors/codex/accounts.rs`, `agentic-cli-status@local/acs_config.js` (was `AGENT_COMMAND_CENTER_STATE_DIR`) |
+| `ACC_SKIP_TRACKER` | `1` skips tracker writes when launching idle TUIs (stack-owned) | unset | passed by `src/tmux/runner.rs` (was `CODEX_AGENT_SKIP_TRACKER`) |
+| `ACC_MODEL_STATUS_SEARCH_HOTKEY` | Install-time override for the acc-model-status search accelerator | `super+shift+f` | read by `lib/status_setup_taskbar.sh` |
+
+Not owned by this repository (kept as-is): `OPENROUTER_MANAGEMENT_API_KEY`
+(OpenRouter product key, written by the installer into
+`~/.config/agentic-cli-status/.env`), `CLAUDE_CODE_OAUTH_TOKEN_URL` /
+`CLAUDE_CODE_OAUTH_CLIENT_ID` (upstream Claude Code CLI), `CODEX_HOME`,
+`VIBE_HOME`, `ATTS_*` (TTS announcements), and generic system variables
+(`PATH`, `HOME`, `XDG_*`, …).
 
 ## Configuration reference
 

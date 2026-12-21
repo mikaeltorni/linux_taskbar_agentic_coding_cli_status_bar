@@ -36,7 +36,7 @@ exec systemd-run --user --quiet --wait --pipe --collect --service-type=exec \
     export XDG_CONFIG_HOME="$RUNTIME_DIRECTORY/config" XDG_CACHE_HOME="$RUNTIME_DIRECTORY/cache"
     export XDG_DATA_HOME="$RUNTIME_DIRECTORY/data" XDG_STATE_HOME="$RUNTIME_DIRECTORY/state"
     export XDG_RUNTIME_DIR="$RUNTIME_DIRECTORY/run" TMUX_TMPDIR="$TMPDIR"
-    export CODEX_AGENT_TRACKER_STATE_DIR="$XDG_STATE_HOME/codex-agent-tracker"
+    export ACC_TRACKER_STATE_DIR="$XDG_STATE_HOME/codex-agent-tracker"
     export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_DESKTOP=gnome
     export GSETTINGS_BACKEND=keyfile LIBGL_ALWAYS_SOFTWARE=1
     mkdir -m 700 -- "$HOME" "$TMPDIR" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" \

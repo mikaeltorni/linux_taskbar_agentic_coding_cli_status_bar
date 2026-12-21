@@ -7,7 +7,7 @@ use std::path::PathBuf;
 fn cold_start_probe() {
     println!("parameters=none");
     let home = PathBuf::from(std::env::var("HOME").unwrap());
-    let now: f64 = std::env::var("PROBE_NOW")
+    let now: f64 = std::env::var("ACS_PROBE_NOW")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or_else(|| {

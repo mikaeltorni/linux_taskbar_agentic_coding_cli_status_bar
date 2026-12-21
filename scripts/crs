@@ -3,10 +3,10 @@
 #
 # Cursor is not a coding CLI. `crs setup` enables the CRS taskbar segment
 # from environment variables (no TTY):
-#   CRS_AUTH_COOKIE=… [CRS_FETCH_INTERVAL_SECONDS=30] crs setup
+#   ACS_CRS_AUTH_COOKIE=… [ACS_CRS_FETCH_INTERVAL_SECONDS=30] crs setup
 # The cookie is the WorkosCursorSessionToken value from
 # https://cursor.com/dashboard/spending (DevTools → Application → Cookies).
-# CRS_FETCH_INTERVAL_SECONDS controls how often the spending page is scraped
+# ACS_CRS_FETCH_INTERVAL_SECONDS controls how often the spending page is scraped
 # (default 30). On-demand usage is never collected.
 
 set -euo pipefail
@@ -25,7 +25,7 @@ case "${1:-}" in
     exec "$BIN" crs setup
     ;;
   *)
-    echo "usage: CRS_AUTH_COOKIE=… [CRS_FETCH_INTERVAL_SECONDS=30] crs setup" >&2
+    echo "usage: ACS_CRS_AUTH_COOKIE=… [ACS_CRS_FETCH_INTERVAL_SECONDS=30] crs setup" >&2
     exit 2
     ;;
 esac

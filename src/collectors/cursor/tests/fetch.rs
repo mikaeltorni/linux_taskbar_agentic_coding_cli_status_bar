@@ -72,13 +72,13 @@ use std::sync::Mutex;
     pub fn custom_spending_url_still_scrapes_html() {
         let sandbox = Sandbox::new();
         write_cursor_credentials(&sandbox.home);
-        unsafe { std::env::set_var("CRS_SPENDING_URL", "http://127.0.0.1:8765/fixture.html") };
+        unsafe { std::env::set_var("ACS_CRS_SPENDING_URL", "http://127.0.0.1:8765/fixture.html") };
         let opener = HtmlOpener {
             html: CURSOR_SPENDING_HTML_FIXTURE.into(),
             calls: Mutex::new(Vec::new()),
         };
         let result = collect_cursor(&sandbox.home, None, Some(2000.0), None, Some(&opener));
-        unsafe { std::env::remove_var("CRS_SPENDING_URL") };
+        unsafe { std::env::remove_var("ACS_CRS_SPENDING_URL") };
         assert_eq!(window_pairs(&result)[0].1, 23.1);
         assert_eq!(opener.calls.lock().unwrap().len(), 1);
         assert!(opener.calls.lock().unwrap()[0].contains("127.0.0.1"));
@@ -89,7 +89,7 @@ use std::sync::Mutex;
         let sandbox = Sandbox::new();
         write_cursor_credentials(&sandbox.home);
         let opener = DashboardOpener::new();
-        unsafe { std::env::set_var("CRS_FETCH_INTERVAL_SECONDS", "5") };
+        unsafe { std::env::set_var("ACS_CRS_FETCH_INTERVAL_SECONDS", "5") };
         let first = collect_cursor(&sandbox.home, None, Some(2000.0), Some(30.0), Some(&opener));
         let second = collect_cursor(
             &sandbox.home,
@@ -98,7 +98,7 @@ use std::sync::Mutex;
             Some(30.0),
             Some(&opener),
         );
-        unsafe { std::env::remove_var("CRS_FETCH_INTERVAL_SECONDS") };
+        unsafe { std::env::remove_var("ACS_CRS_FETCH_INTERVAL_SECONDS") };
         assert_eq!(opener.calls.lock().unwrap().len(), 4);
         assert_eq!(second["windows"][1]["used_percent"], json!(45.0));
     }

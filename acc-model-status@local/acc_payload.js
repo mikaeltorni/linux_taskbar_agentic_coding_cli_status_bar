@@ -26,7 +26,7 @@ import {PANEL_SLOT_PREFIX, PAYLOAD_FILENAME, RATE_WINDOW_MS, STATE_DIR_ENV, STAT
 /**
  * Resolve the published payload path.
  *
- * Honors CODEX_AGENT_TRACKER_STATE_DIR so a test or a relocated tracker state
+ * Honors ACC_TRACKER_STATE_DIR so a test or a relocated tracker state
  * directory is picked up without editing the extension.
  *
  * @returns {Gio.File} the model_status_bar.json location (may not exist yet).
