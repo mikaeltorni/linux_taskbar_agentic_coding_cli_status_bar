@@ -98,7 +98,11 @@ least 45 seconds apart; minute-rounded pane clocks require three minutes. A
 temporary missing or older status update does not discard fresh timer history.
 An explicit unused window without a reset from account metadata is immediately
 recognized as idle. A trial/free plan is just another instance; its month
-window is independent of the paid account's 5h/week windows. The click menu
+window is independent of the paid account's 5h/week windows. While Agent
+Command Center reports a live running turn on a CLI — a `CXn` instance tile,
+`VB`, `AG`, `OC`, or any other enabled segment — that tile's text flashes very
+slightly (a one-second opacity dip) to show the session is active; tiles
+without an active session stay steady. The click menu
 lists `Codex [1]` and `Codex [2] trial *` as separate sections, with `*` on the
 selected account. A Codex pane's separate `Luna Reserve` weekly pool is kept
 out of the normal weekly value; when it has budget left, only its remaining
