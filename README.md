@@ -997,6 +997,11 @@ interlocking bands and an open center, using a single recolorable `#2e3436`
 fill. The outline is adapted from the [OpenAI Blossom](<https://commons.wikimedia.org/wiki/File:OpenAI_logo_2025_(symbol).svg>);
 the mark belongs to OpenAI.
 
+Keep comments above the `<svg` tag short in every bundled mark: the image loader
+checks only the start of the file, and a long preamble leaves the logo blank.
+`cargo test --test deploy` enforces this. Run `gnome-shell-reload` after replacing
+an icon that was already loaded.
+
 The agent portion has no poller of its own: it renders
 `~/.local/state/codex-agent-tracker/model_status_bar.json`, which the Agent
 Command Center monitor publishes (honoring `ACC_TRACKER_STATE_DIR`).
