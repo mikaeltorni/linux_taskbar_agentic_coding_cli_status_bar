@@ -16,7 +16,8 @@ import {guideAgent} from './acc_guide.js';
 import {taskPromptExcerpt} from './acc_progress.js';
 
 // Short delay so quick Super taps and Super+key shortcuts do not flash the card.
-const SUPER_PROMPT_DELAY_MS = 250;
+const SUPER_PROMPT_DELAY_MS = 150;
+const SUPER_PROMPT_POLL_MS = 40;
 
 
 /** Find the mapped actor of the focused window.
@@ -65,88 +66,109 @@ function buildPromptCard(excerpt, area) {
 }
 
 
-/** Watches Super and shows the focused agent window's prompt history while held. */
+/** Shows the focused agent window's prompt history for exactly as long as Super is held.
+ * The history command takes about half a second, longer than many holds, so the
+ * excerpt is loaded when a window gains focus and refreshed on each press.
+ */
 class SuperPromptPreview {
-    /** Parameters: button - AccModelStatusButton (payload owner); executable - acc-popup-clicks path. */
-    constructor(button, executable) {
+    /** Start watching Super and the focused window.
+     * Parameters: button - AccModelStatusButton (payload owner).
+     * Returns: undefined.
+     */
+    constructor(button) {
+        print(`button=${button}`);
         this._button = button;
-        this._state = null;
-        this._held = false;
-        this._poll = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
-            const [, , mods] = global.get_pointer();
-            const held = (mods & (Clutter.ModifierType.MOD4_MASK | Clutter.ModifierType.SUPER_MASK)) !== 0;
-            if (held !== this._held) {
-                this._held = held;
-                this._setHeld(held);
-            }
+        this._heldSince = 0;
+        this._sessionId = null;
+        this._excerpts = new Map();
+        this._loading = new Set();
+        this._card = null;
+        this._shown = null;
+        this._poll = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SUPER_PROMPT_POLL_MS, () => {
+            this._sync();
             return GLib.SOURCE_CONTINUE;
         });
+        print(undefined);
     }
 
-    /** Start or stop a preview for the focused window.
-     * Parameters: held - current Super state.
+    /** Match the card to the live key and focus state; runs every poll, so it logs only changes.
+     * Parameters: none.
      * Returns: undefined.
      */
-    _setHeld(held) {
-        if (!held) {
-            this._clear();
+    _sync() {
+        const [, , mods] = global.get_pointer();
+        const held = (mods & (Clutter.ModifierType.MOD4_MASK | Clutter.ModifierType.SUPER_MASK)) !== 0;
+        const now = GLib.get_monotonic_time();
+        const pressed = held && !this._heldSince;
+        this._heldSince = held ? this._heldSince || now : 0;
+
+        const actor = focusedWindowActor();
+        const sessionId = guideAgent(this._button, actor)?.session_id ?? null;
+        const focusChanged = sessionId !== this._sessionId;
+        this._sessionId = sessionId;
+        if (sessionId && (pressed || focusChanged))
+            this._load(String(sessionId));
+
+        const due = held && now - this._heldSince >= SUPER_PROMPT_DELAY_MS * 1000;
+        const excerpt = due && !Main.overview.visible && sessionId
+            ? this._excerpts.get(String(sessionId)) ?? null : null;
+        if (excerpt === this._shown && !(focusChanged && excerpt))
+            return;
+        this._clear();
+        if (excerpt)
+            this._show(actor, excerpt);
+    }
+
+    /** Refresh one session's cached excerpt; the next poll displays it if still wanted.
+     * Parameters: sessionId - exact ACC session.
+     * Returns: undefined.
+     */
+    _load(sessionId) {
+        print(`sessionId=${sessionId}`);
+        if (this._loading.has(sessionId)) {
+            print(undefined);
             return;
         }
-        if (this._state)
-            return;
-        const state = {card: null, timer: 0};
-        this._state = state;
-        state.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SUPER_PROMPT_DELAY_MS, () => {
-            state.timer = 0;
-            if (this._state === state && !Main.overview.visible)
-                this._load(state);
-            return GLib.SOURCE_REMOVE;
-        });
-    }
-
-    /** Read the focused session's prompt history and show the card.
-     * Parameters: state - active hold state.
-     * Returns: undefined.
-     */
-    _load(state) {
-        const actor = focusedWindowActor();
-        const sessionId = guideAgent(this._button, actor)?.session_id;
-        if (!actor || !sessionId)
-            return;
+        this._loading.add(sessionId);
         try {
             const acc = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'agent-command-center']);
             const launcher = new Gio.SubprocessLauncher({
                 flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
             });
             launcher.setenv(STATE_DIR_ENV, this._button._file.get_parent().get_path(), true);
-            const child = launcher.spawnv([acc, 'prompt-history', '--session-id', String(sessionId), '--json']);
+            const child = launcher.spawnv([acc, 'prompt-history', '--session-id', sessionId, '--json']);
             child.communicate_utf8_async(null, null, (process, result) => {
+                this._loading.delete(sessionId);
                 try {
                     const [, stdout] = process.communicate_utf8_finish(result);
-                    if (this._state !== state || !process.get_successful())
+                    if (!process.get_successful())
                         return;
                     const excerpt = taskPromptExcerpt(JSON.parse(stdout).prompts);
-                    if (excerpt)
-                        this._show(state, actor, excerpt);
-                } catch (e) {
-                    // Missing history or older ACC: show nothing.
+                    // Keep the object when unchanged so a visible card is not rebuilt.
+                    if (excerpt && JSON.stringify(excerpt) !== JSON.stringify(this._excerpts.get(sessionId)))
+                        this._excerpts.set(sessionId, excerpt);
+                } catch {
+                    // Missing history or an older ACC: keep any earlier excerpt.
                 }
             });
         } catch {
-            // ACC not installed.
+            // ACC is not installed.
+            this._loading.delete(sessionId);
         }
+        print(undefined);
     }
 
     /** Place the card centered near the top of the focused window.
-     * Parameters: state - hold state; actor - window actor; excerpt - prompt excerpt.
+     * Parameters: actor - window actor; excerpt - prompt excerpt.
      * Returns: undefined.
      */
-    _show(state, actor, excerpt) {
+    _show(actor, excerpt) {
+        print(`actor=${actor} excerpt=[redacted]`);
         const win = actor.meta_window;
-        const monitorIndex = win.get_monitor();
-        const area = Main.layoutManager.getWorkAreaForMonitor(monitorIndex);
+        const area = Main.layoutManager.getWorkAreaForMonitor(win.get_monitor());
         const card = buildPromptCard(excerpt, area);
-        state.card = card;
+        this._card = card;
+        this._shown = excerpt;
         Main.layoutManager.addTopChrome(card, {affectsInputRegion: false});
         const frame = win.get_frame_rect();
         const [, natHeight] = card.get_preferred_height(card.width);
@@ -156,25 +178,32 @@ class SuperPromptPreview {
         card.set_position(
             Math.max(area.x, Math.min(x, area.x + area.width - card.width)),
             Math.max(area.y, Math.min(y, area.y + area.height - height)));
+        print(undefined);
     }
 
-    /** Remove the card and pending timer. */
+    /** Remove the visible card, if any.
+     * Parameters: none.
+     * Returns: undefined.
+     */
     _clear() {
-        const state = this._state;
-        this._state = null;
-        if (!state)
-            return;
-        if (state.timer)
-            GLib.source_remove(state.timer);
-        state.card?.destroy();
+        print('parameters=none');
+        this._card?.destroy();
+        this._card = null;
+        this._shown = null;
+        print(undefined);
     }
 
-    /** Stop the watcher and drop the card. */
+    /** Stop the watcher and drop the card.
+     * Parameters: none.
+     * Returns: undefined.
+     */
     destroy() {
-        this._clear();
+        print('parameters=none');
         if (this._poll)
             GLib.source_remove(this._poll);
         this._poll = 0;
+        this._clear();
+        print(undefined);
     }
 }
 

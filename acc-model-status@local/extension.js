@@ -177,7 +177,7 @@ export default class AccModelStatusExtension extends Extension {
         Main.panel.addToStatusArea('acc-model-status', this._button, 0, 'right');
         this._watchRightControl();
         if (!Meta.is_wayland_compositor())
-            this._superPrompt = new SuperPromptPreview(this._button, this.dir.get_child('acc-popup-clicks').get_path());
+            this._superPrompt = new SuperPromptPreview(this._button);
         this._harborStop = attachHarborStatus(this._button);
         this._jobsClickId = global.stage.connect('captured-event', (stage, event) =>
             event.type() === Clutter.EventType.BUTTON_PRESS
