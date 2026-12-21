@@ -841,7 +841,7 @@ fn codex_provider_mark_is_a_blossom() {
         ),
         (
             "acc-provider-claude-symbolic.svg",
-            "047ed1dbf92a2952804c918299a37f996ee5be88a2bd4b66a3c3d90ae27e8e32",
+            "b5ec2a62b19d4dfa43e6e115d2ef695612ceaa41f4ed4ea3e68dd3ab0119beac",
         ),
         (
             "acc-provider-cline-symbolic.svg",
