@@ -111,8 +111,9 @@ function readActiveAgentSessions(nowEpoch = GLib.get_real_time() / 1000000) {
   printerr(`nowEpoch=${nowEpoch}`);
   let result = new Set();
   try {
-    const root = GLib.getenv('CODEX_AGENT_TRACKER_STATE_DIR')?.trim() ||
-      GLib.getenv('AGENT_COMMAND_CENTER_STATE_DIR')?.trim() ||
+    const root = GLib.getenv('ACC_TRACKER_STATE_DIR')?.trim() ||
+      GLib.getenv('ACC_STATE_DIR')?.trim() ||
+      GLib.getenv('CODEX_AGENT_TRACKER_STATE_DIR')?.trim() ||
       GLib.build_filenamev([GLib.get_home_dir(), '.local', 'state', 'codex-agent-tracker']);
     const path = GLib.build_filenamev([root, 'agent_status_snapshot.json']);
     const [ok, bytes] = Gio.File.new_for_path(path).load_contents(null);
