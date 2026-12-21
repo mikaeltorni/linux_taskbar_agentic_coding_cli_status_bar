@@ -348,6 +348,7 @@ fn status_panel_probe(source: &str) -> String {
         const NEUTRAL_COLOR = '#999';
         {panel_divider}
         const GLib = {{get_real_time: () => 2000000000}};
+        const readActiveAgentSessions = () => new Set();
         const CLI_TAGS = [['codex', 'CX'], ['claude_code', 'CC'], ['grok', 'G']];
         const DEFAULT_CLI_ENABLED = {{codex: true, claude_code: true, grok: true}};
         const readPollerConfig = () => ({{}});
@@ -366,6 +367,7 @@ fn status_panel_probe(source: &str) -> String {
         let sections = [];
         button.menu = {{removeAll: () => {{sections=[]}}, isEmpty: () => true, addMenuItem: () => {{}}}};
         button._syncCodexFlash = () => {{}};
+        button._syncSessionFlash = () => {{}};
         button._appendForecastSection = () => {{}};
         button._appendMenuSection = name => sections.push(name);
         const read = () => Object.fromEntries([...button._segments].map(([id, label]) => [id, label.visible]));
@@ -452,6 +454,7 @@ pub fn status_panel_filters_codex_accounts_independently() {
         {availability}
         let now = 2000;
         const GLib = {{get_real_time: () => now * 1000000}};
+        const readActiveAgentSessions = () => new Set();
         const CLI_TAGS = [['codex', 'CX']];
         const PopupMenu = {{PopupSeparatorMenuItem: class {{}}}};
         const updateCodexWindowTracking = () => {{}};
@@ -465,7 +468,7 @@ pub fn status_panel_filters_codex_accounts_independently() {
         button._segments = new Map([['codex',label]]); button._codexTracking = new Map();
         button._codexTiles = new Map();
         button._renderCodexTiles = s => {{ painted = s.instances.map(x => x.id).join(','); }};
-        button._syncCodexFlash = () => {{}}; button._appendForecastSection = () => {{}};
+        button._syncCodexFlash = () => {{}}; button._syncSessionFlash = () => {{}}; button._appendForecastSection = () => {{}};
         button._appendMenuSection = name => sections.push(name);
         button.menu = {{removeAll:()=>{{}}, isEmpty:()=>true, addMenuItem:()=>{{}}}};
         const good = id => ({{id, available:true, observed_at:1999, windows:[{{used_percent:0}}]}});
@@ -571,6 +574,7 @@ pub fn status_panel_routes_each_codex_account_to_its_menu() {
       {helpers}
       const now=Date.parse('2026-01-01T00:00:00Z')/1000;
       const GLib={{get_real_time:()=>now*1000000}}, CLI_TAGS=[['codex','CX']];
+      const readActiveAgentSessions=()=>new Set();
       const PopupMenu={{PopupSeparatorMenuItem:class {{}}}}, updateCodexWindowTracking=()=>{{}},
         flashingCodexBarMarkup=()=>'', codexInstanceTitle=x=>`Codex ${{x.id}}`;
       {render_helpers}
@@ -579,7 +583,7 @@ pub fn status_panel_routes_each_codex_account_to_its_menu() {
       const b=new Button(), sections=[];
       b._segments=new Map([['codex',{{visible:true}}]]); b._codexTracking=new Map(); b._codexTiles=new Map();
       b._renderCodexTiles=()=>{{}};
-      b._syncCodexFlash=()=>{{}}; b._appendForecastSection=()=>{{}};
+      b._syncCodexFlash=()=>{{}}; b._syncSessionFlash=()=>{{}}; b._appendForecastSection=()=>{{}};
       b._appendMenuSection=(name, snapshot)=>sections.push([name,snapshot.windows[0].exhaustion_state]);
       b.menu={{removeAll:()=>{{}},isEmpty:()=>true,addMenuItem:()=>{{}}}};
       const account=id=>({{id,available:true,observed_at:now,windows:[{{used_percent:20,exhaustion_state:id===1?'idle':'active'}}]}});

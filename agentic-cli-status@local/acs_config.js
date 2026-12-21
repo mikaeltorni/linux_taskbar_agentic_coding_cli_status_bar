@@ -15,7 +15,7 @@ import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
-import {ACTIVE_LOG_LEVEL, LOG_LEVELS, LOG_PREFIX} from './acs_constants.js';
+import {ACTIVE_LOG_LEVEL, ACTIVE_SESSION_MAX_AGE_SECONDS, LOG_LEVELS, LOG_PREFIX} from './acs_constants.js';
 
 /**
  * Centralized logging helper for the extension.
@@ -97,6 +97,53 @@ function readCodexPriority() {
 
 
 /**
+ * Read the agent sessions currently running, as published by Agent Command Center.
+ *
+ * A row counts as active only while the tracker's snapshot is fresh (same
+ * freshness window the poller's forecast uses) and the row is a live RUNNING
+ * turn. Codex rows key on their account instance; every other kind keys on
+ * the kind itself.
+ *
+ * Parameters: nowEpoch - current epoch seconds, injectable for tests.
+ * Returns: set of active keys — `codex:<instance id>` for Codex rows, otherwise the session kind.
+ */
+function readActiveAgentSessions(nowEpoch = GLib.get_real_time() / 1000000) {
+  printerr(`nowEpoch=${nowEpoch}`);
+  let result = new Set();
+  try {
+    const root = GLib.getenv('CODEX_AGENT_TRACKER_STATE_DIR')?.trim() ||
+      GLib.getenv('AGENT_COMMAND_CENTER_STATE_DIR')?.trim() ||
+      GLib.build_filenamev([GLib.get_home_dir(), '.local', 'state', 'codex-agent-tracker']);
+    const path = GLib.build_filenamev([root, 'agent_status_snapshot.json']);
+    const [ok, bytes] = Gio.File.new_for_path(path).load_contents(null);
+    const payload = ok ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+    const updated = Date.parse(String(payload?.updated_at || ''));
+    const updatedSeconds = updated / 1000;
+    if (Number.isFinite(updated) &&
+        nowEpoch < updatedSeconds + ACTIVE_SESSION_MAX_AGE_SECONDS &&
+        updatedSeconds <= nowEpoch + 5) {
+      for (const row of payload?.entries || []) {
+        if (row?.phase !== 'RUNNING' || row?.run_active !== true)
+          continue;
+        const kind = String(row?.kind || '');
+        if (kind === 'codex') {
+          const id = Number(row?.codex_instance);
+          if (Number.isSafeInteger(id) && id > 0)
+            result.add(`codex:${id}`);
+        } else if (kind) {
+          result.add(kind);
+        }
+      }
+    }
+  } catch (_error) {
+    // An Agent Command Center installation is optional.
+  }
+  printerr(JSON.stringify([...result]));
+  return result;
+}
+
+
+/**
  * Resolve the poller's config file path honoring XDG_CONFIG_HOME.
  *
  * @returns {string} Absolute path to config.json.
@@ -149,4 +196,4 @@ function cliEnabledFromConfig(config, defaults) {
 
 
 
-export {log, statusFilePath, readCodexWeeklyRestrictions, readCodexPriority, configFilePath, readPollerConfig, cliEnabledFromConfig};
+export {log, statusFilePath, readCodexWeeklyRestrictions, readCodexPriority, readActiveAgentSessions, configFilePath, readPollerConfig, cliEnabledFromConfig};

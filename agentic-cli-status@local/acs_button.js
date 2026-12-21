@@ -15,8 +15,8 @@ import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
-import {log, readCodexPriority} from './acs_config.js';
-import {CLI_TAGS, CLUTTER_MARKUP_PREFIX, CONTROL_MASK, EMPTY_COLOR, MOD1_MASK, NEUTRAL_COLOR, PANEL_DIVIDER, SHIFT_MASK, SUPER_MASK} from './acs_constants.js';
+import {log, readActiveAgentSessions, readCodexPriority} from './acs_config.js';
+import {CLI_TAGS, CLUTTER_MARKUP_PREFIX, CONTROL_MASK, EMPTY_COLOR, MOD1_MASK, NEUTRAL_COLOR, PANEL_DIVIDER, SESSION_FLASH_DIM_OPACITY, SHIFT_MASK, SUPER_MASK} from './acs_constants.js';
 import {applyFailoverRecords, cliSectionHeading, codexFailoverClickArgv, codexFailoverPollerPath, codexForecastPrefixMarkup, codexInstanceIdAtX, codexInstanceTileMarkup, codexInstanceTitle, codexResetForecastMenuEntries, failoverTagText, failoverTargetMarkup, flashCodexInstanceChunk, forecastMenuMarkup, openExternalUrl, resetsText, resolveCodexFailoverTarget} from './acs_failover.js';
 import {codexWindowTitle, creditBlocked, creditDetailText, cursorBarMarkup, cursorExtraDetailTexts, cursorWindowLabel, fiveHourFailsafeWindow, hasVerifiedUsage, opencodeFreeBarMarkup, percentColor, percentLeft, resetPassed, segmentMarkup, statusIsCurrent, updateCodexWindowTracking, verifiedCodexSnapshot} from './acs_format.js';
 
@@ -29,6 +29,32 @@ function blockedCodexAccountSet(restrictions, now) {
     Object.entries(restrictions ?? {})
       .filter(([, reset]) => reset === null || (Number.isFinite(reset) && reset > now))
       .map(([id]) => id));
+}
+
+/** Map a bar CLI id (plus Codex account) to its tracker session-kind key.
+ * Parameters: cliId - status.json CLI id; instanceId - Codex account id or null.
+ * Returns: the activity key used by readActiveAgentSessions (`codex:<id>` or the kind).
+ */
+function cliActivityKey(cliId, instanceId = null) {
+  print(`cliId=${cliId}, instanceId=${instanceId}`);
+  if (cliId === 'codex') {
+    const result = `codex:${instanceId ?? ''}`;
+    print(result);
+    return result;
+  }
+  const kinds = {
+    claude_code: 'claude',
+    grok: 'grok',
+    opencode_go: 'opencode',
+    opencode_free: 'opencode',
+    openrouter: 'openrouter',
+    cursor: 'cursor',
+    vibe: 'vibe',
+    antigravity: 'antigravity',
+  };
+  const result = kinds[cliId] || cliId;
+  print(result);
+  return result;
 }
 
 /** Hide every segment tile and divider while no reading is verified yet.
@@ -131,6 +157,9 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     this._codexTracking = new Map();
     this._codexFlashId = 0;
     this._codexStatus = null;
+    this._activeSessions = new Set();
+    this._sessionFlashId = 0;
+    this._sessionFlashBright = true;
     // The Codex segment groups numbered labels; each other CLI has one tile.
     this._codexTiles = new Map();
     this._box = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER });
@@ -438,6 +467,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     const now = GLib.get_real_time() / 1000000;
     this._codexWeeklyRestrictions = restrictions ?? this._codexWeeklyRestrictions;
     this._blockedCodexAccounts = blockedCodexAccountSet(this._codexWeeklyRestrictions, now);
+    this._activeSessions = readActiveAgentSessions(now);
     status = statusIsCurrent(status, now) ? status : null;
     const codex = verifiedCodexSnapshot(status?.clis?.codex);
     this._codexStatus = status ? {...status, clis: {...status.clis, codex}} : null;
@@ -448,6 +478,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     if (!status) {
       // Without a reading no provider has been verified yet.
       hideAllSegments(this);
+      this._syncSessionFlash();
       this.menu.addMenuItem(new PopupMenu.PopupMenuItem(
         'Waiting for the agentic-cli-status poller…', { reactive: false }));
       print(null);
@@ -499,6 +530,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
       this._appendMenuSection(cliMenuTitle(names, cliId, snapshot, badge), snapshot, badge || '');
     }
+    this._syncSessionFlash();
     print(null);
   }
 
@@ -547,6 +579,80 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     if (this._codexFlashId) {
       GLib.source_remove(this._codexFlashId);
       this._codexFlashId = 0;
+    }
+    print(null);
+  }
+
+  /** True while a visible tile belongs to a currently running agent session.
+   * Parameters: self - button instance.
+   * Returns: whether the active-session text flash should animate.
+   */
+    _hasActiveSessionTile() {
+    const active = this._activeSessions;
+    if (!active || active.size === 0)
+      return false;
+    if (this._segments.get('codex')?.visible)
+      for (const id of this._codexTiles.keys())
+        if (active.has(`codex:${id}`))
+          return true;
+    for (const [cliId, label] of this._segments)
+      if (cliId !== 'codex' && label.visible && active.has(cliActivityKey(cliId)))
+        return true;
+    return false;
+  }
+
+  /** Paint the very slight text flash: only active tiles' text dims on the dim phase.
+   * Parameters: self - button instance; bright - current flash phase (true is full opacity).
+   * Returns: None.
+   */
+    _applySessionFlash(bright) {
+    print(`self=${this}, bright=${bright}`);
+    const active = this._activeSessions || new Set();
+    const dim = bright ? 255 : SESSION_FLASH_DIM_OPACITY;
+    for (const [id, label] of this._codexTiles)
+      label.opacity = active.has(`codex:${id}`) ? dim : 255;
+    for (const [cliId, label] of this._segments) {
+      if (cliId === 'codex')
+        continue;
+      label.opacity = label.visible && active.has(cliActivityKey(cliId)) ? dim : 255;
+    }
+    print(null);
+  }
+
+  /** Keep the one-second text flash running while an active session owns a visible tile.
+   * Parameters: self - button instance.
+   * Returns: None.
+   */
+    _syncSessionFlash() {
+    print(`self=${this}`);
+    const active = this._hasActiveSessionTile();
+    if (!active && this._sessionFlashId) {
+      GLib.source_remove(this._sessionFlashId);
+      this._sessionFlashId = 0;
+    } else if (active && !this._sessionFlashId) {
+      this._sessionFlashId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
+        this._sessionFlashBright = !this._sessionFlashBright;
+        this._applySessionFlash(this._sessionFlashBright);
+        if (!this._hasActiveSessionTile()) {
+          this._sessionFlashId = 0;
+          return GLib.SOURCE_REMOVE;
+        }
+        return GLib.SOURCE_CONTINUE;
+      });
+    }
+    this._applySessionFlash(this._sessionFlashBright);
+    print(null);
+  }
+
+  /** Stop the active-session flash before removing the button.
+   * Parameters: self - button instance.
+   * Returns: None.
+   */
+    stopSessionFlash() {
+    print(`self=${this}`);
+    if (this._sessionFlashId) {
+      GLib.source_remove(this._sessionFlashId);
+      this._sessionFlashId = 0;
     }
     print(null);
   }

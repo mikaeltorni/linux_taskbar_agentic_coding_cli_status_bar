@@ -57,6 +57,7 @@ export default class AgenticCliStatusExtension extends Extension {
     print(`self=${this}`);
     log('info', 'disabling');
     this._button?.stopCodexFlash();
+    this._button?.stopSessionFlash();
     if (this._stageClickSignal) {
       global.stage.disconnect(this._stageClickSignal);
       this._stageClickSignal = 0;

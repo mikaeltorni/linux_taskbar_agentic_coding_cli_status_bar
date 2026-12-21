@@ -649,6 +649,7 @@ pub fn codex_flash_is_connected_to_status_rendering() {
     let probe = format!(
         r#"
         const GLib = {{get_real_time: () => 1120000000}};
+        const readActiveAgentSessions = () => new Set();
         const CLI_TAGS = [['codex', 'CX']];
         const PopupMenu = {{PopupSeparatorMenuItem: class {{}}}};
         let routed = false, synchronized = false, painted = '';
@@ -663,6 +664,7 @@ pub fn codex_flash_is_connected_to_status_rendering() {
         }};
         button.menu = {{removeAll: () => {{}}, isEmpty: () => true, addMenuItem: () => {{}}}};
         button._syncCodexFlash = () => synchronized = true;
+        button._syncSessionFlash = () => {{}};
         button._appendForecastSection = () => {{}};
         button._appendMenuSection = () => {{}};
         Date.now = () => 2000;
@@ -865,3 +867,113 @@ fn assert_codex_idle_flash_results(result: &serde_json::Value) {
     );
 }
 
+
+
+/// Verify an active agent session dims only its own tile's text, very slightly.
+///
+/// Parameters: none.
+/// Returns: None.
+#[test]
+pub fn session_flash_dims_text_only_for_active_cli_tiles() {
+    println!("parameters=none");
+    assert!(gjs_available(), "gjs is required for session flash checks");
+    let source = extension_source("agentic-cli-status@local");
+    let snippets = [
+        extract_constant(&source, "ACTIVE_SESSION_MAX_AGE_SECONDS"),
+        extract_constant(&source, "SESSION_FLASH_DIM_OPACITY"),
+        extract_function(&source, "readActiveAgentSessions"),
+        extract_function(&source, "cliActivityKey"),
+    ]
+    .join("\n");
+    let methods = [
+        extract_method(&source, "_hasActiveSessionTile"),
+        extract_method(&source, "_applySessionFlash"),
+        extract_method(&source, "_syncSessionFlash"),
+        extract_method(&source, "stopSessionFlash"),
+    ]
+    .join("\n");
+    let render = extract_method(&source, "render");
+    assert!(
+        render.contains("readActiveAgentSessions(") && render.contains("_syncSessionFlash("),
+        "render must read active sessions and sync the text flash"
+    );
+    assert!(
+        source.contains("this._button?.stopSessionFlash();"),
+        "disable must stop the session flash timer"
+    );
+    let probe = format!(
+        r#"
+        const timers = new Map();
+        let next = 1;
+        let clock = 1120;
+        const GLib = {{PRIORITY_DEFAULT: 0, SOURCE_REMOVE: false, SOURCE_CONTINUE: true,
+          timeout_add_seconds: (_p, _s, cb) => {{ const id = next++; timers.set(id, cb); return id; }},
+          source_remove: id => timers.delete(id),
+          get_real_time: () => clock * 1000000,
+          getenv: () => null,
+          get_home_dir: () => '/home/tester',
+          build_filenamev: parts => parts.join('/')}};
+        const snapshotText = JSON.stringify({{updated_at: new Date(clock * 1000).toISOString(), entries: [
+          {{kind: 'codex', codex_instance: 1, phase: 'RUNNING', run_active: true}},
+          {{kind: 'codex', codex_instance: 2, phase: 'DONE', run_active: false}},
+          {{kind: 'vibe', phase: 'RUNNING', run_active: true}},
+          {{kind: 'antigravity', phase: 'RUNNING', run_active: true}},
+          {{kind: 'opencode', phase: 'RUNNING', run_active: true}},
+          {{kind: 'grok', phase: 'DRAFT', run_active: false}}
+        ]}});
+        const Gio = {{File: {{new_for_path: () => ({{load_contents: () => [true, snapshotText]}})}}}};
+        const TextDecoder = class {{ decode(value) {{ return value; }} }};
+        class Button {{ {methods} }}
+        const button = new Button();
+        const label = () => ({{opacity: 255, visible: true}});
+        button._segments = new Map([['codex', {{visible: true}}],
+          ['vibe', label()], ['antigravity', label()], ['opencode_free', label()], ['grok', label()]]);
+        button._codexTiles = new Map([['1', label()], ['2', label()]]);
+        button._activeSessions = readActiveAgentSessions(clock);
+        const keys = [...button._activeSessions].sort().join(',');
+        button._sessionFlashId = 0;
+        button._sessionFlashBright = true;
+        button._syncSessionFlash();
+        const timerCount = timers.size;
+        const opacities = () => [...button._codexTiles.values()].map(l => l.opacity).join(',') +
+          '|' + [...button._segments].filter(([k]) => k !== 'codex').map(([, l]) => l.opacity).join(',');
+        const brightFirst = opacities();
+        const id = button._sessionFlashId;
+        const cont1 = timers.get(id)();
+        const dimPhase = opacities();
+        const cont2 = timers.get(id)();
+        const brightAgain = [...button._codexTiles.values()].map(l => l.opacity).join(',');
+        button._activeSessions = new Set();
+        button._syncSessionFlash();
+        const stopped = timers.size;
+        const steady = opacities();
+        button.stopSessionFlash();
+        clock = 1120 + 3600;
+        const staleKeys = [...readActiveAgentSessions(clock)].join(',');
+        const dim = SESSION_FLASH_DIM_OPACITY;
+        print(JSON.stringify({{keys, timerCount, brightFirst, cont1, dimPhase, cont2, brightAgain,
+          stopped, steady, staleKeys, flashId: button._sessionFlashId, dim}}));
+    "#
+    );
+    let result = run_gjs(&[snippets], &probe);
+    assert_eq!(result["keys"], "antigravity,codex:1,opencode,vibe");
+    assert_eq!(result["timerCount"], 1);
+    assert_eq!(result["brightFirst"], "255,255|255,255,255,255");
+    assert_eq!(result["cont1"], true);
+    assert_eq!(
+        result["dimPhase"].as_str().unwrap(),
+        format!("{0},255|{0},{0},{0},255", result["dim"].as_u64().unwrap())
+    );
+    assert_eq!(result["cont2"], true);
+    assert_eq!(result["brightAgain"], "255,255");
+    assert_eq!(result["stopped"], 0);
+    assert_eq!(result["steady"], "255,255|255,255,255,255");
+    assert_eq!(result["staleKeys"], "");
+    assert_eq!(result["flashId"], 0);
+    let dim = result["dim"].as_u64().unwrap();
+    assert!(
+        (200..250).contains(&dim) && dim < 255,
+        "the flash dip must stay very slight, got {dim}"
+    );
+    println!("None");
+}

@@ -563,6 +563,7 @@ fn usage_panel_probe(render: &str, render_helpers: &str, render_tiles: &str, pan
         const CLI_TAGS = [['codex', 'CX'], ['claude_code', 'CC'], ['vibe', 'VB']];
         const Clutter = {{ActorAlign: {{CENTER: 1}}}};
         const GLib = {{get_real_time: () => 2000000000}};
+        const readActiveAgentSessions = () => new Set();
         const Label = class {{
           constructor(options) {{ Object.assign(this, options); }}
           connect() {{}}
@@ -587,6 +588,7 @@ fn usage_panel_probe(render: &str, render_helpers: &str, render_tiles: &str, pan
         button._codexTracking = new Map();
         button._codexTiles = new Map();
         button._syncCodexFlash = () => {{}};
+        button._syncSessionFlash = () => {{}};
         button._appendForecastSection = () => {{}};
         button._appendMenuSection = () => {{}};
         button.menu = {{removeAll: () => {{}}, isEmpty: () => true}};
