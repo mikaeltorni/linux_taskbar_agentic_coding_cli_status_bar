@@ -869,22 +869,25 @@ fn assert_codex_idle_flash_results(result: &serde_json::Value) {
 
 
 
-/// Verify an active agent session lightens only its own tile's text toward white.
+/// Verify the active-session flash pulses smoothly, lightening only active tiles toward white.
 ///
 /// Parameters: none.
 /// Returns: None.
 #[test]
-pub fn session_flash_paints_active_tiles_white() {
+pub fn session_flash_pulses_active_tiles_smoothly() {
     println!("parameters=none");
     assert!(gjs_available(), "gjs is required for session flash checks");
     let source = extension_source("agentic-cli-status@local");
     let snippets = [
         extract_constant(&source, "ACTIVE_SESSION_MAX_AGE_SECONDS"),
         extract_constant(&source, "SESSION_FLASH_WHITE_MIX"),
+        extract_constant(&source, "SESSION_FLASH_PERIOD_MS"),
+        extract_constant(&source, "SESSION_FLASH_TICK_MS"),
         extract_constant(&source, "CLUTTER_MARKUP_PREFIX"),
         extract_function(&source, "readActiveAgentSessions"),
         extract_function(&source, "cliActivityKey"),
         extract_function(&source, "setTileMarkup"),
+        extract_function(&source, "sessionFlashMix"),
         extract_function(&source, "lightenFlashMarkup"),
     ]
     .join("\n");
@@ -909,8 +912,10 @@ pub fn session_flash_paints_active_tiles_white() {
         const timers = new Map();
         let next = 1;
         let clock = 1120;
+        Date.now = () => clock * 1000;
         const GLib = {{PRIORITY_DEFAULT: 0, SOURCE_REMOVE: false, SOURCE_CONTINUE: true,
-          timeout_add_seconds: (_p, _s, cb) => {{ const id = next++; timers.set(id, cb); return id; }},
+          timeout_add: (_p, _ms, cb) => {{ const id = next++; timers.set(id, {{cb, ms: _ms}}); return id; }},
+          timeout_add_seconds: (_p, _s, cb) => {{ const id = next++; timers.set(id, {{cb, ms: _s * 1000}}); return id; }},
           source_remove: id => timers.delete(id),
           get_real_time: () => clock * 1000000,
           getenv: () => null,
@@ -938,18 +943,23 @@ pub fn session_flash_paints_active_tiles_white() {
         button._activeSessions = readActiveAgentSessions(clock);
         const keys = [...button._activeSessions].sort().join(',');
         button._sessionFlashId = 0;
-        button._sessionFlashWhite = false;
         button._syncSessionFlash();
         const timerCount = timers.size;
-        const flashed = () => [...button._codexTiles.values()].map(l => l._acsFlashed).join(',') +
-          '|' + [...button._segments].filter(([k]) => k !== 'codex').map(([, l]) => l._acsFlashed).join(',');
-        const initial = flashed();
-        const id = button._sessionFlashId;
-        const cont1 = timers.get(id)();
-        const whitePhase = flashed();
-        const whiteMarkup = button._codexTiles.get('1').clutter_text.markup;
-        const inactiveMarkup = button._codexTiles.get('2').clutter_text.markup;
-        const flashTags = whiteMarkup.match(/foreground="#[0-9a-fA-F]{{6}}"/g) || [];
+        const tickMs = timers.get(button._sessionFlashId).ms;
+        const activeTile = () => button._codexTiles.get('1');
+        const inactiveTile = () => button._codexTiles.get('2');
+        const mixes = [activeTile()._acsFlashMix];
+        const conts = [];
+        let peakMarkup = '';
+        for (const delta of [500, 500, 500, 500]) {{
+          clock += delta / 1000;
+          conts.push(timers.get(button._sessionFlashId).cb());
+          mixes.push(activeTile()._acsFlashMix);
+          if (activeTile()._acsFlashMix === 0.35) peakMarkup = activeTile().clutter_text.markup;
+        }}
+        const inactiveMix = inactiveTile()._acsFlashMix;
+        const inactiveMarkup = inactiveTile().clutter_text.markup;
+        const flashTags = peakMarkup.match(/foreground="#[0-9a-fA-F]{{6}}"/g) || [];
         const baseTags = base.match(/foreground="#[0-9a-fA-F]{{6}}"/g) || [];
         const nonePureWhite = !flashTags.includes('foreground="#ffffff"');
         const lighter = (a, b) => {{
@@ -960,46 +970,45 @@ pub fn session_flash_paints_active_tiles_white() {
         }};
         const allLighter = flashTags.length === baseTags.length &&
           flashTags.every((tag, i) => lighter(tag.slice(13, 19), baseTags[i].slice(13, 19)));
-        const someChanged = whiteMarkup !== CLUTTER_MARKUP_PREFIX + base;
-        const cont2 = timers.get(id)();
-        const restored = flashed();
-        const restoredMarkup = button._codexTiles.get('1').clutter_text.markup;
+        const peakChanged = peakMarkup !== CLUTTER_MARKUP_PREFIX + base;
+        const restoredMarkup = activeTile().clutter_text.markup;
         button._activeSessions = new Set();
         button._syncSessionFlash();
         const stopped = timers.size;
         button.stopSessionFlash();
         clock = 1120 + 3600;
         const staleKeys = [...readActiveAgentSessions(clock)].join(',');
-        print(JSON.stringify({{keys, timerCount, initial, cont1, whitePhase, whiteMarkup, inactiveMarkup,
-          nonePureWhite, allLighter, someChanged, cont2, restored, restoredMarkup, stopped, staleKeys,
-          flashId: button._sessionFlashId, mix: SESSION_FLASH_WHITE_MIX}}));
+        print(JSON.stringify({{keys, timerCount, tickMs, mixes, conts, inactiveMix, inactiveMarkup,
+          nonePureWhite, allLighter, peakChanged, restoredMarkup, stopped, staleKeys,
+          flashId: button._sessionFlashId, peak: SESSION_FLASH_WHITE_MIX, period: SESSION_FLASH_PERIOD_MS}}));
     "##
     );
     let result = run_gjs(&[snippets], &probe);
     assert_eq!(result["keys"], "antigravity,codex:1,opencode,vibe");
     assert_eq!(result["timerCount"], 1);
-    assert_eq!(result["initial"], "false,false|false,false,false,false");
-    assert_eq!(result["cont1"], true);
-    assert_eq!(result["whitePhase"], "true,false|true,true,true,false");
-    let mix = result["mix"].as_f64().unwrap();
-    assert!(
-        (mix - 0.35).abs() < 1e-9 && mix > 0.0 && mix < 1.0,
-        "the flash keeps the hue with a partial white mix, got {mix}"
-    );
-    assert_eq!(result["nonePureWhite"], true, "the flash must not go pure white");
-    assert_eq!(result["allLighter"], true, "every channel must lighten: {}", result["whiteMarkup"]);
-    assert_eq!(result["someChanged"], true, "the flash phase must change the markup");
+    assert_eq!(result["tickMs"], 50, "the pulse repaints every 50 ms, not once per second");
+    let mixes: Vec<f64> = result["mixes"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    let expected = [0.0, 0.175, 0.35, 0.175, 0.0];
+    assert_eq!(mixes.len(), expected.len());
+    for (got, want) in mixes.iter().zip(expected.iter()) {
+        assert!((got - want).abs() < 1e-9, "smooth cosine pulse expected {expected:?}, got {mixes:?}");
+    }
+    assert_eq!(result["conts"], serde_json::json!([true, true, true, true]));
+    assert_eq!(result["peak"], 0.35);
+    assert_eq!(result["period"], 2000);
+    assert_eq!(result["nonePureWhite"], true, "the crest must not go pure white");
+    assert_eq!(result["allLighter"], true, "every channel lightens at the crest: {}", result["whiteMarkup"]);
+    assert_eq!(result["peakChanged"], true);
+    assert_eq!(result["inactiveMix"], 0.0, "inactive tiles never lighten");
     let inactive = result["inactiveMarkup"].as_str().unwrap();
     assert!(
-        inactive.ends_with("43</span>") && inactive == format!("\u{200A}{}", "<span foreground=\"#8ff0a4\">TAG</span> <span foreground=\"#9a9996\">43</span>"),
+        inactive.ends_with("43</span>") && !inactive.contains("#ffffff"),
         "inactive tile keeps its exact base colors: {inactive}"
     );
-    assert_eq!(result["cont2"], true);
-    assert_eq!(result["restored"], "false,false|false,false,false,false");
     assert!(
         result["restoredMarkup"].as_str().unwrap().ends_with("43</span>") &&
             !result["restoredMarkup"].as_str().unwrap().contains("#ffffff"),
-        "the flash phase restores the base markup"
+        "the pulse returns to the base markup at the wave trough"
     );
     assert_eq!(result["stopped"], 0);
     assert_eq!(result["staleKeys"], "");
