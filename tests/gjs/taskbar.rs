@@ -971,9 +971,7 @@ pub fn session_flash_dims_text_only_for_active_cli_tiles() {
     assert_eq!(result["staleKeys"], "");
     assert_eq!(result["flashId"], 0);
     let dim = result["dim"].as_u64().unwrap();
-    assert!(
-        (200..250).contains(&dim) && dim < 255,
-        "the flash dip must stay very slight, got {dim}"
-    );
+    assert_eq!(dim, 215, "the flash dip is 40/255 (~16%), ~75% stronger than the first 232");
+    assert!(dim < 255, "the dim phase must stay below full opacity");
     println!("None");
 }
