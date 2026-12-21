@@ -100,9 +100,10 @@ An explicit unused window without a reset from account metadata is immediately
 recognized as idle. A trial/free plan is just another instance; its month
 window is independent of the paid account's 5h/week windows. While Agent
 Command Center reports a live running turn on a CLI — a `CXn` instance tile,
-`VB`, `AG`, `OC`, or any other enabled segment — that tile's text flashes
-white for one second (all spans swap to `#ffffff`, then restore) to show
-the session is active; tiles without an active session stay steady. The click menu
+`VB`, `AG`, `OC`, or any other enabled segment — that tile's text lightens
+for one second (every span blends 35% toward white, keeping its hue, then
+restores) to show the session is active; tiles without an active session
+stay steady. The click menu
 lists `Codex [1]` and `Codex [2] trial *` as separate sections, with `*` on the
 selected account. A Codex pane's separate `Luna Reserve` weekly pool is kept
 out of the normal weekly value; when it has budget left, only its remaining
