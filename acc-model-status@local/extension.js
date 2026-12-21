@@ -10,6 +10,7 @@ import {MENU_ACCELERATOR_BACKUP_FILENAME, SWITCH_GROUP_KEY, SWITCH_GROUP_SCHEMA}
 import {focusedKittyWindow, guideAgent, guideWindow, isKittyWindow, shortcutGuide, taskShortcuts, renderGuideLabel, pickGuideTarget} from './acc_guide.js';
 import {payloadFile, readPayload} from './acc_payload.js';
 import {agentStatusMenuShortcutBindings, deleteMenuShortcutBackup, readMenuShortcutBackup, restoreAgentStatusMenuShortcuts, saveMenuShortcutBackup, withoutAgentStatusMenuShortcuts} from './acc_shortcuts.js';
+import {SuperPromptPreview} from './acc_super_prompt.js';
 import './acc_button_confirm.js';
 import './acc_button_hover.js';
 import './acc_button_panel.js';
@@ -175,6 +176,8 @@ export default class AccModelStatusExtension extends Extension {
         this._button = new AccModelStatusButton(this);
         Main.panel.addToStatusArea('acc-model-status', this._button, 0, 'right');
         this._watchRightControl();
+        if (!Meta.is_wayland_compositor())
+            this._superPrompt = new SuperPromptPreview(this._button);
         this._harborStop = attachHarborStatus(this._button);
         this._jobsClickId = global.stage.connect('captured-event', (stage, event) =>
             event.type() === Clutter.EventType.BUTTON_PRESS
@@ -247,6 +250,8 @@ export default class AccModelStatusExtension extends Extension {
     disable() {
         print(`this=${this}`);
         this._setGuideHeld(false);
+        this._superPrompt?.destroy();
+        this._superPrompt = null;
         if (this._controlSignal)
             global.stage.disconnect(this._controlSignal);
         this._controlSignal = null;

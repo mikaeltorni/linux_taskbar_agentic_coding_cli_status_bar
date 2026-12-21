@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# Hold real X11 Super presses against the shipped focused-window prompt preview.
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ ${1:-} != --nested ]]; then
+  exec bash "$repo_root/scripts/run_nested_desktop_test.sh" -- \
+    bash "$repo_root/tests/test_super_prompt.sh" --nested
+fi
+[[ ${GSETTINGS_BACKEND:-} == keyfile && ${HOME:-} == "${RUNTIME_DIRECTORY:?}/home" ]]
+
+extension="$XDG_DATA_HOME/gnome-shell/extensions/super-test@local"
+mkdir -p "$extension" "$HOME/.local/bin" "$ACC_TRACKER_STATE_DIR"
+cp -r "$repo_root/acc-model-status@local/." "$extension/"
+rm -rf "$extension/schemas"
+printf '%s\n' '{"uuid":"super-test@local","name":"t","description":"t","shell-version":["46"]}' > "$extension/metadata.json"
+
+# Stand-in history command with the latency measured on the real one.
+cat > "$HOME/.local/bin/agent-command-center" <<'BASH'
+#!/usr/bin/env bash
+sleep .45
+printf '{"prompts":["first %s","%s"]}\n' "$3" "$(cat "$TMPDIR/latest-$3")"
+BASH
+chmod +x "$HOME/.local/bin/agent-command-center"
+echo alpha-one > "$TMPDIR/latest-A"
+echo beta-one > "$TMPDIR/latest-B"
+
+cat > "$extension/extension.js" <<'GJS'
+import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
+import St from 'gi://St';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {SuperPromptPreview} from './acc_super_prompt.js';
+
+/** Collect the text visible in a prompt card.
+ * Parameters: actor - card or descendant.
+ * Returns: joined label text.
+ */
+const cardText = actor => {
+    print(`actor=${actor}`);
+    const result = actor instanceof St.Label ? actor.text : actor.get_children().map(cardText).join(' ');
+    print(result);
+    return result;
+};
+
+export default class SuperTest {
+    /** Mount the shipped preview with windows A and B registered as agents.
+     * Parameters: none.
+     * Returns: undefined.
+     */
+    enable() {
+        print('parameters=none');
+        Main.overview.hide();
+        const button = {
+            _file: Gio.File.new_for_path(`${GLib.getenv('ACC_TRACKER_STATE_DIR')}/model_status_bar.json`),
+            get _panelProgressPayload() {
+                const agents = global.get_window_actors().map(actor => actor.meta_window)
+                    .filter(win => ['A', 'B'].includes(win.title))
+                    .map(win => ({session_id: win.title, windowSequence: win.get_stable_sequence()}));
+                return {providers: [{agents}]};
+            },
+        };
+        this._preview = new SuperPromptPreview(button);
+        this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20, () => {
+            const cards = Main.layoutManager.uiGroup.get_children().filter(actor =>
+                actor.mapped && actor instanceof St.ScrollView && actor.has_style_class_name('ams-task-hover-prompt'));
+            GLib.file_set_contents(`${GLib.getenv('TMPDIR')}/card`, cards.map(cardText).join('|'));
+            GLib.file_set_contents(`${GLib.getenv('TMPDIR')}/focus`, global.display.focus_window?.title ?? '');
+            return GLib.SOURCE_CONTINUE;
+        });
+        print(undefined);
+    }
+
+    /** Stop the preview and probe.
+     * Parameters: none.
+     * Returns: undefined.
+     */
+    disable() {
+        print('parameters=none');
+        GLib.source_remove(this._timer);
+        this._preview.destroy();
+        print(undefined);
+    }
+}
+GJS
+
+gsettings set org.gnome.shell disable-user-extensions false
+gsettings set org.gnome.shell enabled-extensions "['super-test@local']"
+gsettings set org.gnome.mutter overlay-key ''
+gnome-shell --x11 --sm-disable > "$TMPDIR/shell.log" 2>&1 &
+
+failures=0
+# Compare the visible card with an expected substring; empty means no card.
+# Parameters: $1 - case label; $2 - expected text. Returns: zero; counts failures.
+expect_card() {
+  printf 'label=%s expected=%s\n' "$1" "$2" >&2
+  local text; text="$(cat "$TMPDIR/card")"
+  if [[ -n $2 && $text == *"$2"* && $text != *'|'* ]] || [[ -z $2 && -z $text ]]; then
+    echo "ok: $1"
+  else
+    echo "FAIL: $1 (card='$text')"; failures=$((failures + 1))
+  fi
+  printf '0\n' >&2
+}
+
+# Poll until a window title holds focus.
+# Parameters: $1 - title. Returns: zero when focused, one on timeout.
+wait_focus() {
+  printf 'title=%s\n' "$1" >&2
+  local attempt status=1
+  for ((attempt = 0; attempt < 200; attempt++)); do
+    if [[ $(cat "$TMPDIR/focus" 2>/dev/null) == "$1" ]]; then status=0; break; fi
+    sleep .1
+  done
+  printf '%s\n' "$status" >&2
+  return "$status"
+}
+
+for ((attempt = 0; attempt < 200; attempt++)); do
+  [[ -e $TMPDIR/card ]] && break
+  sleep .1
+done
+for title in A B Other; do
+  python3 -c "import gi,sys
+gi.require_version('Gtk','3.0')
+from gi.repository import Gtk
+w=Gtk.Window(title=sys.argv[1]); w.show_all(); Gtk.main()" "$title" 2>/dev/null &
+  for ((attempt = 0; attempt < 100; attempt++)); do
+    xdotool search --name "^$title\$" >/dev/null 2>&1 && break
+    sleep .1
+  done
+done
+xdotool search --name '^A$' windowactivate; wait_focus A
+sleep 1
+
+for press in 1 2 3 4 5 6; do
+  xdotool keydown Super_L; sleep .35
+  expect_card "press $press shows during a short hold" alpha-one
+  xdotool keyup Super_L; sleep .2
+  expect_card "press $press hides on release" ''
+done
+xdotool keydown Super_L; sleep 2
+expect_card 'long hold stays visible' alpha-one
+echo alpha-two > "$TMPDIR/latest-A"
+xdotool keyup Super_L; sleep .2
+xdotool keydown Super_L; sleep 1
+expect_card 'a hold refreshes to the newest prompt' alpha-two
+xdotool search --name '^B$' windowactivate; wait_focus B; sleep 1
+expect_card 'focus change while held follows the window' beta-one
+xdotool search --name '^Other$' windowactivate; wait_focus Other; sleep .3
+expect_card 'a non-agent window has no card' ''
+xdotool keyup Super_L; sleep .2
+xdotool search --name '^A$' windowactivate; wait_focus A; sleep 1
+xdotool keydown Super_L; sleep .05; xdotool keyup Super_L; sleep .4
+expect_card 'a quick tap shows nothing' ''
+xdotool keydown Super_R; sleep .35
+expect_card 'right Super works' alpha-two
+xdotool keyup Super_R; sleep .2
+expect_card 'right Super hides on release' ''
+if grep -n 'JS ERROR' "$TMPDIR/shell.log"; then failures=$((failures + 1)); fi
+echo "failures=$failures"
+(( failures == 0 ))
