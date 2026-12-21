@@ -143,11 +143,17 @@ const CODEX_FAILOVER_SUBCOMMAND = 'codex-failover-click';
 // as no longer active (mirrors FORECAST_ACTIVITY_MAX_AGE in src/poller/forecast.rs).
 const ACTIVE_SESSION_MAX_AGE_SECONDS = 30;
 
-// How far the active-session flash lightens a tile's text toward white on the
-// flash phase (0 keeps the color, 1 is pure white); 0.35 keeps the hue while
-// raising the whiteness clearly but not blindingly.
+// Peak of the active-session flash: how far a tile's text lightens toward
+// white at the wave's crest (0 keeps the color, 1 is pure white); 0.35 keeps
+// the hue while raising the whiteness clearly but not blindingly.
 const SESSION_FLASH_WHITE_MIX = 0.35;
 
+// The flash pulses smoothly: a full 0→peak→0 cosine cycle every 2 s, repainted
+// every 50 ms, so the lighten fades in and out instead of switching instantly.
+const SESSION_FLASH_PERIOD_MS = 2000;
+
+const SESSION_FLASH_TICK_MS = 50;
 
 
-export {MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS, DEFAULT_REFRESH_SECONDS, LOG_PREFIX, CLI_TAGS, DEFAULT_CLI_ENABLED, GRADIENT_FULL_RGB, GRADIENT_MID_RGB, GRADIENT_LOW_RGB, INSTANCE_TAG_FIRST_RGB, INSTANCE_TAG_LAST_RGB, EMPTY_COLOR, NEUTRAL_COLOR, PANEL_DIVIDER, CLUTTER_MARKUP_PREFIX, LOG_LEVELS, ACTIVE_LOG_LEVEL, SUPER_MASK, MOD1_MASK, SHIFT_MASK, CONTROL_MASK, POLLER_BIN, CODEX_FAILOVER_SUBCOMMAND, ACTIVE_SESSION_MAX_AGE_SECONDS, SESSION_FLASH_WHITE_MIX};
+
+export {MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS, DEFAULT_REFRESH_SECONDS, LOG_PREFIX, CLI_TAGS, DEFAULT_CLI_ENABLED, GRADIENT_FULL_RGB, GRADIENT_MID_RGB, GRADIENT_LOW_RGB, INSTANCE_TAG_FIRST_RGB, INSTANCE_TAG_LAST_RGB, EMPTY_COLOR, NEUTRAL_COLOR, PANEL_DIVIDER, CLUTTER_MARKUP_PREFIX, LOG_LEVELS, ACTIVE_LOG_LEVEL, SUPER_MASK, MOD1_MASK, SHIFT_MASK, CONTROL_MASK, POLLER_BIN, CODEX_FAILOVER_SUBCOMMAND, ACTIVE_SESSION_MAX_AGE_SECONDS, SESSION_FLASH_WHITE_MIX, SESSION_FLASH_PERIOD_MS, SESSION_FLASH_TICK_MS};
