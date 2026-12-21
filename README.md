@@ -685,6 +685,11 @@ as **Ctrl**+click unhide and **Alt**+click complete leave it visible; any other
 click anywhere else on the system closes it. Left-click still focuses that
 exact agent terminal.
 
+Hold **Super** while an agent terminal is focused (X11 only) to show that
+session's first and latest prompts over the window. The card appears after
+150 ms, stays while the key is down, follows focus, and closes on release. Prompts load when
+the window gains focus and refresh on each press, so short holds work too.
+
 Hold **Super** over a registered tile to show the full first and latest user
 prompts from ACC console history above the usual details. When there is one
 prompt, it appears once. A smaller grey line separates two displayed prompts.
@@ -1351,6 +1356,7 @@ arguments the helper continues to report outside clicks for popup dismissal.
 | Left Alt+click a registered task | Review and confirm completion. |
 | Click a CX quota tile | Cycle eligible accounts or clear the schedule. Ctrl+click or Shift+click toggles priority. |
 | Alt+click an eligible CLI quota tile | Cycle weekly provider failover. Super+Alt+click includes five-hour limits. Right-click opens usage details. |
+| `Super` held on a focused agent terminal | Show its first/latest prompts until release (X11). |
 | `Super` held over a tile, wheel scroll | Show first/latest prompts from console history; scroll a long prompt. |
 
 
@@ -1415,6 +1421,7 @@ bash scripts/run_nested_desktop_test.sh --help  # -h also prints usage
 bash scripts/run_nested_desktop_test.sh -- xprop -root
 bash tests/test_nested_desktop.sh              # real GNOME Shell and IBus regression
 bash tests/test_workspace_popup.sh             # real X11 popup dismissal and click delivery
+bash tests/test_super_prompt.sh                # real X11 Super holds, release and focus changes
 ```
 
 Pass a command and its arguments directly, with an optional `--` separator.
