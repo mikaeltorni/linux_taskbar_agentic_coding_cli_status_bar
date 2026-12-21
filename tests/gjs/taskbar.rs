@@ -869,7 +869,7 @@ fn assert_codex_idle_flash_results(result: &serde_json::Value) {
 
 
 
-/// Verify an active agent session flashes only its own tile's text white.
+/// Verify an active agent session lightens only its own tile's text toward white.
 ///
 /// Parameters: none.
 /// Returns: None.
@@ -880,12 +880,12 @@ pub fn session_flash_paints_active_tiles_white() {
     let source = extension_source("agentic-cli-status@local");
     let snippets = [
         extract_constant(&source, "ACTIVE_SESSION_MAX_AGE_SECONDS"),
-        extract_constant(&source, "SESSION_FLASH_FOREGROUND"),
+        extract_constant(&source, "SESSION_FLASH_WHITE_MIX"),
         extract_constant(&source, "CLUTTER_MARKUP_PREFIX"),
         extract_function(&source, "readActiveAgentSessions"),
         extract_function(&source, "cliActivityKey"),
         extract_function(&source, "setTileMarkup"),
-        extract_function(&source, "whiteFlashMarkup"),
+        extract_function(&source, "lightenFlashMarkup"),
     ]
     .join("\n");
     let methods = [
@@ -949,8 +949,18 @@ pub fn session_flash_paints_active_tiles_white() {
         const whitePhase = flashed();
         const whiteMarkup = button._codexTiles.get('1').clutter_text.markup;
         const inactiveMarkup = button._codexTiles.get('2').clutter_text.markup;
-        const otherForegrounds = (whiteMarkup.match(/foreground="#[0-9a-fA-F]{{6}}"/g) || [])
-          .filter(tag => tag !== `foreground="${{SESSION_FLASH_FOREGROUND}}"`).length;
+        const flashTags = whiteMarkup.match(/foreground="#[0-9a-fA-F]{{6}}"/g) || [];
+        const baseTags = base.match(/foreground="#[0-9a-fA-F]{{6}}"/g) || [];
+        const nonePureWhite = !flashTags.includes('foreground="#ffffff"');
+        const lighter = (a, b) => {{
+          for (let o = 0; o < 6; o += 2) {{
+            if (parseInt(a.slice(o, o + 2), 16) <= parseInt(b.slice(o, o + 2), 16)) return false;
+          }}
+          return true;
+        }};
+        const allLighter = flashTags.length === baseTags.length &&
+          flashTags.every((tag, i) => lighter(tag.slice(13, 19), baseTags[i].slice(13, 19)));
+        const someChanged = whiteMarkup !== CLUTTER_MARKUP_PREFIX + base;
         const cont2 = timers.get(id)();
         const restored = flashed();
         const restoredMarkup = button._codexTiles.get('1').clutter_text.markup;
@@ -961,8 +971,8 @@ pub fn session_flash_paints_active_tiles_white() {
         clock = 1120 + 3600;
         const staleKeys = [...readActiveAgentSessions(clock)].join(',');
         print(JSON.stringify({{keys, timerCount, initial, cont1, whitePhase, whiteMarkup, inactiveMarkup,
-          otherForegrounds, cont2, restored, restoredMarkup, stopped, staleKeys,
-          flashId: button._sessionFlashId, flashColor: SESSION_FLASH_FOREGROUND}}));
+          nonePureWhite, allLighter, someChanged, cont2, restored, restoredMarkup, stopped, staleKeys,
+          flashId: button._sessionFlashId, mix: SESSION_FLASH_WHITE_MIX}}));
     "##
     );
     let result = run_gjs(&[snippets], &probe);
@@ -971,24 +981,25 @@ pub fn session_flash_paints_active_tiles_white() {
     assert_eq!(result["initial"], "false,false|false,false,false,false");
     assert_eq!(result["cont1"], true);
     assert_eq!(result["whitePhase"], "true,false|true,true,true,false");
-    assert_eq!(result["flashColor"], "#ffffff");
-    let white = result["whiteMarkup"].as_str().unwrap();
+    let mix = result["mix"].as_f64().unwrap();
     assert!(
-        white.contains("foreground=\"#ffffff\""),
-        "active tile text must flash white: {white}"
+        (mix - 0.35).abs() < 1e-9 && mix > 0.0 && mix < 1.0,
+        "the flash keeps the hue with a partial white mix, got {mix}"
     );
-    assert_eq!(result["otherForegrounds"], 0, "every span turns white: {white}");
+    assert_eq!(result["nonePureWhite"], true, "the flash must not go pure white");
+    assert_eq!(result["allLighter"], true, "every channel must lighten: {}", result["whiteMarkup"]);
+    assert_eq!(result["someChanged"], true, "the flash phase must change the markup");
     let inactive = result["inactiveMarkup"].as_str().unwrap();
     assert!(
-        !inactive.contains("#ffffff") && inactive.ends_with("43</span>"),
-        "inactive tile keeps its own colors: {inactive}"
+        inactive.ends_with("43</span>") && inactive == format!("\u{200A}{}", "<span foreground=\"#8ff0a4\">TAG</span> <span foreground=\"#9a9996\">43</span>"),
+        "inactive tile keeps its exact base colors: {inactive}"
     );
     assert_eq!(result["cont2"], true);
     assert_eq!(result["restored"], "false,false|false,false,false,false");
     assert!(
         result["restoredMarkup"].as_str().unwrap().ends_with("43</span>") &&
             !result["restoredMarkup"].as_str().unwrap().contains("#ffffff"),
-        "the white phase restores the base markup"
+        "the flash phase restores the base markup"
     );
     assert_eq!(result["stopped"], 0);
     assert_eq!(result["staleKeys"], "");

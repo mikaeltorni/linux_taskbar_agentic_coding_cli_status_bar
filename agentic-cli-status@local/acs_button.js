@@ -16,7 +16,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {log, readActiveAgentSessions, readCodexPriority} from './acs_config.js';
-import {CLI_TAGS, CLUTTER_MARKUP_PREFIX, CONTROL_MASK, EMPTY_COLOR, MOD1_MASK, NEUTRAL_COLOR, PANEL_DIVIDER, SESSION_FLASH_FOREGROUND, SHIFT_MASK, SUPER_MASK} from './acs_constants.js';
+import {CLI_TAGS, CLUTTER_MARKUP_PREFIX, CONTROL_MASK, EMPTY_COLOR, MOD1_MASK, NEUTRAL_COLOR, PANEL_DIVIDER, SESSION_FLASH_WHITE_MIX, SHIFT_MASK, SUPER_MASK} from './acs_constants.js';
 import {applyFailoverRecords, cliSectionHeading, codexFailoverClickArgv, codexFailoverPollerPath, codexForecastPrefixMarkup, codexInstanceIdAtX, codexInstanceTileMarkup, codexInstanceTitle, codexResetForecastMenuEntries, failoverTagText, failoverTargetMarkup, flashCodexInstanceChunk, forecastMenuMarkup, openExternalUrl, resetsText, resolveCodexFailoverTarget} from './acs_failover.js';
 import {codexWindowTitle, creditBlocked, creditDetailText, cursorBarMarkup, cursorExtraDetailTexts, cursorWindowLabel, fiveHourFailsafeWindow, hasVerifiedUsage, opencodeFreeBarMarkup, percentColor, percentLeft, resetPassed, segmentMarkup, statusIsCurrent, updateCodexWindowTracking, verifiedCodexSnapshot} from './acs_format.js';
 
@@ -69,14 +69,21 @@ function setTileMarkup(label, markup) {
   print(undefined);
 }
 
-/** Recolor every span of a tile's markup to the white session-flash foreground.
+/** Lighten every span of a tile's markup toward white, keeping each span's hue.
  * Parameters: markup - stored base Pango markup.
- * Returns: markup whose every foreground span uses SESSION_FLASH_FOREGROUND.
+ * Returns: markup whose every foreground channel is blended SESSION_FLASH_WHITE_MIX toward 255.
  */
-function whiteFlashMarkup(markup) {
+function lightenFlashMarkup(markup) {
   print(`markup=${markup}`);
   const result = String(markup).replace(
-    /foreground="#[0-9a-fA-F]{6}"/g, `foreground="${SESSION_FLASH_FOREGROUND}"`);
+    /foreground="#([0-9a-fA-F]{6})"/g, (_match, hex) => {
+      const mixed = [0, 2, 4].map(offset => {
+        const channel = parseInt(hex.slice(offset, offset + 2), 16);
+        return Math.round(channel + (255 - channel) * SESSION_FLASH_WHITE_MIX)
+          .toString(16).padStart(2, '0');
+      });
+      return `foreground="#${mixed.join('')}"`;
+    });
   print(result);
   return result;
 }
@@ -626,7 +633,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
   }
 
   /** Paint the session text flash: on the white phase only active tiles' text turns white.
-   * Parameters: self - button instance; white - current flash phase (true paints SESSION_FLASH_FOREGROUND).
+   * Parameters: self - button instance; white - current flash phase (true lightens each span toward white by SESSION_FLASH_WHITE_MIX).
    * Returns: None.
    */
     _applySessionFlash(white) {
@@ -638,7 +645,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         return;
       if (isActive && white && !label._acsFlashed) {
         label._acsFlashed = true;
-        label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + whiteFlashMarkup(base));
+        label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + lightenFlashMarkup(base));
       } else if ((!isActive || !white) && label._acsFlashed) {
         label._acsFlashed = false;
         label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + base);
