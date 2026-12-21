@@ -255,7 +255,7 @@ pub fn cursor_creds_valid(path: &Path) -> i32 {
 }
 
 fn parse_crs_interval() -> Result<i64, String> {
-    match std::env::var("CRS_FETCH_INTERVAL_SECONDS") {
+    match std::env::var("ACS_CRS_FETCH_INTERVAL_SECONDS") {
         Err(_) => Ok(crate::config::CURSOR_FETCH_MIN_INTERVAL_SECONDS),
         Ok(raw) => {
             let trimmed = raw.trim();
@@ -263,14 +263,14 @@ fn parse_crs_interval() -> Result<i64, String> {
                 return Ok(crate::config::CURSOR_FETCH_MIN_INTERVAL_SECONDS);
             }
             let parsed = trimmed.parse::<i64>().map_err(|_| {
-                String::from("CRS_FETCH_INTERVAL_SECONDS must be a whole number from 5 to 3600")
+                String::from("ACS_CRS_FETCH_INTERVAL_SECONDS must be a whole number from 5 to 3600")
             })?;
             if !(crate::config::MIN_CURSOR_FETCH_INTERVAL_SECONDS
                 ..=crate::config::MAX_POLL_INTERVAL_SECONDS)
                 .contains(&parsed)
             {
                 return Err(
-                    "CRS_FETCH_INTERVAL_SECONDS must be a whole number from 5 to 3600".into(),
+                    "ACS_CRS_FETCH_INTERVAL_SECONDS must be a whole number from 5 to 3600".into(),
                 );
             }
             Ok(parsed)
@@ -278,15 +278,15 @@ fn parse_crs_interval() -> Result<i64, String> {
     }
 }
 
-/// Enable CRS from env vars (`CRS_AUTH_COOKIE`, optional interval). No TTY.
+/// Enable CRS from env vars (`ACS_CRS_AUTH_COOKIE`, optional interval). No TTY.
 pub fn crs_setup(home: Option<&Path>) -> i32 {
-    let cookie = match std::env::var("CRS_AUTH_COOKIE") {
+    let cookie = match std::env::var("ACS_CRS_AUTH_COOKIE") {
         Ok(value) if !value.trim().is_empty() => value,
         _ => {
             eprintln!(
-                "crs setup requires CRS_AUTH_COOKIE (WorkosCursorSessionToken from cursor.com)"
+                "crs setup requires ACS_CRS_AUTH_COOKIE (WorkosCursorSessionToken from cursor.com)"
             );
-            logging::warn("crs setup missing CRS_AUTH_COOKIE");
+            logging::warn("crs setup missing ACS_CRS_AUTH_COOKIE");
             return 1;
         }
     };
@@ -335,8 +335,8 @@ mod tests {
     fn crs_setup_enables_cursor_from_env_without_a_tty() {
         let sandbox = Sandbox::new();
         unsafe {
-            std::env::set_var("CRS_AUTH_COOKIE", "workos-test-cookie");
-            std::env::set_var("CRS_FETCH_INTERVAL_SECONDS", "45");
+            std::env::set_var("ACS_CRS_AUTH_COOKIE", "workos-test-cookie");
+            std::env::set_var("ACS_CRS_FETCH_INTERVAL_SECONDS", "45");
         }
         assert_eq!(crs_setup(Some(&sandbox.home)), 0);
         let cfg = load_config(None);
@@ -357,7 +357,7 @@ mod tests {
     fn crs_setup_defaults_the_website_interval_to_thirty_seconds() {
         let sandbox = Sandbox::new();
         unsafe {
-            std::env::set_var("CRS_AUTH_COOKIE", "workos-test-cookie");
+            std::env::set_var("ACS_CRS_AUTH_COOKIE", "workos-test-cookie");
         }
         assert_eq!(crs_setup(Some(&sandbox.home)), 0);
         assert_eq!(

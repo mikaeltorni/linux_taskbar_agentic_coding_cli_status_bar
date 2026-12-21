@@ -25,7 +25,7 @@ pub const CLI_COMMANDS: &[(&str, &str)] = &[
 
 pub const WINDOW_ENV: &[&str] = &[
     "ATTS_SUPPRESS_ANNOUNCEMENTS=1",
-    "CODEX_AGENT_SKIP_TRACKER=1",
+    "ACC_SKIP_TRACKER=1",
 ];
 
 /// ACC environment variable naming the Codex account a launch belongs to.

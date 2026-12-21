@@ -100,7 +100,7 @@ pub fn read_codex_rate_limit_metadata(
         let mut child = Command::new(binary)
             .args(["app-server", "--stdio"])
             .env("CODEX_HOME", codex_home)
-            .env("CODEX_AGENT_SKIP_TRACKER", "1")
+            .env("ACC_SKIP_TRACKER", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

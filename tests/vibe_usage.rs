@@ -34,7 +34,7 @@ fn vibe_usage_sandbox() -> (tempfile::TempDir, std::path::PathBuf, std::path::Pa
     // This integration test has its own process and never reads live state.
     std::env::set_var("XDG_CONFIG_HOME", home.join("config"));
     std::env::set_var("XDG_STATE_HOME", home.join("state"));
-    std::env::set_var("CODEX_AGENT_TRACKER_STATE_DIR", home.join("tracker"));
+    std::env::set_var("ACC_TRACKER_STATE_DIR", home.join("tracker"));
     let bin = home.join(".local/bin");
     fs::create_dir_all(&bin).unwrap();
     let server = bin.join("vibe-app-server");

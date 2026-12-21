@@ -57,8 +57,8 @@ fn opencode_go_config_paths(home: &Path) -> [std::path::PathBuf; 2] {
 }
 
 fn opencode_go_credentials(home: &Path) -> Result<(String, String), String> {
-    let env_workspace = std::env::var("OPENCODE_GO_WORKSPACE_ID").ok();
-    let env_cookie = std::env::var("OPENCODE_GO_AUTH_COOKIE").ok();
+    let env_workspace = std::env::var("ACS_OPENCODE_GO_WORKSPACE_ID").ok();
+    let env_cookie = std::env::var("ACS_OPENCODE_GO_AUTH_COOKIE").ok();
     if let (Some(workspace), Some(cookie)) = (env_workspace, env_cookie) {
         if !workspace.is_empty() && !cookie.is_empty() {
             return Ok((workspace, cookie));

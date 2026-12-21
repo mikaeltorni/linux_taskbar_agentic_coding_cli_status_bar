@@ -35,7 +35,7 @@ fn single_click_releases_registry_lock_with_unread_stdout() {
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_agentic-cli-status"))
         .args(["codex-failover-click", "single", "1"])
-        .env("CODEX_AGENT_TRACKER_STATE_DIR", state)
+        .env("ACC_TRACKER_STATE_DIR", state)
         .env("HOME", state)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -109,7 +109,7 @@ fn weekly_floor_filters_click_sources_and_destinations_until_reset() {
         .unwrap();
         let result = Command::new(env!("CARGO_BIN_EXE_agentic-cli-status"))
             .args(["codex-failover-click", "single", id])
-            .env("CODEX_AGENT_TRACKER_STATE_DIR", state)
+            .env("ACC_TRACKER_STATE_DIR", state)
             .env("XDG_STATE_HOME", state)
             .env("HOME", state)
             .output()

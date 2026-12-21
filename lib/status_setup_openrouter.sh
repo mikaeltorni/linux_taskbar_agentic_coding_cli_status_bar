@@ -26,12 +26,40 @@ acs_openrouter_key_configured() {
 }
 
 # acs_write_openrouter_management_key - Persist OPENROUTER_MANAGEMENT_API_KEY.
+# Before writing, check whether the variable already exists in the user's
+# system (the target .env file loaded by the systemd unit, the current
+# environment, shell rc files, /etc/environment, or the systemd user
+# environment) and print a clear notice that the installer will overwrite it.
 acs_write_openrouter_management_key() {
   local key="$1" env_path
   env_path="$(acs_openrouter_env_path)"
   if [ -z "$key" ]; then
     msg "OpenRouter management API key cannot be empty." >&2
     return 1
+  fi
+  local var=OPENROUTER_MANAGEMENT_API_KEY rc value found=0
+  value="$(printenv "$var" 2>/dev/null || true)"
+  if [ -n "$value" ]; then
+    printf 'Notice: %s already exists in the current environment (%s) - the installer will overwrite the .env file value\n' "$var" "$value" >&2
+    found=1
+  fi
+  if [ -f "$env_path" ] && grep -qE "^$var=" "$env_path"; then
+    value="$(grep -E "^$var=" "$env_path" | tail -n1 | cut -d= -f2-)"
+    printf 'Notice: %s already exists in %s (%s) - the installer will overwrite it\n' "$var" "$env_path" "$value" >&2
+    found=1
+  fi
+  for rc in "$TARGET_HOME/.bashrc" "$TARGET_HOME/.profile" "$TARGET_HOME/.zshrc" /etc/environment; do
+    if [ -f "$rc" ] && grep -qE "^[[:space:]]*(export[[:space:]]+)?$var=" "$rc"; then
+      value="$(grep -E "^[[:space:]]*(export[[:space:]]+)?$var=" "$rc" | tail -n1 | cut -d= -f2-)"
+      printf 'Notice: %s already exists in %s (%s) - the installer will keep the .env file value\n' "$var" "$rc" "$value" >&2
+      found=1
+    fi
+  done
+  if [ "$found" -eq 1 ] && command -v systemctl >/dev/null 2>&1; then
+    if systemctl --user show-environment 2>/dev/null | grep -qE "^$var="; then
+      value="$(systemctl --user show-environment 2>/dev/null | grep -E "^$var=" | tail -n1 | cut -d= -f2- || true)"
+      printf 'Notice: %s already exists in the systemd user environment (%s) - the installer will keep the .env file value\n' "$var" "$value" >&2
+    fi
   fi
   run_as_target mkdir -p "$(dirname "$env_path")"
   printf '%s=%s\n' "OPENROUTER_MANAGEMENT_API_KEY" "$key" | run_as_target tee "$env_path" >/dev/null

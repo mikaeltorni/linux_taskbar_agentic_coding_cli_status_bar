@@ -13,7 +13,7 @@ fi
     ${HOME:-} == "${RUNTIME_DIRECTORY:?}/home" ]]
 
 extension="$XDG_DATA_HOME/gnome-shell/extensions/acc-model-status@local"
-mkdir -p "$extension" "$CODEX_AGENT_TRACKER_STATE_DIR"
+mkdir -p "$extension" "$ACC_TRACKER_STATE_DIR"
 cp -r "$repo_root/acc-model-status@local/." "$extension/"
 install -m 0755 "$2" "$extension/acc-popup-clicks"
 mv "$extension/extension.js" "$extension/implementation.js"
@@ -102,16 +102,16 @@ outside.show_all();
 Gtk.main();
 GJS
 
-printf '%s\n' '["hidden-fixture","hidden-second"]' > "$CODEX_AGENT_TRACKER_STATE_DIR/model-status-hidden-instances.json"
+printf '%s\n' '["hidden-fixture","hidden-second"]' > "$ACC_TRACKER_STATE_DIR/model-status-hidden-instances.json"
 printf '{"updated_at":"%s","providers":[{"kind":"codex","agents":[{"session_id":"hidden-fixture","title":"hidden-fixture","phase":"DONE"},{"session_id":"hidden-second","title":"hidden-second","phase":"DONE"}]}]}\n' \
-  "$(date -u +%FT%TZ)" > "$CODEX_AGENT_TRACKER_STATE_DIR/model_status_bar.json"
+  "$(date -u +%FT%TZ)" > "$ACC_TRACKER_STATE_DIR/model_status_bar.json"
 mkdir "$TMPDIR/bin"
 cat > "$TMPDIR/bin/pa" <<'BASH'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ $# == 3 && $1 == mark-in-progress-done && $2 == --close-session ]]
 case "$3" in hidden-fixture|hidden-second) ;; *) exit 1 ;; esac
-state="$CODEX_AGENT_TRACKER_STATE_DIR/model_status_bar.json"
+state="$ACC_TRACKER_STATE_DIR/model_status_bar.json"
 jq --arg session "$3" '.providers[0].agents |= map(select(.session_id != $session))' "$state" > "$state.next"
 mv "$state.next" "$state"
 printf '%s\n' "$3" >> "$TMPDIR/completed"
@@ -213,7 +213,7 @@ wait_for 'The login terminal did not start minimized' bash -c \
 xdotool mousemove --sync "$task_x" "$task_y" sleep .1 click 1
 wait_for 'Plain click did not focus the hidden login terminal' bash -c \
   '[[ $(xdotool getactivewindow) = "$1" ]]' _ "$hidden_id"
-touch "$CODEX_AGENT_TRACKER_STATE_DIR/model_status_bar.json"
+touch "$ACC_TRACKER_STATE_DIR/model_status_bar.json"
 sleep 1
 test "$(xdotool getactivewindow)" = "$hidden_id"
 test -n "$(sed -n '3p' "$TMPDIR/geometry")"

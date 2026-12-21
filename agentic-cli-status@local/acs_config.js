@@ -53,8 +53,8 @@ function statusFilePath() {
  */
 function readCodexWeeklyRestrictions() {
   printerr('parameters=none');
-  const root = GLib.getenv('CODEX_AGENT_TRACKER_STATE_DIR')?.trim() ||
-    GLib.getenv('AGENT_COMMAND_CENTER_STATE_DIR')?.trim() ||
+  const root = GLib.getenv('ACC_TRACKER_STATE_DIR')?.trim() ||
+    GLib.getenv('ACC_STATE_DIR')?.trim() ||
     GLib.build_filenamev([GLib.get_home_dir(), '.local', 'state', 'codex-agent-tracker']);
   let result = {};
   try {
@@ -78,8 +78,8 @@ function readCodexWeeklyRestrictions() {
  */
 function readCodexPriority() {
   printerr('parameters=none');
-  const root = GLib.getenv('CODEX_AGENT_TRACKER_STATE_DIR')?.trim() ||
-    GLib.getenv('AGENT_COMMAND_CENTER_STATE_DIR')?.trim() ||
+  const root = GLib.getenv('ACC_TRACKER_STATE_DIR')?.trim() ||
+    GLib.getenv('ACC_STATE_DIR')?.trim() ||
     GLib.build_filenamev([GLib.get_home_dir(), '.local', 'state', 'codex-agent-tracker']);
   let priority = '';
   try {

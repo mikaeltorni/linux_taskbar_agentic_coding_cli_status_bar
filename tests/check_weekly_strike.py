@@ -91,7 +91,7 @@ status_path.write_text(json.dumps({
     ]}},
 }))
 
-acc_path = Path(os.environ["CODEX_AGENT_TRACKER_STATE_DIR"]) / "agent_status_snapshot.json"
+acc_path = Path(os.environ["ACC_TRACKER_STATE_DIR"]) / "agent_status_snapshot.json"
 acc_path.parent.mkdir()
 acc_path.write_text(json.dumps({"codex_weekly_restricted": {"2": deadline}}))
 shell_log = runtime / "shell.log"

@@ -77,7 +77,7 @@ use std::sync::Mutex;
         for args in &creations {
             let joined = args.join(" ");
             assert!(joined.contains("-e ATTS_SUPPRESS_ANNOUNCEMENTS=1"));
-            assert!(joined.contains("-e CODEX_AGENT_SKIP_TRACKER=1"));
+            assert!(joined.contains("-e ACC_SKIP_TRACKER=1"));
         }
         unsafe {
             match original_path {

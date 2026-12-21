@@ -64,7 +64,7 @@ acs_opencode_go_config_valid() {
 acs_opencode_go_credential_status() {
   local config_path
   config_path="$(acs_opencode_go_usage_config_path)"
-  if [ -n "${OPENCODE_GO_WORKSPACE_ID:-}" ] && [ -n "${OPENCODE_GO_AUTH_COOKIE:-}" ]; then
+  if [ -n "${ACS_OPENCODE_GO_WORKSPACE_ID:-}" ] && [ -n "${ACS_OPENCODE_GO_AUTH_COOKIE:-}" ]; then
     printf 'creds from env'
     return 0
   fi
@@ -221,7 +221,7 @@ acs_install_opencode_go() {
   config_path="$(acs_opencode_go_usage_config_path)"
   _acs_enable_cli opencode_go
   acs_register_opencode_go_plugin
-  if [ -n "${OPENCODE_GO_WORKSPACE_ID:-}" ] && [ -n "${OPENCODE_GO_AUTH_COOKIE:-}" ]; then
+  if [ -n "${ACS_OPENCODE_GO_WORKSPACE_ID:-}" ] && [ -n "${ACS_OPENCODE_GO_AUTH_COOKIE:-}" ]; then
     return 0
   fi
   cred_status="$(acs_opencode_go_credential_status)"
@@ -231,7 +231,7 @@ acs_install_opencode_go() {
       acs_configure_opencode_go_credentials || \
         msg "Skipped credential setup; select opencode_go_monitor and press → in the installer menu."
     else
-      msg "Non-interactive install: set OPENCODE_GO_WORKSPACE_ID/OPENCODE_GO_AUTH_COOKIE or run: bash install.sh --configure-component opencode_go_monitor"
+      msg "Non-interactive install: set ACS_OPENCODE_GO_WORKSPACE_ID/ACS_OPENCODE_GO_AUTH_COOKIE or run: bash install.sh --configure-component opencode_go_monitor"
     fi
     return 0
   fi

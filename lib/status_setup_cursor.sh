@@ -37,36 +37,36 @@ acs_cursor_creds_valid() {
   return "$rc"
 }
 
-# acs_apply_cursor_interval - Persist CRS_FETCH_INTERVAL_SECONDS when set.
+# acs_apply_cursor_interval - Persist ACS_CRS_FETCH_INTERVAL_SECONDS when set.
 acs_apply_cursor_interval() {
-  local value="${CRS_FETCH_INTERVAL_SECONDS:-}"
+  local value="${ACS_CRS_FETCH_INTERVAL_SECONDS:-}"
   if [ -z "$value" ]; then
     return 0
   fi
   if [[ ! "$value" =~ ^[0-9]+$ ]] || (( value < 5 || value > 3600 )); then
-    msg "CRS_FETCH_INTERVAL_SECONDS must be a whole number from 5 to 3600." >&2
+    msg "ACS_CRS_FETCH_INTERVAL_SECONDS must be a whole number from 5 to 3600." >&2
     return 1
   fi
   acs_config_set "clis.cursor.fetch_min_interval_seconds" "$value"
   msg "Cursor spending scrape interval: every ${value} seconds."
 }
 
-# acs_install_cursor - Enable CRS; honor CRS_AUTH_COOKIE / interval env vars.
+# acs_install_cursor - Enable CRS; honor ACS_CRS_AUTH_COOKIE / interval env vars.
 # Non-interactive and requires no TTY when those env vars are set (same
 # contract as `crs setup`).
 acs_install_cursor() {
   _acs_enable_cli cursor
   acs_config_set "clis.cursor.source" '"headless"'
   acs_apply_cursor_interval || true
-  if [ -n "${CRS_AUTH_COOKIE:-}" ]; then
-    acs_write_cursor_creds "$CRS_AUTH_COOKIE" || true
+  if [ -n "${ACS_CRS_AUTH_COOKIE:-}" ]; then
+    acs_write_cursor_creds "$ACS_CRS_AUTH_COOKIE" || true
   elif acs_cursor_creds_valid; then
     msg "Cursor spending cookie already present."
   elif [ -t 0 ]; then
-    msg "Cursor spending scrape needs CRS_AUTH_COOKIE (WorkosCursorSessionToken)."
-    msg "Or run: CRS_AUTH_COOKIE=… [CRS_FETCH_INTERVAL_SECONDS=30] crs setup"
+    msg "Cursor spending scrape needs ACS_CRS_AUTH_COOKIE (WorkosCursorSessionToken)."
+    msg "Or run: ACS_CRS_AUTH_COOKIE=… [ACS_CRS_FETCH_INTERVAL_SECONDS=30] crs setup"
   else
-    msg "Non-interactive Cursor setup: CRS_AUTH_COOKIE=… [CRS_FETCH_INTERVAL_SECONDS=30] crs setup"
+    msg "Non-interactive Cursor setup: ACS_CRS_AUTH_COOKIE=… [ACS_CRS_FETCH_INTERVAL_SECONDS=30] crs setup"
   fi
   acs_restart_poller_service || true
 }
@@ -78,8 +78,8 @@ acs_detect_cursor()    { _acs_detect_cli cursor; }
 acs_configure_cursor() {
   local current value cookie
   acs_config_set "clis.cursor.source" '"headless"'
-  if [ -n "${CRS_AUTH_COOKIE:-}" ]; then
-    acs_write_cursor_creds "$CRS_AUTH_COOKIE" || return 1
+  if [ -n "${ACS_CRS_AUTH_COOKIE:-}" ]; then
+    acs_write_cursor_creds "$ACS_CRS_AUTH_COOKIE" || return 1
   elif [ -t 0 ]; then
     msg "Paste WorkosCursorSessionToken from https://cursor.com/dashboard/spending"
     msg "  DevTools → Application → Cookies → cursor.com → WorkosCursorSessionToken"
@@ -87,11 +87,11 @@ acs_configure_cursor() {
     read -r -p "auth cookie: " cookie </dev/tty || return 1
     acs_write_cursor_creds "$cookie" || return 1
   else
-    msg "Cursor configure requires CRS_AUTH_COOKIE or an interactive terminal." >&2
+    msg "Cursor configure requires ACS_CRS_AUTH_COOKIE or an interactive terminal." >&2
     return 1
   fi
   current="$(acs_config_get clis.cursor.fetch_min_interval_seconds 2>/dev/null || echo 30)"
-  if [ -n "${CRS_FETCH_INTERVAL_SECONDS:-}" ]; then
+  if [ -n "${ACS_CRS_FETCH_INTERVAL_SECONDS:-}" ]; then
     acs_apply_cursor_interval || return 1
   elif [ -t 0 ]; then
     while true; do
@@ -115,7 +115,7 @@ acs_cursor_status() {
   local base interval cred
   base="$(_acs_cli_status cursor)"
   interval="$(acs_config_get clis.cursor.fetch_min_interval_seconds 2>/dev/null || echo 30)"
-  if [ -n "${CRS_AUTH_COOKIE:-}" ]; then
+  if [ -n "${ACS_CRS_AUTH_COOKIE:-}" ]; then
     cred="cookie from env"
   elif acs_cursor_creds_valid; then
     cred="cookie in file"

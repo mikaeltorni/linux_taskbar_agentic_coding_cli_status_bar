@@ -292,8 +292,8 @@ assert_file_contains "$CALL_LOG" "systemctl --user enable --now agentic-cli-stat
   "Should enable the poller service"
 assert_file_contains "$CALL_LOG" "gnome-extensions enable $EXTENSION_UUID" \
   "Should enable the extension"
-assert_file_exists "$REPO_ROOT/.log/install.log" \
-  "Installer should write the centralized Bash log"
+assert_file_exists "$TMP_DIR/logs/install.log" \
+  "Installer should write the centralized Bash log (ACS_LOG_DIR redirect)"
 
 # --- Idempotence: re-running must not fail or corrupt the config ----------
 CONFIG_BEFORE="$(cat "$CONFIG_FILE")"
@@ -371,7 +371,7 @@ assert_eq "$(cfg_get clis.codex.enabled)" "true" "codex should stay enabled"
 # --- Cursor spending: env-var/crs setup without a TTY ----------------------
 assert_eq "$(cfg_get clis.cursor.enabled)" "false" \
   "cursor should stay off until crs setup or --select cursor_monitor"
-CRS_AUTH_COOKIE="workos-test-cookie" CRS_FETCH_INTERVAL_SECONDS=45 \
+ACS_CRS_AUTH_COOKIE="workos-test-cookie" ACS_CRS_FETCH_INTERVAL_SECONDS=45 \
   HOME="$TARGET_HOME" \
   XDG_CONFIG_HOME="$TARGET_HOME/.config" \
   XDG_STATE_HOME="$TARGET_HOME/.local/state" \
@@ -384,7 +384,7 @@ assert_eq "$(cfg_get clis.cursor.enabled)" "true" \
   "crs setup should enable Cursor monitoring without a TTY"
 assert_eq "$(cfg_get clis.cursor.source)" "headless" "cursor source is headless"
 assert_eq "$(cfg_get clis.cursor.fetch_min_interval_seconds)" "45" \
-  "crs setup should persist CRS_FETCH_INTERVAL_SECONDS"
+  "crs setup should persist ACS_CRS_FETCH_INTERVAL_SECONDS"
 assert_file_exists "$TARGET_HOME/.config/agentic-cli-status/cursor-spending.json" \
   "crs setup should write the spending cookie file"
 assert_file_contains "$TARGET_HOME/.config/agentic-cli-status/cursor-spending.json" \
@@ -396,7 +396,7 @@ assert_not_contains "$TMP_DIR/crs-setup.err" "workos-test-cookie" \
 run_installer --uninstall cursor_monitor >"$TMP_DIR/uninstall-crs.out" 2>&1 || {
   FAIL=$((FAIL + 1)); echo "FAIL: --uninstall cursor_monitor exited non-zero"; }
 assert_eq "$(cfg_get clis.cursor.enabled)" "false" "cursor should be disabled"
-CRS_AUTH_COOKIE="workos-test-cookie" \
+ACS_CRS_AUTH_COOKIE="workos-test-cookie" \
   HOME="$TARGET_HOME" \
   XDG_CONFIG_HOME="$TARGET_HOME/.config" \
   XDG_STATE_HOME="$TARGET_HOME/.local/state" \
@@ -404,14 +404,14 @@ CRS_AUTH_COOKIE="workos-test-cookie" \
   crs setup >"$TMP_DIR/crs-setup-default.out" 2>"$TMP_DIR/crs-setup-default.err" || {
     FAIL=$((FAIL + 1)); echo "FAIL: crs setup (default interval) exited non-zero"; }
 assert_eq "$(cfg_get clis.cursor.fetch_min_interval_seconds)" "30" \
-  "crs setup without CRS_FETCH_INTERVAL_SECONDS should default to 30s"
-CRS_AUTH_COOKIE="workos-select-cookie" CRS_FETCH_INTERVAL_SECONDS=12 \
+  "crs setup without ACS_CRS_FETCH_INTERVAL_SECONDS should default to 30s"
+ACS_CRS_AUTH_COOKIE="workos-select-cookie" ACS_CRS_FETCH_INTERVAL_SECONDS=12 \
   run_installer --select cursor_monitor >"$TMP_DIR/install-crs.out" 2>&1 || {
     FAIL=$((FAIL + 1)); echo "FAIL: --select cursor_monitor exited non-zero"; }
 assert_eq "$(cfg_get clis.cursor.enabled)" "true" \
   "--select cursor_monitor should enable cursor"
 assert_eq "$(cfg_get clis.cursor.fetch_min_interval_seconds)" "12" \
-  "installer should apply CRS_FETCH_INTERVAL_SECONDS without a TTY"
+  "installer should apply ACS_CRS_FETCH_INTERVAL_SECONDS without a TTY"
 # --- A default install keeps Grok opt-in and preserves other CLI state ------
 # Grok was uninstalled above, so a default install leaves it off; Codex stays
 # enabled, Claude Code stays opt-in, and a previously enabled Cursor monitor is

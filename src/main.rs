@@ -87,7 +87,7 @@ enum Command {
 
 #[derive(Subcommand)]
 enum CrsCommand {
-    /// Enable CRS from CRS_AUTH_COOKIE / CRS_FETCH_INTERVAL_SECONDS (no TTY).
+    /// Enable CRS from ACS_CRS_AUTH_COOKIE / ACS_CRS_FETCH_INTERVAL_SECONDS (no TTY).
     Setup,
 }
 

@@ -267,7 +267,7 @@ cell.hover = true;
 check(key(clutter.KEY_Return) === clutter.EVENT_STOP, 'Enter is consumed');
 check(launches[0]?.argv[0].endsWith('/.local/bin/agent-command-center') &&
     JSON.stringify(launches[0].argv.slice(1)) === JSON.stringify(['sessions', 'rename', '--', 'exact-session', '- Renamed café']) &&
-    JSON.stringify(launches[0].state) === JSON.stringify(['CODEX_AGENT_TRACKER_STATE_DIR', '/isolated/state', true]),
+    JSON.stringify(launches[0].state) === JSON.stringify(['ACC_TRACKER_STATE_DIR', '/isolated/state', true]),
     'save forwards the exact hovered session and draft to the public rename command with the matching state directory');
 check(!hover.destroyed && hover.visible && (hover.child.children?.at(-1) ?? hover.child)._amsTitle.visible &&
     focused.destroyed && grabs.size === 0 && stageSignals.size === 0,

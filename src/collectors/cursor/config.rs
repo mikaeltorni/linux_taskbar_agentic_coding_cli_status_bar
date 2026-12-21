@@ -102,7 +102,7 @@ pub fn cursor_config_path(home: &Path) -> std::path::PathBuf {
 }
 
 pub fn cursor_cookie(home: &Path) -> Result<String, String> {
-    if let Ok(cookie) = std::env::var("CRS_AUTH_COOKIE") {
+    if let Ok(cookie) = std::env::var("ACS_CRS_AUTH_COOKIE") {
         if !cookie.trim().is_empty() {
             return Ok(cookie);
         }
@@ -126,7 +126,7 @@ pub fn cursor_cookie(home: &Path) -> Result<String, String> {
 }
 
 pub fn spending_url() -> String {
-    std::env::var("CRS_SPENDING_URL")
+    std::env::var("ACS_CRS_SPENDING_URL")
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -134,7 +134,7 @@ pub fn spending_url() -> String {
 }
 
 pub fn env_fetch_interval() -> Option<f64> {
-    std::env::var("CRS_FETCH_INTERVAL_SECONDS")
+    std::env::var("ACS_CRS_FETCH_INTERVAL_SECONDS")
         .ok()
         .and_then(|s| s.trim().parse::<f64>().ok())
         .filter(|v| *v > 0.0)
