@@ -689,6 +689,8 @@ Hold **Super** while an agent terminal is focused (X11 only) to show that
 session's first and latest prompts over the window. The card appears after
 150 ms, stays while the key is down, follows focus, and closes on release. Prompts load when
 the window gains focus and refresh on each press, so short holds work too.
+Holding **Shift** as well hides the prompts, here and over a tile, so
+`Super+Shift` shortcuts do not open them.
 
 Hold **Super** over a registered tile to show the full first and latest user
 prompts from ACC console history above the usual details. When there is one
@@ -1356,8 +1358,8 @@ arguments the helper continues to report outside clicks for popup dismissal.
 | Left Alt+click a registered task | Review and confirm completion. |
 | Click a CX quota tile | Cycle eligible accounts or clear the schedule. Ctrl+click or Shift+click toggles priority. |
 | Alt+click an eligible CLI quota tile | Cycle weekly provider failover. Super+Alt+click includes five-hour limits. Right-click opens usage details. |
-| `Super` held on a focused agent terminal | Show its first/latest prompts until release (X11). |
-| `Super` held over a tile, wheel scroll | Show first/latest prompts from console history; scroll a long prompt. |
+| `Super` held on a focused agent terminal | Show its first/latest prompts until release (X11). Hidden while `Shift` is also held. |
+| `Super` held over a tile, wheel scroll | Show first/latest prompts from console history; scroll a long prompt. Hidden while `Shift` is also held. |
 
 
 Repository checkouts log to `.log/` instead of the journal; the GNOME
@@ -1421,7 +1423,7 @@ bash scripts/run_nested_desktop_test.sh --help  # -h also prints usage
 bash scripts/run_nested_desktop_test.sh -- xprop -root
 bash tests/test_nested_desktop.sh              # real GNOME Shell and IBus regression
 bash tests/test_workspace_popup.sh             # real X11 popup dismissal and click delivery
-bash tests/test_super_prompt.sh                # real X11 Super holds, release and focus changes
+bash tests/test_super_prompt.sh                # real X11 Super holds, Super+Shift, release and focus changes
 ```
 
 Pass a command and its arguments directly, with an optional `--` separator.
