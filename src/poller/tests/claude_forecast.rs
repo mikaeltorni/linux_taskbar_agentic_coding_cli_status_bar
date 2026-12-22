@@ -5,9 +5,10 @@ use crate::config::save_config;
 use crate::http::{HttpError, HttpOpener, HttpRequest, HttpResponse};
 use crate::test_support::{write_claude_credentials, Sandbox, NOW};
 
-/// Usage endpoint fake that reports one fixed five-hour percentage.
+/// Usage endpoint fake that reports fixed five-hour and weekly percentages.
 struct UsageOpener {
     used: f64,
+    week: f64,
 }
 
 impl HttpOpener for UsageOpener {
@@ -15,10 +16,10 @@ impl HttpOpener for UsageOpener {
     /// Parameters: self - fake with its percentage; _request - ignored usage request.
     /// Returns: a successful usage payload.
     fn open(&self, _request: &HttpRequest) -> Result<HttpResponse, HttpError> {
-        println!("used={}, request=<redacted>", self.used);
+        println!("used={}, week={}, request=<redacted>", self.used, self.week);
         let body = json!({
             "five_hour": {"utilization": self.used, "resets_at": NOW as i64 + 10_000},
-            "seven_day": {"utilization": 40.0, "resets_at": NOW as i64 + 500_000},
+            "seven_day": {"utilization": self.week, "resets_at": NOW as i64 + 500_000},
         });
         println!("{body}");
         Ok(HttpResponse {
@@ -34,8 +35,18 @@ impl HttpOpener for UsageOpener {
 /// Returns: hooks with only the HTTP opener replaced.
 fn usage_hooks(used: f64) -> PollHooks {
     println!("used={used}");
+    let hooks = window_hooks(used, 40.0);
+    println!("hooks=<usage opener>");
+    hooks
+}
+
+/// Build poll hooks whose usage endpoint reports both windows.
+/// Parameters: used - five-hour percentage already consumed; week - weekly percentage already consumed.
+/// Returns: hooks with only the HTTP opener replaced.
+fn window_hooks(used: f64, week: f64) -> PollHooks {
+    println!("used={used}, week={week}");
     let hooks = PollHooks {
-        http: Some(Arc::new(UsageOpener { used })),
+        http: Some(Arc::new(UsageOpener { used, week })),
         ..PollHooks::default()
     };
     println!("hooks=<usage opener>");
@@ -127,5 +138,59 @@ pub fn public_poll_keeps_claude_projection_through_late_tracker_updates() {
     assert_eq!(state(&last_valid), "active");
     let expired = poll(Some(&last_valid), NOW + 120.0, 20.0);
     assert_eq!(state(&expired), "idle");
+    println!("None");
+}
+
+/// Keep the 5h and weekly rates from the first measurement until no session runs.
+/// Parameters: none.
+/// Returns: None.
+#[test]
+pub fn public_poll_keeps_claude_rates_until_the_last_session_finishes() {
+    println!("parameters=none");
+    let sandbox = Sandbox::new();
+    configure(false);
+    let mut cfg = load_config(None);
+    cfg["clis"]["claude_code"]["enabled"] = json!(true);
+    cfg["clis"]["claude_code"]["endpoint_min_interval_seconds"] = json!(60);
+    save_config(&cfg, None).unwrap();
+    write_claude_credentials(&sandbox.home, "token", 3_600_000);
+    let session = |started: f64| json!([{
+        "kind": "claude", "phase": "RUNNING", "run_active": true,
+        "run_started_at": chrono::DateTime::from_timestamp(started as i64, 0).unwrap().to_rfc3339(),
+    }]);
+    let poll = |previous: Option<&Value>, now: f64, five: f64, week: f64, entries: Value| {
+        write_forecast_activity(&sandbox.home, now, entries);
+        poll_once(Some(&sandbox.home), previous, Some(now), None, None, &window_hooks(five, week))
+    };
+    let windows = |status: &Value| status["clis"]["claude_code"]["windows"].as_array().unwrap().clone();
+    let assert_projected = |status: &Value, case: &str| {
+        for window in windows(status) {
+            assert!(["active", "after_reset"].contains(&window["exhaustion_state"].as_str().unwrap()), "{case}: {window}");
+            assert!(window["exhaustion_at"].as_f64().is_some(), "{case}: {window}");
+        }
+    };
+
+    let first = poll(None, NOW, 10.0, 5.0, session(NOW - 10.0));
+    let second = poll(Some(&first), NOW + 60.0, 12.0, 6.0, session(NOW - 10.0));
+    assert_projected(&second, "measured");
+    // The oldest turn ends and a turn younger than every reading remains.
+    let handed_over = poll(Some(&second), NOW + 65.0, 12.0, 6.0, session(NOW + 63.0));
+    assert_projected(&handed_over, "new turn before its first reading");
+    let read_again = poll(Some(&handed_over), NOW + 120.0, 12.0, 6.0, session(NOW + 63.0));
+    assert_projected(&read_again, "first reading of the new turn");
+
+    // Nothing runs: no projection, but the measured rate survives a long break.
+    let mut idle = read_again.clone();
+    for hour in 1..=8 {
+        idle = poll(Some(&idle), NOW + 120.0 + hour as f64 * 3600.0, 12.0, 6.0, claude_session("DONE", false));
+        for window in windows(&idle) {
+            assert_eq!(window["exhaustion_state"], "idle", "hour={hour}");
+            assert!(window["exhaustion_at"].is_null(), "hour={hour}");
+            assert!(window["usage_rate"].as_f64().unwrap() > 0.0, "hour={hour}");
+        }
+    }
+    let resumed_at = NOW + 130.0 + 8.0 * 3600.0;
+    let resumed = poll(Some(&idle), resumed_at, 12.0, 6.0, session(resumed_at - 1.0));
+    assert_projected(&resumed, "resumed after a break");
     println!("None");
 }
