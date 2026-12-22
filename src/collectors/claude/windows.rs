@@ -211,6 +211,23 @@ fn usage_request(home: &Path, token: String) -> HttpRequest {
     }
 }
 
+/// Build the windowless snapshot published when the usage endpoint fails.
+///
+/// Parameters: subscription - subscription type; now - current time; error -
+///   failure text.
+/// Returns: the snapshot stamped with the check time.
+fn failed_snapshot(subscription: Option<Value>, now: f64, error: String) -> Value {
+    let mut snap = snapshot(
+        "claude_oauth_endpoint",
+        None,
+        subscription,
+        Vec::new(),
+        Some(error),
+    );
+    snap["checked_at"] = json!(now);
+    snap
+}
+
 /// Turn a successful usage-endpoint payload into a snapshot.
 ///
 /// Parameters: text - response body; subscription - subscription type; now -
@@ -226,14 +243,7 @@ fn handle_usage_payload(
         Ok(payload) => {
             let windows = claude_windows(&payload);
             if windows.is_empty() {
-                let mut snap = snapshot(
-                    "claude_oauth_endpoint",
-                    None,
-                    subscription,
-                    Vec::new(),
-                    Some("no rate-limit windows in endpoint response".into()),
-                );
-                snap["checked_at"] = json!(now);
+                let snap = failed_snapshot(subscription, now, "no rate-limit windows in endpoint response".into());
                 carry_last_reading(snap, last_result)
             } else {
                 let mut snap = snapshot(
@@ -249,14 +259,7 @@ fn handle_usage_payload(
         }
         Err(exc) => {
             logging::error(format!("claude usage endpoint failed: {exc}"));
-            let mut snap = snapshot(
-                "claude_oauth_endpoint",
-                None,
-                subscription,
-                Vec::new(),
-                Some(exc.to_string()),
-            );
-            snap["checked_at"] = json!(now);
+            let snap = failed_snapshot(subscription, now, exc.to_string());
             carry_last_reading(snap, last_result)
         }
     }
@@ -277,14 +280,7 @@ fn handle_usage_error(
 ) -> Value {
     if let Some(status) = exc.status {
         logging::error(format!("claude usage endpoint HTTP {status}"));
-        let mut snap = snapshot(
-            "claude_oauth_endpoint",
-            None,
-            subscription,
-            Vec::new(),
-            Some(format!("HTTP {status}")),
-        );
-        snap["checked_at"] = json!(now);
+        let mut snap = failed_snapshot(subscription, now, format!("HTTP {status}"));
         if status == 429 {
             let retry_after = retry_after_seconds(exc, min_interval);
             snap["retry_after_until"] = json!(now + retry_after);
@@ -295,14 +291,7 @@ fn handle_usage_error(
         carry_last_reading(snap, last_result)
     } else {
         logging::error(format!("claude usage endpoint failed: {exc}"));
-        let mut snap = snapshot(
-            "claude_oauth_endpoint",
-            None,
-            subscription,
-            Vec::new(),
-            Some(exc.to_string()),
-        );
-        snap["checked_at"] = json!(now);
+        let snap = failed_snapshot(subscription, now, exc.to_string());
         carry_last_reading(snap, last_result)
     }
 }
