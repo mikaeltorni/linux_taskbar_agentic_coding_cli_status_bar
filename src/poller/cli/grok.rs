@@ -20,7 +20,7 @@ use crate::config::{
 };
 use crate::http::HttpOpener;
 use crate::logging;
-use crate::snapshot::{carry_last_reading, carry_reset_metadata};
+use crate::snapshot::{carry_last_reading, carry_reset_metadata, windows_of};
 use crate::tmux::{
     codex_console_window, console_codex_home, ensure_console, real_sleep, refresh_and_capture,
     resolve_cli_binary, take_codex_console_refresh, tmux_available, tmux_console_cli_ids,
@@ -36,11 +36,7 @@ use super::*;
 /// Returns: the merged pane snapshot, or None when the pane has no windows.
 pub fn grok_pane_snapshot(plan: &Option<Value>, text: &str, observed_at: f64, now: f64) -> Option<Value> {
     let pane = parse_pane("grok", text, Some(now));
-    if pane
-        .get("windows")
-        .and_then(Value::as_array)
-        .map(|a| a.is_empty())
-        .unwrap_or(true)
+    if windows_of(&pane).is_empty()
     {
         return None;
     }
@@ -92,11 +88,7 @@ pub fn resolve_grok_snapshot(
     let plan = billing.get("plan").cloned();
     if source_mode == "headless"
         || !tmux_enabled
-        || billing
-            .get("windows")
-            .and_then(Value::as_array)
-            .map(|a| !a.is_empty())
-            .unwrap_or(false)
+        || !windows_of(billing).is_empty()
     {
         return billing.clone();
     }
@@ -115,11 +107,7 @@ pub fn resolve_grok_snapshot(
     if tmux_throttled {
         if let Some(last) = last {
             if last.get("source").and_then(Value::as_str) == Some("tmux_pane")
-                && last
-                    .get("windows")
-                    .and_then(Value::as_array)
-                    .map(|a| !a.is_empty())
-                    .unwrap_or(false)
+                && !windows_of(last).is_empty()
                 && !is_stale(last, stale_after, now)
             {
                 return carry_grok_pane_reading(billing, last, &plan);
