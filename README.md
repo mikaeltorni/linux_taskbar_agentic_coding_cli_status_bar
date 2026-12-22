@@ -709,7 +709,8 @@ unpushed count. Linux Keyboard Workflows supplies the pending **F3** review
 count and total additions and deletions for that terminal’s edited checkouts.
 These counts can differ when a delivery has already been reviewed or the
 review range includes merges. The card omits unavailable figures and ignores
-review data for a different set of checkouts.
+review data for a different set of checkouts. While you hover, the card keeps
+the previous totals for that terminal visible until the refresh finishes.
 
 Hold **Super** over a registered tile to show the full first and latest user
 prompts from ACC console history above the usual details. When there is one
