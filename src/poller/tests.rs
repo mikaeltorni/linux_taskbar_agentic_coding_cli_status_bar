@@ -3,6 +3,7 @@
 mod helpers;
 mod status;
 mod clis;
+mod claude_forecast;
 mod forecast;
 mod codex_counts;
 mod codex_pane;

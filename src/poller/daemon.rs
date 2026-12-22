@@ -16,7 +16,7 @@ use crate::collectors::{
     collect_antigravity, collect_opencode_free, collect_openrouter, collect_vibe, load_codex_account_registry, parse_pane, selected_codex_home,
 };
 use crate::config::{
-    load_config, slash_command, state_dir, CLI_IDS, CODEX_RESET_FORECAST_STALE_AFTER_SECONDS,
+    load_config, slash_command, state_dir, CLI_IDS, CLAUDE_ENDPOINT_MIN_INTERVAL_SECONDS, CODEX_RESET_FORECAST_STALE_AFTER_SECONDS,
 };
 use crate::http::HttpOpener;
 use crate::logging;
@@ -127,7 +127,7 @@ pub fn poll_once(
         if *cli_id == "codex" {
             snapshot = apply_codex_extras(snapshot, home, now, cli_config, hooks);
         }
-        snapshot = forecast_cli_limits(snapshot, cli_id, last_cli, home, now);
+        snapshot = forecast_cli_limits(snapshot, cli_id, last_cli, home, now, cli_config);
         snapshot["enabled"] = json!(true);
         finalize_cli_status(&mut status, cli_id, snapshot, last_cli, &provider_targets);
     }
@@ -261,10 +261,11 @@ fn apply_codex_extras(
     snapshot
 }
 
-/// Apply the per-CLI forecast (codex/vibe/antigravity) to a snapshot.
+/// Apply the per-CLI forecast (codex/claude_code/vibe/antigravity) to a snapshot.
 ///
 /// Parameters: snapshot - collected snapshot; cli_id - provider; last_cli -
-///   previous snapshot; home - account home; now - current time.
+///   previous snapshot; home - account home; now - current time; cli_config -
+///   CLI config with the Claude read interval.
 /// Returns: the snapshot with its forecast applied when applicable.
 fn forecast_cli_limits(
     snapshot: Value,
@@ -272,13 +273,22 @@ fn forecast_cli_limits(
     last_cli: Option<&Value>,
     home: &Path,
     now: f64,
+    cli_config: &Value,
 ) -> Value {
-    match cli_id {
+    println!("snapshot={snapshot}, cli_id={cli_id}, last_cli={last_cli:?}, home={home:?}, now={now}, cli_config=<cli config>");
+    let result = match cli_id {
         "codex" => forecast_codex_limits(snapshot, last_cli, home, now),
+        "claude_code" => {
+            let interval = headless_fetch_interval(cli_config, "endpoint_min_interval_seconds")
+                .unwrap_or(CLAUDE_ENDPOINT_MIN_INTERVAL_SECONDS as f64);
+            forecast_claude_limits(snapshot, last_cli, home, now, interval)
+        }
         "vibe" => forecast_vibe_limits(snapshot, last_cli, home, now),
         "antigravity" => forecast_antigravity_limits(snapshot, last_cli, home, now),
         _ => snapshot,
-    }
+    };
+    println!("{result}");
+    result
 }
 
 /// Write one CLI's finalized entry into the status object.

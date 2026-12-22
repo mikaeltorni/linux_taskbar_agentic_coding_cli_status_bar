@@ -37,6 +37,9 @@ pub const FORECAST_SAMPLE_MAX_AGE: f64 = 120.0;
 /// Allow for the five-minute cadence of the read-only Vibe account read.
 pub const VIBE_FORECAST_SAMPLE_MAX_AGE: f64 = 700.0;
 
+/// Allow for a delayed read after Claude's configured endpoint interval.
+pub const CLAUDE_FORECAST_READ_GRACE: f64 = 60.0;
+
 /// Retained usage samples per window for the adaptive forecast history.
 pub const FORECAST_HISTORY_MAX_SAMPLES: usize = 240;
 
@@ -133,6 +136,17 @@ pub fn antigravity_forecast_activity(home: &Path, now: f64) -> (Option<f64>, f64
     println!("home={home:?}, now={now}");
     let (running, expires) = forecast_activity(home, now, "antigravity");
     let result = (running.get("antigravity").copied(), expires);
+    println!("{result:?}");
+    result
+}
+
+/// Load the earliest current run for Claude Code sessions.
+/// Parameters: home - user home for resolving tracker state; now - current epoch seconds.
+/// Returns: the earliest Claude run start, with the publication expiry epoch.
+pub fn claude_forecast_activity(home: &Path, now: f64) -> (Option<f64>, f64) {
+    println!("home={home:?}, now={now}");
+    let (running, expires) = forecast_activity(home, now, "claude");
+    let result = (running.get("claude").copied(), expires);
     println!("{result:?}");
     result
 }
@@ -379,6 +393,20 @@ pub fn forecast_antigravity_limits(snapshot: Value, previous: Option<&Value>, ho
     // The managed agy CLI is read at most once per minute, so the Codex
     // 120-second sample window covers every fresh observation.
     let result = forecast_account_limits(snapshot, previous, active_since, expires, now, FORECAST_SAMPLE_MAX_AGE);
+    println!("{result}");
+    result
+}
+
+/// Attach usage forecasts to the Claude Code snapshot.
+/// Parameters: snapshot - current Claude snapshot; previous - previous Claude snapshot; home - user home for resolving tracker state; now - current epoch seconds; read_interval - configured seconds between endpoint reads.
+/// Returns: snapshot with per-window forecast data.
+pub fn forecast_claude_limits(snapshot: Value, previous: Option<&Value>, home: &Path, now: f64, read_interval: f64) -> Value {
+    println!("snapshot={snapshot}, previous={previous:?}, home={home:?}, now={now}, read_interval={read_interval}");
+    let (active_since, expires) = claude_forecast_activity(home, now);
+    // The read interval is configurable, so a fixed age would drop the
+    // projection between reads whenever the interval is longer.
+    let sample_max_age = read_interval + CLAUDE_FORECAST_READ_GRACE;
+    let result = forecast_account_limits(snapshot, previous, active_since, expires, now, sample_max_age);
     println!("{result}");
     result
 }
