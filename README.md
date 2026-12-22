@@ -703,6 +703,14 @@ the focused-terminal card and the tile preview. Keep **Super** held and click a
 thumbnail to open it in the default image viewer. This needs an Agent Command
 Center version whose `prompt-history --json` includes `prompt_images`.
 
+Hover an ACC terminal tile to see its Git and review totals, for example
+`↑7 · 3 unreviewed commits · +42 -8`. The arrow uses the CLI window’s
+unpushed count. Linux Keyboard Workflows supplies the pending **F3** review
+count and total additions and deletions for that terminal’s edited checkouts.
+These counts can differ when a delivery has already been reviewed or the
+review range includes merges. The card omits unavailable figures and ignores
+review data for a different set of checkouts.
+
 Hold **Super** over a registered tile to show the full first and latest user
 prompts from ACC console history above the usual details. When there is one
 prompt, it appears once. A smaller grey line separates two displayed prompts.
