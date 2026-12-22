@@ -404,8 +404,10 @@ projection clears when the account goes idle or the activity or usage data
 expires. The taskbar details menu shows each window's remaining allowance and
 local reset time. ACC's AFK dashboard shows the projection alongside them.
 
-The poller retains a rolling `usage_history` for the current reset window (up
-to 240 samples or six hours). It uses an exponentially weighted average to
+The poller retains a rolling `usage_history` for each window (up to 240 samples
+or six hours, always keeping the latest measured rise). The history carries over
+new turns, idle breaks and quota resets, so a measured rate is not discarded
+when a session starts another turn. It uses an exponentially weighted average to
 estimate the burn rate through the latest increase. If readings then stay
 flat, the estimate spreads that measured consumption over the additional
 elapsed time, slowing the rate and pushing the projected limit later. When
