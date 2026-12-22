@@ -103,16 +103,8 @@ fn resume_target(
     flag: &dyn Fn(&[&str]) -> Option<String>,
     cwd: &Path,
 ) -> Option<(PathBuf, Option<PathBuf>)> {
-    let resolve = |text: &str| {
-        let path = PathBuf::from(text);
-        if path.is_absolute() {
-            path
-        } else {
-            cwd.join(path)
-        }
-    };
     flag(&["-p", "--job-path"]).map(|path| {
-        let job = resolve(&path);
+        let job = cwd.join(path);
         (job.parent().unwrap_or(cwd).to_path_buf(), Some(job))
     })
 }
@@ -125,20 +117,12 @@ fn run_target(
     flag: &dyn Fn(&[&str]) -> Option<String>,
     cwd: &Path,
 ) -> Option<(PathBuf, Option<PathBuf>)> {
-    let resolve = |text: &str| {
-        let path = PathBuf::from(text);
-        if path.is_absolute() {
-            path
-        } else {
-            cwd.join(path)
-        }
-    };
     let config = flag(&["-c", "--config"])
-        .and_then(|path| fs::read_to_string(resolve(&path)).ok())
+        .and_then(|path| fs::read_to_string(cwd.join(path)).ok())
         .and_then(|text| serde_yaml::from_str::<Value>(&text).ok())
         .unwrap_or(Value::Null);
-    let root = resolve(
-        &flag(&["-o", "--jobs-dir"])
+    let root = cwd.join(
+        flag(&["-o", "--jobs-dir"])
             .or_else(|| config["jobs_dir"].as_str().map(str::to_owned))
             .unwrap_or_else(|| "jobs".into()),
     );
