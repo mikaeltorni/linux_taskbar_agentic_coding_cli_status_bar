@@ -527,7 +527,9 @@ projection next to the monthly line, the same way it does for Codex windows.
 
 The monitor reads the same billing budget that feeds the Vibe console's
 monthly usage display. It calls the native `vibe-app-server` method
-`account/read` with the signed-in Vibe account. This read sends no model
+`account/read` with the signed-in Vibe account. Both browser
+sign-ins and API keys work; the poller identifies itself as a `programmatic` CLI
+client because Vibe ignores a stored browser sign-in otherwise. This read sends no model
 prompts and needs no browser cookies. The account must have permission to
 view usage.
 
