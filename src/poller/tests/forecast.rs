@@ -197,12 +197,12 @@ fn forecast_exhaustion_run(home: &std::path::Path, first_hooks: &PollHooks, seco
 
         write_forecast_activity(home, NOW + 155.0, running(NOW + 155.0));
         let resumed = poll_once(Some(home), Some(&flat), Some(NOW + 155.0), None, None, second_hooks);
-        assert_eq!(window(resumed)["exhaustion_state"], "estimating");
+        assert_eq!(window(resumed)["exhaustion_state"], "after_reset");
 
         write_forecast_activity(home, NOW + 180.0, running(NOW - 10.0));
         let plateau = poll_once(Some(home), Some(&flat), Some(NOW + 180.0), None, None, second_hooks);
         let plateau_window = window(plateau.clone());
-        assert_eq!(plateau_window["usage_history"].as_array().unwrap().len(), 4);
+        assert_eq!(plateau_window["usage_history"].as_array().unwrap().len(), 3);
         assert_eq!(plateau_window["usage_rate"], json!(10.0 / 180.0));
         assert_eq!(plateau_window["exhaustion_at"], json!(NOW + 1620.0));
 
@@ -219,10 +219,13 @@ fn forecast_exhaustion_run(home: &std::path::Path, first_hooks: &PollHooks, seco
         let reset_hooks = PollHooks { codex_metadata_reader: Some(Arc::new(|_, _| Ok(json!({"resets_available": 1, "timer_windows": [{"label":"5h", "used_percent":2, "resets_at": NOW + 5000.0}]})))), ..PollHooks::default() };
         write_forecast_activity(home, NOW + 300.0, running(NOW - 10.0));
         let reset = poll_once(Some(home), Some(&flat), Some(NOW + 300.0), None, None, &reset_hooks);
-        assert_eq!(window(reset.clone())["exhaustion_state"], "estimating");
+        assert_eq!(window(reset)["exhaustion_state"], "active");
 
+        // Without any measured rise there is nothing to project yet.
+        let unmeasured = poll_once(Some(home), None, Some(NOW + 300.0), None, None, &reset_hooks);
+        assert_eq!(window(unmeasured.clone())["exhaustion_state"], "estimating");
         write_forecast_activity(home, NOW + 360.0, running(NOW - 10.0));
-        let still_flat = poll_once(Some(home), Some(&reset), Some(NOW + 360.0), None, None, &reset_hooks);
+        let still_flat = poll_once(Some(home), Some(&unmeasured), Some(NOW + 360.0), None, None, &reset_hooks);
         let still_flat_window = window(still_flat);
         assert_eq!(still_flat_window["usage_rate"], json!(0.0));
         assert_eq!(still_flat_window["exhaustion_state"], "flat");
@@ -330,7 +333,7 @@ fn forecast_exhaustion_run(home: &std::path::Path, first_hooks: &PollHooks, seco
         println!("None");
     }
 
-    /// Preserve observed-rate history across transient idle dips, small reset-time jitter and source switches, while restarting on new runs and real resets.
+    /// Preserve observed-rate history across transient idle dips, small reset-time jitter and source switches, while carrying it into new runs and real resets.
     /// Parameters: none.
     /// Returns: None.
     #[test]
@@ -391,17 +394,17 @@ fn forecast_exhaustion_run(home: &std::path::Path, first_hooks: &PollHooks, seco
         assert_eq!(window(&jittered)["exhaustion_state"], "active");
         assert_eq!(history_len(&jittered), 3);
 
-        // A genuinely new run still drops earlier-run samples and starts in estimating.
+        // The oldest turn ending must not discard the rate measured while it ran.
         write_forecast_activity(&sandbox.home, NOW + 180.0, running(NOW + 150.0));
         let new_run = poll_once(Some(&sandbox.home), Some(&jittered), Some(NOW + 180.0), None, None, &hooks_with(40.0, NOW + 10_013.0));
-        assert_eq!(window(&new_run)["exhaustion_state"], "estimating");
-        assert_eq!(history_len(&new_run), 1);
+        assert_eq!(window(&new_run)["exhaustion_state"], "active");
+        assert_eq!(history_len(&new_run), 4);
 
-        // A real window rollover (resets_at jumping by hours) still restarts history.
+        // A real window rollover (resets_at jumping by hours) keeps the measured rate.
         write_forecast_activity(&sandbox.home, NOW + 240.0, running(NOW - 10.0));
         let rolled = poll_once(Some(&sandbox.home), Some(&jittered), Some(NOW + 240.0), None, None, &hooks_with(5.0, NOW + 28_000.0));
-        assert_eq!(window(&rolled)["exhaustion_state"], "estimating");
-        assert_eq!(history_len(&rolled), 1);
+        assert_eq!(window(&rolled)["exhaustion_state"], "active");
+        assert!((window(&rolled)["usage_rate"].as_f64().unwrap() - 1.0 / 6.0).abs() < 1e-9);
         println!("None");
     }
 
@@ -411,17 +414,35 @@ fn forecast_exhaustion_run(home: &std::path::Path, first_hooks: &PollHooks, seco
     #[test]
     pub fn usage_history_retention_prunes_and_restarts() {
         println!("parameters=none");
-        let retained = retain_usage_history(vec![(100.0, 10.0), (200.0, 20.0)], (300.0, 30.0), 150.0, 300.0);
-        assert_eq!(retained, vec![(200.0, 20.0), (300.0, 30.0)]);
-        let deduped = retain_usage_history(vec![(200.0, 20.0)], (200.0, 25.0), 0.0, 300.0);
+        let retained = retain_usage_history(vec![(100.0, 10.0), (200.0, 20.0)], (300.0, 30.0), 0.0, 120.0);
+        assert_eq!(retained, vec![(100.0, 10.0), (200.0, 20.0), (300.0, 30.0)]);
+        let deduped = retain_usage_history(vec![(200.0, 20.0)], (200.0, 25.0), 0.0, 120.0);
         assert_eq!(deduped, vec![(200.0, 25.0)]);
-        let restarted = retain_usage_history(vec![(200.0, 50.0)], (300.0, 40.0), 0.0, 300.0);
-        assert_eq!(restarted, vec![(300.0, 40.0)]);
-        let aged: Vec<(f64, f64)> = (0..10).map(|i| (i as f64 * 60.0, i as f64)).collect();
-        let pruned = retain_usage_history(aged, (FORECAST_HISTORY_MAX_AGE + 60.0, 100.0), 0.0, FORECAST_HISTORY_MAX_AGE + 60.0);
-        assert!(pruned.iter().all(|(at, _)| FORECAST_HISTORY_MAX_AGE + 60.0 - *at <= FORECAST_HISTORY_MAX_AGE));
+        // An out-of-order reading adds nothing.
+        let older = retain_usage_history(vec![(200.0, 20.0)], (150.0, 19.0), 0.0, 120.0);
+        assert_eq!(older, vec![(200.0, 20.0)]);
+        // Rounding differences between sources count as flat usage, not as a reset or a rise.
+        let dipped = retain_usage_history(vec![(100.0, 58.0), (160.0, 59.0)], (220.0, 58.0), 0.0, 120.0);
+        assert_eq!(dipped, vec![(100.0, 58.0), (160.0, 59.0), (220.0, 59.0)]);
+        // A reset joins the earlier samples onto the new reading, keeping their pace.
+        let reset = retain_usage_history(vec![(100.0, 40.0), (160.0, 50.0)], (220.0, 2.0), 0.0, 120.0);
+        assert_eq!(reset, vec![(160.0, -8.0), (220.0, 2.0)]);
+        // An idle hour is cut out instead of diluting the measured pace.
+        let resumed = retain_usage_history(vec![(100.0, 40.0), (160.0, 50.0)], (3760.0, 55.0), 3700.0, 120.0);
+        assert_eq!(resumed, vec![(3700.0, 45.0), (3760.0, 55.0)]);
+        let aged: Vec<(f64, f64)> = (0..=72).map(|i| (i as f64 * 300.0, i as f64)).collect();
+        let pruned = retain_usage_history(aged, (FORECAST_HISTORY_MAX_AGE + 60.0, 80.0), 0.0, 120.0);
+        assert_eq!(pruned.first(), Some(&(300.0, 1.0)));
+        // A long plateau keeps the last rise, so the measured rate never falls to zero.
+        let mut plateau = vec![(0.0, 10.0), (60.0, 11.0)];
+        for minute in 2..=600 {
+            let at = minute as f64 * 60.0;
+            plateau = retain_usage_history(plateau, (at, 11.0), 0.0, 120.0);
+        }
+        assert_eq!(plateau, vec![(0.0, 10.0), (60.0, 11.0), (36_000.0, 11.0)]);
+        assert!((adaptive_burn_rate(&plateau).0.unwrap() - 1.0 / 36_000.0).abs() < 1e-12);
         let many: Vec<(f64, f64)> = (0..300).map(|i| (i as f64, i as f64)).collect();
-        let capped = retain_usage_history(many, (300.0, 300.0), 0.0, 300.0);
+        let capped = retain_usage_history(many, (300.0, 300.0), 0.0, 120.0);
         assert_eq!(capped.len(), FORECAST_HISTORY_MAX_SAMPLES);
         assert_eq!(capped.last(), Some(&(300.0, 300.0)));
         println!("None");
@@ -446,5 +467,12 @@ fn forecast_exhaustion_run(home: &std::path::Path, first_hooks: &PollHooks, seco
         let (rate, changed) = adaptive_burn_rate(&flat);
         assert_eq!(changed, true);
         assert!(rate.unwrap() < 1.0 / 6.0, "rate={rate:?}");
+        // Whole-percent weekly readings: one point per 15 minutes is the pace, not one point per minute.
+        let mut weekly: Vec<(f64, f64)> = (0..=60).map(|minute| (minute as f64 * 60.0, (minute / 15) as f64)).collect();
+        let (rate, changed) = adaptive_burn_rate(&weekly);
+        assert_eq!(changed, false);
+        assert!((rate.unwrap() - 1.0 / 900.0).abs() < 1e-12, "rate={rate:?}");
+        weekly.push((3660.0, 4.0));
+        assert!((adaptive_burn_rate(&weekly).0.unwrap() - 1.0 / 900.0).abs() < 1e-4);
         println!("None");
     }
