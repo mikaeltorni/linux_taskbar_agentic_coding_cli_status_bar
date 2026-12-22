@@ -414,8 +414,10 @@ usage rises again, the estimator adapts to the new readings.
 The window reports `usage_rate` in percentage points per second.
 
 The poller checks on its configured interval (five seconds by default) without
-sending prompts. Codex projections use activity reports up to 30 seconds old
-and quota readings up to two minutes old. Run `agentic-cli-status --show` to
+sending prompts. Projections use activity reports up to two minutes old, so a
+busy machine that publishes late keeps its estimate. Codex quota readings also
+count for two minutes. Claude Code readings count for the configured
+`endpoint_min_interval_seconds` plus one minute. Run `agentic-cli-status --show` to
 inspect the published account windows and available projections. When fresh
 readings in the retained history show no increase, the window reports
 `exhaustion_state: "flat"` with a freshness deadline in
