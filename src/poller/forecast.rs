@@ -28,8 +28,9 @@ use crate::tmux::{
 };
 use super::*;
 
-/// Maximum age of the tracker's running-state evidence.
-pub const FORECAST_ACTIVITY_MAX_AGE: f64 = 30.0;
+/// Maximum age of the tracker's running-state evidence. A loaded machine can
+/// publish over a minute late, and that must not read as an idle account.
+pub const FORECAST_ACTIVITY_MAX_AGE: f64 = 120.0;
 
 /// Allow for the minute cadence of the read-only Codex metadata collector.
 pub const FORECAST_SAMPLE_MAX_AGE: f64 = 120.0;

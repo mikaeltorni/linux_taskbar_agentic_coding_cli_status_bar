@@ -177,7 +177,7 @@ fn forecast_exhaustion_run(home: &std::path::Path, first_hooks: &PollHooks, seco
         assert_eq!(weekly["exhaustion_state"], "after_reset");
         assert_eq!(weekly["exhaustion_at"], json!(NOW + 3000.0));
         assert!(weekly["exhaustion_seconds"].is_null());
-        assert_eq!(weekly["exhaustion_valid_until"], json!(NOW + 90.0));
+        assert_eq!(weekly["exhaustion_valid_until"], json!(NOW + 180.0));
 
         write_forecast_activity(home, NOW + 120.0, running(NOW - 10.0));
         let flat = poll_once(Some(home), Some(&second), Some(NOW + 120.0), None, None, second_hooks);
@@ -185,14 +185,14 @@ fn forecast_exhaustion_run(home: &std::path::Path, first_hooks: &PollHooks, seco
         // Spread the measured burn over the rising minute and the following flat minute.
         assert_eq!(flat_window["usage_rate"], json!(10.0 / 120.0));
         assert_eq!(flat_window["exhaustion_state"], "after_reset");
-        assert_eq!(flat_window["exhaustion_valid_until"], json!(NOW + 150.0));
+        assert_eq!(flat_window["exhaustion_valid_until"], json!(NOW + 240.0));
         assert_eq!(flat_window["exhaustion_at"], json!(NOW + 1080.0));
         assert!(flat_window["exhaustion_seconds"].is_null());
 
         let repeated = poll_once(Some(home), Some(&flat), Some(NOW + 125.0), None, None, second_hooks);
         assert_eq!(window(repeated)["exhaustion_at"], json!(NOW + 1080.0));
 
-        let expired = poll_once(Some(home), Some(&flat), Some(NOW + 150.0), None, None, second_hooks);
+        let expired = poll_once(Some(home), Some(&flat), Some(NOW + 240.0), None, None, second_hooks);
         assert_eq!(window(expired)["exhaustion_state"], "idle");
 
         write_forecast_activity(home, NOW + 155.0, running(NOW + 155.0));
@@ -255,6 +255,7 @@ fn forecast_exhaustion_run(home: &std::path::Path, first_hooks: &PollHooks, seco
         ]);
         write_forecast_activity(&sandbox.home, NOW, entries.clone());
         let first_poll = poll_once(Some(&sandbox.home), None, Some(NOW), None, None, &earlier);
+        write_forecast_activity(&sandbox.home, NOW - 60.0, entries.clone());
         let stale = poll_once(Some(&sandbox.home), Some(&first_poll), Some(NOW + 60.0), None, None, &later);
         assert!(stale["clis"]["codex"]["instances"][0]["windows"][0]["exhaustion_seconds"].is_null());
         write_forecast_activity(&sandbox.home, NOW + 60.0, entries);

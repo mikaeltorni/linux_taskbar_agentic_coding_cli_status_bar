@@ -99,3 +99,33 @@ pub fn public_poll_forecasts_claude_exhaustion() {
     }
     println!("None");
 }
+
+/// Keep the projection while a busy tracker publishes late, then expire it.
+/// Parameters: none.
+/// Returns: None.
+#[test]
+pub fn public_poll_keeps_claude_projection_through_late_tracker_updates() {
+    println!("parameters=none");
+    let sandbox = Sandbox::new();
+    configure(false);
+    let mut cfg = load_config(None);
+    cfg["clis"]["claude_code"]["enabled"] = json!(true);
+    cfg["clis"]["claude_code"]["endpoint_min_interval_seconds"] = json!(60);
+    save_config(&cfg, None).unwrap();
+    write_claude_credentials(&sandbox.home, "token", 3_600_000);
+    let poll = |previous: Option<&Value>, now: f64, used: f64| {
+        poll_once(Some(&sandbox.home), previous, Some(now), None, None, &usage_hooks(used))
+    };
+    let state = |status: &Value| status["clis"]["claude_code"]["windows"][0]["exhaustion_state"].clone();
+
+    // One tracker publication at NOW; every later poll sees it grow older.
+    write_forecast_activity(&sandbox.home, NOW, claude_session("RUNNING", true));
+    let first = poll(None, NOW, 10.0);
+    let late = poll(Some(&first), NOW + 65.0, 20.0);
+    assert_eq!(state(&late), "active");
+    let last_valid = poll(Some(&late), NOW + 119.0, 20.0);
+    assert_eq!(state(&last_valid), "active");
+    let expired = poll(Some(&last_valid), NOW + 120.0, 20.0);
+    assert_eq!(state(&expired), "idle");
+    println!("None");
+}
