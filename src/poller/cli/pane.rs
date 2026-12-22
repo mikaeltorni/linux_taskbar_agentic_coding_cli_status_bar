@@ -20,7 +20,7 @@ use crate::config::{
 };
 use crate::http::HttpOpener;
 use crate::logging;
-use crate::snapshot::{carry_last_reading, carry_reset_metadata};
+use crate::snapshot::{carry_last_reading, carry_reset_metadata, windows_of};
 use crate::tmux::{
     codex_console_window, console_codex_home, ensure_console, real_sleep, refresh_and_capture,
     resolve_cli_binary, take_codex_console_refresh, tmux_available, tmux_console_cli_ids,
@@ -66,11 +66,7 @@ pub fn pane_should_apply(
     now: f64,
 ) -> bool {
     source_mode == "tmux"
-        || snapshot
-            .get("windows")
-            .and_then(Value::as_array)
-            .map(|a| a.is_empty())
-            .unwrap_or(true)
+        || windows_of(snapshot).is_empty()
         || is_stale(snapshot, stale_after, now)
         || (cli_id == "codex" && source_mode == "auto" && pane_is_newer)
 }
@@ -80,11 +76,7 @@ pub fn pane_should_apply(
 /// Parameters: pane_snapshot - parsed pane snapshot.
 /// Returns: true when the pane has at least one window.
 pub fn pane_has_windows(pane_snapshot: &Value) -> bool {
-    pane_snapshot
-        .get("windows")
-        .and_then(Value::as_array)
-        .map(|a| !a.is_empty())
-        .unwrap_or(false)
+    !windows_of(pane_snapshot).is_empty()
 }
 
 /// Apply the pane's reset-credit counts onto the snapshot.
@@ -140,11 +132,7 @@ pub fn apply_pane_windows(
 ) -> Value {
     if cli_id == "codex"
         && source_mode == "auto"
-        && snapshot
-            .get("windows")
-            .and_then(Value::as_array)
-            .map(|a| !a.is_empty())
-            .unwrap_or(false)
+        && !windows_of(&snapshot).is_empty()
         && pane_is_newer
     {
         logging::debug("codex pane reading superseded rollout snapshot");

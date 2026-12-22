@@ -12,7 +12,7 @@ use crate::config::OPENCODE_GO_FETCH_MIN_INTERVAL_SECONDS;
 use crate::http::HttpError;
 use crate::http::{HttpOpener, HttpRequest, UreqOpener};
 use crate::logging;
-use crate::snapshot::{carry_last_reading, snapshot, Window};
+use crate::snapshot::{carry_last_reading, snapshot, windows_of, Window};
 
 const OPENCODE_GO_USAGE_URL: &str = "https://opencode.ai/workspace/{workspace_id}/go";
 const OPENCODE_GO_CONFIG_FILE: &str = "opencode-go-usage.json";
@@ -147,11 +147,7 @@ fn cached_skip(last_result: Option<&Value>, now: f64, min_interval: f64) -> bool
     if let Some(last) = last_result {
         if let Some(checked) = last.get("checked_at").and_then(Value::as_f64) {
             if now - checked < min_interval
-                && last
-                    .get("windows")
-                    .and_then(Value::as_array)
-                    .map(|a| !a.is_empty())
-                    .unwrap_or(false)
+                && !windows_of(last).is_empty()
                 && last.get("error").map(|e| e.is_null()).unwrap_or(true)
             {
                 return true;

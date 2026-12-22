@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::config::{state_dir, OPENCODE_FREE_READ_MIN_INTERVAL_SECONDS};
-use crate::snapshot::carry_last_reading;
+use crate::snapshot::{carry_last_reading, windows_of};
 
 /// File name of the ACC-published reading inside the poller state dir.
 pub const OPENCODE_FREE_READING_FILE: &str = "opencode_free.json";
@@ -148,11 +148,7 @@ pub fn collect_opencode_free(
         if let Some(checked) = last.get("checked_at").and_then(Value::as_f64) {
             let fresh_enough = last.get("error").map(|e| e.is_null()).unwrap_or(true)
                 && (last["free_tier"] == true
-                    && last
-                        .get("windows")
-                        .and_then(Value::as_array)
-                        .map(|a| !a.is_empty())
-                        .unwrap_or(false)
+                    && !windows_of(last).is_empty()
                     || last["free_tier"] == false);
             if now - checked < min_interval && fresh_enough {
                 return last.clone();

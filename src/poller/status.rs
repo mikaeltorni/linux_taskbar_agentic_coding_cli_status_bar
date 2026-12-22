@@ -20,7 +20,7 @@ use crate::config::{
 };
 use crate::http::HttpOpener;
 use crate::logging;
-use crate::snapshot::{carry_last_reading, carry_reset_metadata};
+use crate::snapshot::{carry_last_reading, carry_reset_metadata, windows_of};
 use crate::tmux::{
     codex_console_window, console_codex_home, ensure_console, real_sleep, refresh_and_capture,
     resolve_cli_binary, take_codex_console_refresh, tmux_available, tmux_console_cli_ids,
@@ -47,11 +47,7 @@ pub fn status_path(home: Option<&Path>) -> PathBuf {
 }
 
 pub fn is_stale(snapshot: &Value, stale_after: i64, now: f64) -> bool {
-    let windows_empty = snapshot
-        .get("windows")
-        .and_then(Value::as_array)
-        .map(|a| a.is_empty())
-        .unwrap_or(true);
+    let windows_empty = windows_of(snapshot).is_empty();
     let observed = snapshot.get("observed_at").and_then(Value::as_f64);
     if windows_empty || observed.is_none() {
         return true;
@@ -79,11 +75,7 @@ pub fn carry_fresher_reading(snapshot: Value, last: Option<&Value>) -> Value {
     let Some(last) = last else {
         return snapshot;
     };
-    if last
-        .get("windows")
-        .and_then(Value::as_array)
-        .map(|a| a.is_empty())
-        .unwrap_or(true)
+    if windows_of(last).is_empty()
     {
         return snapshot;
     }

@@ -12,7 +12,7 @@ use super::super::util::{now_epoch, to_epoch, to_percent};
 use crate::config::CLAUDE_ENDPOINT_MIN_INTERVAL_SECONDS;
 use crate::http::{header_ci, HttpError, HttpOpener, HttpRequest, UreqOpener};
 use crate::logging;
-use crate::snapshot::{carry_last_reading, snapshot, Window};
+use crate::snapshot::{carry_last_reading, snapshot, windows_of, Window};
 use super::*;
 
 pub fn claude_windows(payload: &Value) -> Vec<Window> {
@@ -185,11 +185,7 @@ fn no_token_snapshot(
     snap["checked_at"] = json!(now);
     snap = carry_last_reading(snap, last_result);
     if error.as_deref() == Some("access token expired")
-        && snap
-            .get("windows")
-            .and_then(Value::as_array)
-            .map(|a| !a.is_empty())
-            .unwrap_or(false)
+        && !windows_of(&snap).is_empty()
     {
         snap["error"] = Value::Null;
     }

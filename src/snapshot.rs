@@ -30,17 +30,9 @@ pub fn snapshot(
 
 /// Fill an empty error snapshot with the previous good reading.
 pub fn carry_last_reading(mut snapshot: Value, last_result: Option<&Value>) -> Value {
-    let empty_windows = snapshot
-        .get("windows")
-        .and_then(Value::as_array)
-        .map(|a| a.is_empty())
-        .unwrap_or(true);
+    let empty_windows = windows_of(&snapshot).is_empty();
     if let Some(last) = last_result {
-        if last
-            .get("windows")
-            .and_then(Value::as_array)
-            .map(|a| !a.is_empty())
-            .unwrap_or(false)
+        if !windows_of(last).is_empty()
             && empty_windows
         {
             snapshot["windows"] = last["windows"].clone();
