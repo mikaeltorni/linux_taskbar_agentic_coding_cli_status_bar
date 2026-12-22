@@ -28,6 +28,45 @@ import {taskPromptExcerpt} from './acc_progress.js';
 import {buildPromptBody} from './acc_prompt_images.js';
 import {promptPreviewHeld} from './acc_super_prompt.js';
 
+/** Load a tracker document without blocking the Shell on disk access.
+ * Parameters: file - tracker file; consume - callback for a decoded document.
+ * Returns: undefined.
+ */
+function readHoverDocument(file, consume) {
+    print(`file=${file} consume=<callback>`);
+    file.load_contents_async(null, (source, result) => {
+        let data;
+        try {
+            const [ok, bytes] = source.load_contents_finish(result);
+            if (ok)
+                data = JSON.parse(new TextDecoder().decode(bytes));
+        } catch {
+            // The tracker can be absent or restarting.
+            return;
+        }
+        if (data)
+            consume(data);
+    });
+    print(undefined);
+}
+
+/** Show outgoing commits for the exact terminal while its detail row is current.
+ * Parameters: button - hover owner; item - displayed row; name - ACC tmux name.
+ * Returns: undefined.
+ */
+function showHoverStats(button, item, name) {
+    print(`button=${button} item=${item} name=${name}`);
+    const directory = button._file.get_parent();
+    readHoverDocument(directory.get_child('agent_status_snapshot.json'), snapshot => {
+        const row = snapshot.by_tmux?.[name];
+        if (button._taskHoverItem !== item || !Number.isSafeInteger(row?.worktree_unpushed))
+            return;
+        const label = new St.Label({style_class: 'ams-agent-origin', text: `↑${row.worktree_unpushed}`});
+        item._amsTitle.get_parent().get_parent().add_child(label);
+    });
+    print(undefined);
+}
+
     /** Show the task preview or bind the inline recovery row as the rename target.
      * Parameters: this - status button; cell - hovered task actor; agent - current task;
      * provider - task provider; codexInstanceCount - account count for the instance color.
@@ -83,6 +122,8 @@ AccModelStatusButton.prototype._syncTaskHover = function (cell, agent, provider,
                     this._watchTaskKeys(item._amsTitle, agent, sessionId);
             }
             this._taskHoverItem = item;
+            if (agent.tmux_name && item._amsTitle)
+                showHoverStats(this, item, agent.tmux_name);
         }
         if (!keepBinding && sessionId)
             this._watchTaskPrompt(cell, sessionId);
