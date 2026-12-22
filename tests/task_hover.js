@@ -253,16 +253,21 @@ button._file = {get_parent: () => ({get_child: name => ({
     },
 })})};
 cell.hover = true;
-for (const [summary, expected] of [
+for (const [summary, expected, unpushed = 7] of [
+    [null, undefined, 0],
+    [{paths: ['/task'], commits: 1}, '1 unreviewed commit', 0],
     [{paths: ['/task'], commits: 3, additions: 42, deletions: 8}, '↑7 · 3 unreviewed commits · +42 -8'],
     [{paths: ['/task'], commits: 1}, '↑7 · 1 unreviewed commit'],
     [{paths: ['/task'], commits: 0, additions: 0, deletions: 0}, '↑7 · 0 unreviewed commits · +0 -0'],
     [{paths: ['/previous'], commits: 5, additions: 9, deletions: 1}, '↑7'],
 ]) {
+    documents['agent_status_snapshot.json'].by_tmux['acc-exact'] = {
+        worktree_unpushed: unpushed, review_worktrees: summary ? ['/task'] : [],
+    };
     documents['session_review_stats.json']['acc-exact'] = summary;
     button._syncTaskHover(cell, registered, provider, 3);
     const detailRows = button._taskHoverItem._amsTitle.get_parent().get_parent().children;
-    check(detailRows.at(-1).text === expected, `window review should show ${expected}`);
+    check(detailRows.at(-1).text === expected, `window review with ${unpushed} outgoing should show ${expected}`);
 }
 deferReads = true;
 const hoverStats = () => button._taskHoverItem._amsTitle.get_parent().get_parent().children.at(-1).text;

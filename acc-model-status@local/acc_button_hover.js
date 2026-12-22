@@ -49,7 +49,7 @@ function readHoverDocument(file, consume) {
     print(undefined);
 }
 
-/** Show outgoing commits, pending reviews and their line totals for the exact terminal while its detail row is current.
+/** Show positive outgoing counts, pending reviews and their line totals for the exact terminal while its detail row is current.
  * Parameters: button - hover owner; item - displayed row; name - ACC tmux name.
  * Returns: undefined.
  */
@@ -84,7 +84,7 @@ function showHoverStats(button, item, name) {
         if (button._taskHoverItem !== item)
             return;
         const row = snapshot?.by_tmux?.[name];
-        if (Number.isSafeInteger(row?.worktree_unpushed))
+        if (Number.isSafeInteger(row?.worktree_unpushed) && row.worktree_unpushed > 0)
             parts.push(`↑${row.worktree_unpushed}`);
         const paths = row?.review_worktrees;
         if (!Array.isArray(paths) || !paths.length) {
