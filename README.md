@@ -698,6 +698,11 @@ the window gains focus and refresh on each press, so short holds work too.
 Holding **Shift** as well hides the prompts, here and over a tile, so
 `Super+Shift` shortcuts do not open them.
 
+Images attached to those prompts appear as thumbnails under their prompt, in both
+the focused-terminal card and the tile preview. Keep **Super** held and click a
+thumbnail to open it in the default image viewer. This needs an Agent Command
+Center version whose `prompt-history --json` includes `prompt_images`.
+
 Hold **Super** over a registered tile to show the full first and latest user
 prompts from ACC console history above the usual details. When there is one
 prompt, it appears once. A smaller grey line separates two displayed prompts.
