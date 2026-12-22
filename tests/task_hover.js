@@ -239,10 +239,18 @@ const documents = {
         'acc-exact': {worktree_unpushed: 7, review_worktrees: ['/task']},
     }},
 };
+const pendingReads = [];
+let deferReads = false;
 button._file = {get_parent: () => ({get_child: name => ({
-    load_contents_async: (_, done) => done({
-        load_contents_finish: () => [true, new TextEncoder().encode(JSON.stringify(documents[name]))],
-    }, {}),
+    load_contents_async: (_, done) => {
+        const finish = () => done({
+            load_contents_finish: () => [true, new TextEncoder().encode(JSON.stringify(documents[name]))],
+        }, {});
+        if (deferReads)
+            pendingReads.push(finish);
+        else
+            finish();
+    },
 })})};
 cell.hover = true;
 for (const [summary, expected] of [
@@ -256,6 +264,28 @@ for (const [summary, expected] of [
     const detailRows = button._taskHoverItem._amsTitle.get_parent().get_parent().children;
     check(detailRows.at(-1).text === expected, `window review should show ${expected}`);
 }
+deferReads = true;
+const hoverStats = () => button._taskHoverItem._amsTitle.get_parent().get_parent().children.at(-1).text;
+documents['session_review_stats.json']['acc-exact'] = {paths: ['/task'], commits: 2};
+button._syncTaskHover(cell, registered, provider, 3);
+pendingReads.shift()();
+pendingReads.shift()();
+check(hoverStats() === '↑7 · 2 unreviewed commits', 'complete delayed hover');
+documents['session_review_stats.json']['acc-exact'].commits = 0;
+button._syncTaskHover(cell, registered, provider, 3);
+check(hoverStats() === '↑7 · 2 unreviewed commits', 'refresh must not collapse the stats row');
+pendingReads.shift()();
+check(hoverStats() === '↑7 · 2 unreviewed commits', 'refresh must not flash an arrow alone');
+pendingReads.shift()();
+check(hoverStats() === '↑7 · 0 unreviewed commits', 'replace totals together after review');
+button._syncTaskHover(cell, registered, provider, 3);
+pendingReads.shift()();
+button._syncTaskHover(cell, {...registered, tmux_name: 'acc-other'}, provider, 3);
+check(!hoverStats(), 'a different terminal never inherits the prior totals');
+pendingReads.shift()();
+check(!hoverStats(), 'a late review result cannot populate a different terminal');
+pendingReads.shift()();
+check(hoverStats() === '↑99', 'new terminal displays its own count');
 button._file = previousFile;
 check(actions.size === 1, 'a registered hover owns one accelerator handler');
 const trigger = shortcut => actions.get('accelerator-activated')(display, accelerators.get(shortcut));

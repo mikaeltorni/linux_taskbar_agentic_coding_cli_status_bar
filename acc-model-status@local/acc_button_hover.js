@@ -29,7 +29,7 @@ import {buildPromptBody} from './acc_prompt_images.js';
 import {promptPreviewHeld} from './acc_super_prompt.js';
 
 /** Load a tracker document without blocking the Shell on disk access.
- * Parameters: file - tracker file; consume - callback for a decoded document.
+ * Parameters: file - tracker file; consume - callback for a decoded document or null.
  * Returns: undefined.
  */
 function readHoverDocument(file, consume) {
@@ -42,10 +42,9 @@ function readHoverDocument(file, consume) {
                 data = JSON.parse(new TextDecoder().decode(bytes));
         } catch {
             // The tracker can be absent or restarting.
-            return;
+            data = null;
         }
-        if (data)
-            consume(data);
+        consume(data ?? null);
     });
     print(undefined);
 }
@@ -56,31 +55,51 @@ function readHoverDocument(file, consume) {
  */
 function showHoverStats(button, item, name) {
     print(`button=${button} item=${item} name=${name}`);
+    const popup = button._taskHoverPopup;
+    const previous = popup._amsStatsName === name ? popup._amsStatsText : '';
+    let label;
+    const display = text => {
+        if (!label && text) {
+            label = new St.Label({style_class: 'ams-agent-origin', text});
+            item._amsTitle.get_parent().get_parent().add_child(label);
+        } else if (label && label.text !== text) {
+            label.text = text;
+            label.visible = Boolean(text);
+        }
+    };
+    display(previous);
+
+    // Rebuilding the detail row must not shrink the popup between file reads.
+    const parts = [];
+    const publish = () => {
+        if (button._taskHoverItem !== item)
+            return;
+        const text = parts.join(' · ');
+        popup._amsStatsName = name;
+        popup._amsStatsText = text;
+        display(text);
+    };
     const directory = button._file.get_parent();
     readHoverDocument(directory.get_child('agent_status_snapshot.json'), snapshot => {
-        const row = snapshot.by_tmux?.[name];
-        if (button._taskHoverItem !== item || !row)
+        if (button._taskHoverItem !== item)
             return;
-        const parts = [];
-        if (Number.isSafeInteger(row.worktree_unpushed))
+        const row = snapshot?.by_tmux?.[name];
+        if (Number.isSafeInteger(row?.worktree_unpushed))
             parts.push(`↑${row.worktree_unpushed}`);
-        const label = new St.Label({style_class: 'ams-agent-origin', text: parts.join(' · '),
-            visible: parts.length > 0});
-        item._amsTitle.get_parent().get_parent().add_child(label);
-        const paths = row.review_worktrees;
-        if (!Array.isArray(paths) || !paths.length)
+        const paths = row?.review_worktrees;
+        if (!Array.isArray(paths) || !paths.length) {
+            publish();
             return;
+        }
         readHoverDocument(directory.get_child('session_review_stats.json'), summaries => {
-            const stats = summaries[name];
-            if (button._taskHoverItem !== item || !Number.isSafeInteger(stats?.commits) ||
-                !Array.isArray(stats.paths) || paths.length !== stats.paths.length ||
-                !paths.every((path, index) => path === stats.paths[index]))
-                return;
-            parts.push(`${stats.commits} unreviewed commit${stats.commits === 1 ? '' : 's'}`);
-            if (Number.isSafeInteger(stats.additions) && Number.isSafeInteger(stats.deletions))
-                parts.push(`+${stats.additions} -${stats.deletions}`);
-            label.text = parts.join(' · ');
-            label.visible = true;
+            const stats = summaries?.[name];
+            if (Number.isSafeInteger(stats?.commits) && Array.isArray(stats.paths) &&
+                paths.length === stats.paths.length && paths.every((path, index) => path === stats.paths[index])) {
+                parts.push(`${stats.commits} unreviewed commit${stats.commits === 1 ? '' : 's'}`);
+                if (Number.isSafeInteger(stats.additions) && Number.isSafeInteger(stats.deletions))
+                    parts.push(`+${stats.additions} -${stats.deletions}`);
+            }
+            publish();
         });
     });
     print(undefined);
