@@ -25,6 +25,7 @@ import {AccModelStatusButton} from './acc_button.js';
 import {STATE_DIR_ENV, TASK_HOVER_LEAVE_DELAY_MS, TASK_HOVER_TARGET_REFRESH_US} from './acc_constants.js';
 import {failedJobs, queuedReview} from './acc_guide.js';
 import {taskPromptExcerpt} from './acc_progress.js';
+import {promptPreviewHeld} from './acc_super_prompt.js';
 
     /** Show the task preview or bind the inline recovery row as the rename target.
      * Parameters: this - status button; cell - hovered task actor; agent - current task;
@@ -196,8 +197,7 @@ AccModelStatusButton.prototype._watchTaskPrompt = function (cell, sessionId) {
                 this._publishTaskHotkeyTarget();
             }
             const [, , modifiers] = global.get_pointer();
-            const superMask = Clutter.ModifierType.MOD4_MASK | Clutter.ModifierType.SUPER_MASK;
-            const held = this._taskHoverPointerActive() && !this.menu.isOpen && Boolean(modifiers & superMask);
+            const held = this._taskHoverPointerActive() && !this.menu.isOpen && promptPreviewHeld(modifiers);
             if (preview.held !== held)
                 this._syncTaskPrompt(preview, held);
             return GLib.SOURCE_CONTINUE;
@@ -209,8 +209,8 @@ AccModelStatusButton.prototype._watchTaskPrompt = function (cell, sessionId) {
         print(undefined);
 };
 
-    /** Update the prompt preview when Super is pressed or released.
-     * Parameters: this - status button; preview - current hover's prompt state; held - whether Super is down.
+    /** Update the prompt preview when Super or Shift changes.
+     * Parameters: this - status button; preview - current hover's prompt state; held - whether Super is down without Shift.
      * Returns: undefined.
      */
 AccModelStatusButton.prototype._syncTaskPrompt = function (preview, held) {

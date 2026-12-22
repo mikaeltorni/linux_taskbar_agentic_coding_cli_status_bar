@@ -134,7 +134,7 @@ const main = {
     popModal: grab => grabs.delete(grab),
     notifyError: (title, error) => errors.push([title, error]),
 };
-const clutter = {ModifierType: {MOD4_MASK: 64, SUPER_MASK: 1 << 26, MOD1_MASK: 8}, ActorAlign: {CENTER: 0}, GrabState: {KEYBOARD: 2},
+const clutter = {ModifierType: {SHIFT_MASK: 1, MOD4_MASK: 64, SUPER_MASK: 1 << 26, MOD1_MASK: 8}, ActorAlign: {CENTER: 0}, GrabState: {KEYBOARD: 2},
     EventType: {KEY_PRESS: 1, BUTTON_PRESS: 2}, KEY_Escape: 27, KEY_Return: 13,
     KEY_KP_Enter: 14, KEY_1: 49, KEY_2: 50, KEY_3: 51, KEY_4: 52, KEY_5: 53,
     KEY_6: 54, KEY_7: 55, KEY_8: 56, KEY_9: 57, EVENT_STOP: true, EVENT_PROPAGATE: false};
@@ -450,6 +450,16 @@ tick();
 reply(history.at(-1), [fullPrompt]);
 const onePrompt = popups.at(-1).child.children[0].child.children;
 check(onePrompt.length === 1 && onePrompt[0].text === fullPrompt, 'a one-prompt session shows its full text once');
+const historyBeforeShift = history.length;
+modifiers = clutter.ModifierType.MOD4_MASK | clutter.ModifierType.SHIFT_MASK;
+tick();
+check(!button._taskPromptPreview.held, 'adding Shift hides the prompt preview');
+modifiers = clutter.ModifierType.SUPER_MASK | clutter.ModifierType.SHIFT_MASK;
+tick();
+check(history.length === historyBeforeShift, 'Super with Shift never requests prompt history');
+modifiers = clutter.ModifierType.MOD4_MASK;
+tick();
+check(history.length === historyBeforeShift + 1, 'releasing Shift restores the Super preview');
 button._hideTaskHover();
 check(timers.size === 0, 'leaving the tile removes its modifier poll');
 modifiers = 0;
