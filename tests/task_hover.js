@@ -233,7 +233,6 @@ const previousFile = button._file;
 const documents = {
     'session_review_stats.json': {
         'acc-other': {paths: ['/task'], commits: 99},
-        'acc-exact': {paths: ['/task'], commits: 3},
     },
     'agent_status_snapshot.json': {by_tmux: {
         'acc-other': {worktree_unpushed: 99},
@@ -246,13 +245,17 @@ button._file = {get_parent: () => ({get_child: name => ({
     }, {}),
 })})};
 cell.hover = true;
-button._syncTaskHover(cell, registered, provider, 3);
-const detailRows = button._taskHoverItem._amsTitle.get_parent().get_parent().children;
-check(detailRows.at(-1).text === '↑7 · 3 unreviewed commits', 'hover shows this terminal’s review');
-documents['session_review_stats.json']['acc-exact'].paths = ['/previous'];
-button._syncTaskHover(cell, registered, provider, 3);
-check(button._taskHoverItem._amsTitle.get_parent().get_parent().children.at(-1).text === '↑7',
-    'stale checkout totals stay hidden');
+for (const [summary, expected] of [
+    [{paths: ['/task'], commits: 3, additions: 42, deletions: 8}, '↑7 · 3 unreviewed commits · +42 -8'],
+    [{paths: ['/task'], commits: 1}, '↑7 · 1 unreviewed commit'],
+    [{paths: ['/task'], commits: 0, additions: 0, deletions: 0}, '↑7 · 0 unreviewed commits · +0 -0'],
+    [{paths: ['/previous'], commits: 5, additions: 9, deletions: 1}, '↑7'],
+]) {
+    documents['session_review_stats.json']['acc-exact'] = summary;
+    button._syncTaskHover(cell, registered, provider, 3);
+    const detailRows = button._taskHoverItem._amsTitle.get_parent().get_parent().children;
+    check(detailRows.at(-1).text === expected, `window review should show ${expected}`);
+}
 button._file = previousFile;
 check(actions.size === 1, 'a registered hover owns one accelerator handler');
 const trigger = shortcut => actions.get('accelerator-activated')(display, accelerators.get(shortcut));

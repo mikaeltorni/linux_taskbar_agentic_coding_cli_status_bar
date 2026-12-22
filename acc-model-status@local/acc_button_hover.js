@@ -50,7 +50,7 @@ function readHoverDocument(file, consume) {
     print(undefined);
 }
 
-/** Show outgoing and pending review commits for the exact terminal while its detail row is current.
+/** Show outgoing commits, pending reviews and their line totals for the exact terminal while its detail row is current.
  * Parameters: button - hover owner; item - displayed row; name - ACC tmux name.
  * Returns: undefined.
  */
@@ -77,6 +77,8 @@ function showHoverStats(button, item, name) {
                 !paths.every((path, index) => path === stats.paths[index]))
                 return;
             parts.push(`${stats.commits} unreviewed commit${stats.commits === 1 ? '' : 's'}`);
+            if (Number.isSafeInteger(stats.additions) && Number.isSafeInteger(stats.deletions))
+                parts.push(`+${stats.additions} -${stats.deletions}`);
             label.text = parts.join(' · ');
             label.visible = true;
         });
