@@ -25,7 +25,8 @@ import {setStatusMenuActionMode} from './acc_completion.js';
 import {CHIP_TOTAL_COLOR, RATE_HISTORY_FILENAME, STALE_SECONDS, UNREAD_FILENAME} from './acc_constants.js';
 import {agentPhaseBadgeColor, agentPhaseBadgeText, codexInstanceLabel, combinedRateSamples, formatUnifiedPanelRateText, panelHarnessRateRows, unifiedPanelRateTotals} from './acc_format.js';
 import {payloadFile, rateChipColor, readPayload, readRateHistory, readUnreadStates, recordRateSamples, saveRateHistory, saveUnreadStates} from './acc_payload.js';
-import {buildTaskProgressLayer, panelAgentRuntimeColor, panelAgentRuntimeText, panelLogoFlashOpacity, panelProgressGoalActive, panelProgressHostOpacity, taskEstimateText, taskSegmentFlashStyle, updateTaskProgress} from './acc_progress.js';
+import {panelAgentRuntimeColor, panelAgentRuntimeText, panelLogoFlashOpacity, panelProgressGoalActive, panelProgressHostOpacity, taskEstimateText, taskSegmentFlashStyle} from './acc_progress.js';
+import {buildTaskProgressLayer, updateTaskProgress} from './acc_task_layer.js';
 import {buildMonitorSeparator} from './acc_separators.js';
 import {ageSeconds, groupWorkspaceEntries, monitorSortValue, readPermanentWindowIds, readWindowDisplayIds, scopePayloadToWindows, unreadCompletionCount, withPermanentWindowIds, withWindowDisplayIds, workspaceAttentionCounts} from './acc_windows.js';
 
