@@ -12,7 +12,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {STATE_DIR_ENV} from './acc_constants.js';
 import {guideAgent} from './acc_guide.js';
-import {taskPromptExcerpt} from './acc_progress.js';
+import {taskPromptExcerpt} from './acc_task_layer.js';
 import {buildPromptBody} from './acc_prompt_images.js';
 
 // Short delay so quick Super taps and Super+key shortcuts do not flash the card.

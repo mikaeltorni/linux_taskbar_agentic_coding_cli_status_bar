@@ -25,7 +25,8 @@ import {AccModelStatusButton} from './acc_button.js';
 import {FALLBACK_ICON, HIDDEN_PANEL_FILENAME} from './acc_constants.js';
 import {agentPhaseBadgeText, harnessRateLines} from './acc_format.js';
 import {panelEntryKey, readHiddenPanelTasks} from './acc_payload.js';
-import {exhaustedCodexAccounts, panelAgentAwaitingAnswer, panelAgentEstimateText, panelAgentRuntimeColor, panelAgentRuntimeText, panelInstanceNumbers, panelLaunchWaitSeconds, panelLogoFlashOpacity, panelProgressHostOpacity, panelProgressUnderway, panelWorkspaceColor, readPanelQuotaSnapshot, updateTaskProgress} from './acc_progress.js';
+import {exhaustedCodexAccounts, panelAgentAwaitingAnswer, panelAgentEstimateText, panelAgentRuntimeColor, panelAgentRuntimeText, panelInstanceNumbers, panelLaunchWaitSeconds, panelLogoFlashOpacity, panelProgressHostOpacity, panelProgressUnderway, panelWorkspaceColor, readPanelQuotaSnapshot} from './acc_progress.js';
+import {updateTaskProgress} from './acc_task_layer.js';
 import {buildPanelMonitorSeparator, buildPanelWorkspaceSeparator} from './acc_separators.js';
 import {filterAgentEntriesForQuery, groupWorkspaceEntries, monitorSortValue, workspaceSortValue} from './acc_windows.js';
 

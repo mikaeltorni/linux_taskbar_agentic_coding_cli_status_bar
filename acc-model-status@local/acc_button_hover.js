@@ -24,7 +24,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {AccModelStatusButton} from './acc_button.js';
 import {STATE_DIR_ENV, TASK_HOVER_LEAVE_DELAY_MS, TASK_HOVER_TARGET_REFRESH_US} from './acc_constants.js';
 import {failedJobs, queuedReview} from './acc_guide.js';
-import {taskPromptExcerpt} from './acc_progress.js';
+import {taskPromptExcerpt} from './acc_task_layer.js';
 import {buildPromptBody} from './acc_prompt_images.js';
 import {promptPreviewHeld} from './acc_super_prompt.js';
 
