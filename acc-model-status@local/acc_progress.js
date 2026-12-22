@@ -709,15 +709,17 @@ function taskProgressRectangles(agent, width) {
     print(`agent=${agent} width=${width}`);
     const phases = ['Investigate', 'Plan', 'Establish worktree', 'Write code', 'Write documentation'];
     const palette = ['151, 196, 111', '92, 168, 255', '174, 129, 255', '55, 211, 190', '238, 171, 87'];
-    const segments = agent.workflow?.segments;
+    const statuses = ['complete', 'in_progress', 'pending', 'skipped'];
+    const segments = agent?.workflow?.segments;
     if (!Array.isArray(segments) || !segments.length || !Number.isFinite(width) || width <= 0 ||
         segments.some(s => !s || !phases.includes(s.phase) ||
-            !['complete', 'in_progress', 'pending', 'skipped'].includes(s.status))) {
+            !statuses.includes(s.status))) {
         print([]);
         return [];
     }
     width = Math.floor(width);
-    let gaps = segments.slice(1).map((s, i) => s.phase === segments[i].phase ? 2 : 7);
+    let gaps = segments.slice(1).map((s, i) =>
+        s.phase === segments[i].phase && s.feature === segments[i].feature ? 2 : 7);
     const count = segments.length;
     if (width < count * 3 + gaps.reduce((a, b) => a + b, 0))
         gaps = gaps.map(gap => Math.min(1, gap));
@@ -732,10 +734,21 @@ function taskProgressRectangles(agent, width) {
         // Every step keeps its phase color in every status; only the active
         // step flashes toward white, never to another hue.
         const color = palette[phases.indexOf(segment.phase)];
-        const active = segment.status === 'in_progress';
-        const alpha = active || segment.status === 'complete' ? 0.24 : 0.12;
-        if (right > x)
-            rects.push({x, width: right - x, color, alpha, active});
+        const size = right - x;
+        // ACC consolidates a feature's 3.1/3.2/3.3 steps into one block.
+        const steps = Object.keys(segment.steps || {}).sort().map(key => segment.steps[key]);
+        const split = steps.length > 1 && size >= steps.length && steps.every(s => statuses.includes(s));
+        const parts = split ? steps : [segment.status];
+        const gap = split ? Math.min(2, Math.floor((size - parts.length) / (parts.length - 1))) : 0;
+        const fill = size - gap * (parts.length - 1);
+        parts.forEach((status, part) => {
+            const start = Math.floor(fill * part / parts.length);
+            const end = Math.floor(fill * (part + 1) / parts.length);
+            const active = status === 'in_progress';
+            const alpha = active || status === 'complete' ? 0.24 : 0.12;
+            if (end > start)
+                rects.push({x: x + start + gap * part, width: end - start, color, alpha, active});
+        });
         inset += gaps[i] || 0;
     });
     print(JSON.stringify(rects));

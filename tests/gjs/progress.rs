@@ -120,6 +120,48 @@ print(JSON.stringify({before, resized, done, read, resumed, missingHidden: !widg
 }
 
 #[test]
+/// Split each Write code block into its published 3.1/3.2/3.3 steps.
+/// Parameters: none.
+/// Returns: unit after asserting step geometry, status and fallbacks.
+pub fn model_status_code_steps_split_task_background() {
+    println!("parameters=none");
+    let source = extension_source("acc-model-status@local");
+    let js = run_gjs(
+        &[extract_function(&source, "taskProgressRectangles")],
+        r#"
+const code = (feature, a, b, c, status) => ({phase: 'Write code', status, feature,
+    steps: {'3.1': a, '3.2': b, '3.3': c}});
+const draw = (segments, width) => taskProgressRectangles({workflow: {segments}}, width);
+const rects = draw([{phase: 'Plan', status: 'complete'},
+    code('one', 'complete', 'complete', 'complete', 'complete'),
+    code('two', 'complete', 'in_progress', 'pending', 'in_progress')], 314);
+const bad = draw([{phase: 'Write code', status: 'complete', steps: {'3.1': 'bad', '3.2': 'complete'}}], 100);
+const bounded = [1, 2, 3, 5, 9, 20, 81].every(width => {
+    const rs = draw([code('one', 'complete', 'pending', 'pending', 'in_progress'),
+        code('two', 'pending', 'pending', 'pending', 'pending')], width);
+    return rs.length && rs.every((r, i) => r.width > 0 && r.x >= 0 && r.x + r.width <= width &&
+        (!i || rs[i - 1].x + rs[i - 1].width <= r.x));
+});
+print(JSON.stringify({x: rects.map(r => r.x), width: rects.map(r => r.width),
+    teal: rects.slice(1).every(r => r.color === '55, 211, 190'),
+    alpha: rects.map(r => r.alpha), active: rects.map(r => r.active), bad: bad.length, bounded}));
+"#,
+    );
+    assert_eq!(
+        js,
+        serde_json::json!({
+            "x": [0, 107, 141, 175, 214, 248, 282],
+            "width": [100, 32, 32, 32, 32, 32, 32],
+            "teal": true,
+            "alpha": [0.24, 0.24, 0.24, 0.24, 0.24, 0.24, 0.12],
+            "active": [false, false, false, false, false, true, false],
+            "bad": 1, "bounded": true
+        })
+    );
+    println!("()");
+}
+
+#[test]
 /// Render measured investigation and the remaining taskbar workflow phases.
 /// Parameters: none.
 /// Returns: unit after asserting segment colors, gaps and bounds.
