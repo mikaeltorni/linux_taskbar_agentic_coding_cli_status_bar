@@ -7,13 +7,13 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {STATE_DIR_ENV} from './acc_constants.js';
 import {guideAgent} from './acc_guide.js';
 import {taskPromptExcerpt} from './acc_progress.js';
+import {buildPromptBody} from './acc_prompt_images.js';
 
 // Short delay so quick Super taps and Super+key shortcuts do not flash the card.
 const SUPER_PROMPT_DELAY_MS = 150;
@@ -42,36 +42,33 @@ function focusedWindowActor() {
 }
 
 
+/** Decide whether a card has images to click.
+ * Parameters: excerpt - prompt excerpt.
+ * Returns: true when either prompt has images.
+ */
+function excerptHasImages(excerpt) {
+    print('excerpt=[redacted]');
+    const result = excerpt.firstImages.length + excerpt.latestImages.length > 0;
+    print(result);
+    return result;
+}
+
+
 /** Build the scrollable prompt card.
  * Parameters: excerpt - first/latest prompts and skipped count; area - monitor work area.
  * Returns: St.ScrollView card.
  */
 function buildPromptCard(excerpt, area) {
-    const body = new St.BoxLayout({vertical: true});
-    const addPrompt = text => {
-        const label = new St.Label({text});
-        label.clutter_text.line_wrap = true;
-        label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
-        label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
-        body.add_child(label);
-    };
-    addPrompt(excerpt.first);
-    if (excerpt.latest !== null) {
-        body.add_child(new St.Label({
-            text: excerpt.skipped ? `... ${excerpt.skipped} ...` : '...',
-            style_class: 'ams-task-hover-prompt-separator',
-        }));
-        addPrompt(excerpt.latest);
-    }
+    const width = Math.min(780, Math.floor(area.width * 0.8));
     const card = new St.ScrollView({
         style_class: 'ams-task-hover-content ams-task-hover-prompt',
         hscrollbar_policy: St.PolicyType.NEVER,
         vscrollbar_policy: St.PolicyType.AUTOMATIC,
-        width: Math.min(780, Math.floor(area.width * 0.8)),
+        width,
         style: `max-height: ${Math.floor(area.height * 0.6)}px;`,
-        reactive: false,
+        reactive: excerptHasImages(excerpt),
     });
-    card.set_child(body);
+    card.set_child(buildPromptBody(excerpt, width));
     return card;
 }
 
@@ -153,7 +150,8 @@ class SuperPromptPreview {
                     const [, stdout] = process.communicate_utf8_finish(result);
                     if (!process.get_successful())
                         return;
-                    const excerpt = taskPromptExcerpt(JSON.parse(stdout).prompts);
+                    const history = JSON.parse(stdout);
+                    const excerpt = taskPromptExcerpt(history.prompts, history.prompt_images);
                     // Keep the object when unchanged so a visible card is not rebuilt.
                     if (excerpt && JSON.stringify(excerpt) !== JSON.stringify(this._excerpts.get(sessionId)))
                         this._excerpts.set(sessionId, excerpt);
@@ -179,7 +177,8 @@ class SuperPromptPreview {
         const card = buildPromptCard(excerpt, area);
         this._card = card;
         this._shown = excerpt;
-        Main.layoutManager.addTopChrome(card, {affectsInputRegion: false});
+        // Text-only cards let clicks through; image cards must receive them.
+        Main.layoutManager.addTopChrome(card, {affectsInputRegion: excerptHasImages(excerpt)});
         const frame = win.get_frame_rect();
         const [, natHeight] = card.get_preferred_height(card.width);
         const height = Math.min(natHeight, Math.floor(area.height * 0.6));

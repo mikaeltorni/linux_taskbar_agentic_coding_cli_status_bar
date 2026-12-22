@@ -18,7 +18,7 @@ printf '%s\n' '{"uuid":"super-test@local","name":"t","description":"t","shell-ve
 cat > "$HOME/.local/bin/agent-command-center" <<'BASH'
 #!/usr/bin/env bash
 sleep .45
-printf '{"prompts":["first %s","%s"]}\n' "$3" "$(cat "$TMPDIR/latest-$3")"
+printf '{"prompts":["first %s","%s"],"prompt_images":%s}\n' "$3" "$(cat "$TMPDIR/latest-$3")" "$(cat "$TMPDIR/images" 2>/dev/null || echo "[]")"
 BASH
 chmod +x "$HOME/.local/bin/agent-command-center"
 echo alpha-one > "$TMPDIR/latest-A"
@@ -64,6 +64,12 @@ export default class SuperTest {
             const cards = Main.layoutManager.uiGroup.get_children().filter(actor =>
                 actor.mapped && actor instanceof St.ScrollView && actor.has_style_class_name('ams-task-hover-prompt'));
             GLib.file_set_contents(`${GLib.getenv('TMPDIR')}/card`, cards.map(cardText).join('|'));
+            const findImage = actor => actor.has_style_class_name?.('ams-prompt-image')
+                ? actor : actor.get_children().map(findImage).find(Boolean);
+            const image = cards.map(findImage).find(Boolean);
+            const [imageX, imageY] = image?.get_transformed_position() ?? [0, 0];
+            GLib.file_set_contents(`${GLib.getenv('TMPDIR')}/image`, image
+                ? `${Math.round(imageX + image.width / 2)} ${Math.round(imageY + image.height / 2)} ${image.width}x${image.height}` : '');
             GLib.file_set_contents(`${GLib.getenv('TMPDIR')}/focus`, global.display.focus_window?.title ?? '');
             return GLib.SOURCE_CONTINUE;
         });
@@ -166,6 +172,54 @@ expect_card 'adding right Shift hides a visible card' ''
 xdotool keyup Shift_R; sleep .4
 expect_card 'releasing Shift restores the card' alpha-two
 xdotool keyup Super_L; sleep .2
+# A prompt image is drawn in the card and a click opens it in the default viewer.
+mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME"
+printf '#!/bin/sh\nprintf %%s "$1" > "%s/opened"\n' "$TMPDIR" > "$TMPDIR/viewer"
+chmod +x "$TMPDIR/viewer"
+printf '[Desktop Entry]\nType=Application\nName=Viewer\nExec=%s %%f\nMimeType=image/png;\n' "$TMPDIR/viewer" \
+  > "$XDG_DATA_HOME/applications/viewer.desktop"
+printf '[Default Applications]\nimage/png=viewer.desktop\n' > "$XDG_CONFIG_HOME/mimeapps.list"
+python3 - "$TMPDIR/shot.png" <<'PY'
+import sys
+import gi
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf
+pixels = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 800, 400)
+pixels.fill(0xFF00FFFF)
+pixels.savev(sys.argv[1], "png", [], [])
+PY
+printf '[["%s", "%s/gone.png"], []]' "$TMPDIR/shot.png" "$TMPDIR" > "$TMPDIR/images"
+xdotool search --name '^Other$' windowactivate; wait_focus Other
+xdotool search --name '^A$' windowactivate; wait_focus A; sleep 1
+xdotool keydown Super_L; sleep 1
+read -r image_x image_y image_size < "$TMPDIR/image" || true
+if [[ ${image_size:-} =~ ^([0-9]+)x([0-9]+)$ ]] && (( BASH_REMATCH[1] - 2 * BASH_REMATCH[2] <= 2 && 2 * BASH_REMATCH[2] - BASH_REMATCH[1] <= 2 )); then
+  echo "ok: the card shows the image undistorted at $image_size"
+else
+  echo "FAIL: the card shows no image: ${image_size:-none}"; failures=$((failures + 1))
+fi
+python3 - "$image_x" "$image_y" "$TMPDIR/screen.png" <<'PY' || failures=$((failures + 1))
+import sys
+import gi
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk
+root = Gdk.get_default_root_window()
+shot = Gdk.pixbuf_get_from_window(root, 0, 0, root.get_width(), root.get_height())
+shot.savev(sys.argv[3], "png", [], [])
+x, y = int(sys.argv[1] or 0), int(sys.argv[2] or 0)
+start = y * shot.get_rowstride() + x * shot.get_n_channels()
+drawn = shot.get_pixels()[start:start + 3] == b"\xff\x00\xff"
+print("ok: the image is drawn" if drawn else "FAIL: the image is not drawn")
+sys.exit(not drawn)
+PY
+xdotool mousemove "${image_x:-0}" "${image_y:-0}"; sleep .2; xdotool click 1; sleep 1
+xdotool keyup Super_L; sleep .3
+if [[ $(cat "$TMPDIR/opened" 2>/dev/null) == "$TMPDIR/shot.png" ]]; then
+  echo "ok: clicking the image opens it"
+else
+  echo "FAIL: clicking the image did not open it"; failures=$((failures + 1))
+fi
+expect_card "the image card hides on release" ''
 if grep -n 'JS ERROR' "$TMPDIR/shell.log"; then failures=$((failures + 1)); fi
 echo "failures=$failures"
 (( failures == 0 ))

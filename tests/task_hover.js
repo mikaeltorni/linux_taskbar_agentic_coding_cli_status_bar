@@ -97,6 +97,10 @@ class Label {
     remove_style_class_name = name => { this.classes.delete(name); };
     destroy = () => { this.destroyed = true; if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); };
 }
+class ImageButton extends Label {
+    signals = {};
+    connect = (signal, callback) => { this.signals[signal] = callback; return signal; };
+}
 let action = 0, focused = null, exitOk = true;
 const display = {
     grab_accelerator: key => { accelerators.set(key, ++action); return action; },
@@ -162,8 +166,9 @@ const spawn = {SubprocessFlags: {STDOUT_PIPE: 4, STDOUT_SILENCE: 8, STDERR_PIPE:
 const [Button, scopePayloadToWindows, readWindowDisplayIds, shortcutGuide, Guide] = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'print',
     'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', 'Pango', `${source}\nreturn [AccModelStatusButton, scopePayloadToWindows, readWindowDisplayIds, shortcutGuide, AccModelStatusExtension];`)(
     {registerClass: value => value}, {Button: class {}}, class {},
-    {BoxPointer: Pointer, PopupAnimation: {NONE: 0}}, {Side: {BOTTOM: 3}, Entry, BoxLayout: Stack, ScrollView: Scroll, Label, PolicyType: {NEVER: 0, AUTOMATIC: 1}}, main, print,
-    {stage, display, get_window_actors: () => [...stage.windows], get_pointer: () => [0, 0, modifiers]}, {KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}, external_binding_name_for_action: String},
+    {BoxPointer: Pointer, PopupAnimation: {NONE: 0}}, {Side: {BOTTOM: 3}, Entry, BoxLayout: Stack, ScrollView: Scroll, Label, Button: ImageButton,
+        ThemeContext: {get_for_stage: () => ({scale_factor: 1})}, PolicyType: {NEVER: 0, AUTOMATIC: 1}}, main, print,
+    {stage, display, create_app_launch_context: () => null, get_window_actors: () => [...stage.windows], get_pointer: () => [0, 0, modifiers]}, {KeyBindingFlags: {IGNORE_AUTOREPEAT: 16}, external_binding_name_for_action: String},
     {ActionMode: {NONE: 0, NORMAL: 1, POPUP: 128}}, clutter, spawn, glib, {WrapMode: {WORD_CHAR: 2}, EllipsizeMode: {NONE: 0}});
 const button = new Button();
 button.menu = {isOpen: false};
@@ -396,10 +401,10 @@ check(actions.size === 0, 'leaving the recovery row releases the rename accelera
 // Exercise entry, modifier transitions, history responses and session replacement.
 const fullPrompt = 'First line with <markup> and    spacing\n' + 'Long second line '.repeat(200) + 'END';
 const tick = runTimers;
-const reply = (request, prompts) => request.complete({
+const reply = (request, prompts, images) => request.complete({
     get_successful: () => true,
     communicate_utf8_finish: () => [true, JSON.stringify({
-        prompts, turns: [{role: 'agent', text: 'Assistant reply'}],
+        prompts, prompt_images: images, turns: [{role: 'agent', text: 'Assistant reply'}],
     })],
 }, {});
 const first = {...cell, hover: true};
@@ -460,6 +465,21 @@ check(history.length === historyBeforeShift, 'Super with Shift never requests pr
 modifiers = clutter.ModifierType.MOD4_MASK;
 tick();
 check(history.length === historyBeforeShift + 1, 'releasing Shift restores the Super preview');
+// Images follow their own prompt, and a click opens the file; missing files are skipped.
+const openedImages = [];
+globalThis.GdkPixbuf = {Pixbuf: {get_file_info: path => path === '/gone.png' ? [null, 0, 0] : [{}, 800, 400]}};
+spawn.File = {new_for_path: path => ({get_uri: () => `file://${path}`, read_async: () => {}})};
+spawn.AppInfo = {launch_default_for_uri_async: uri => openedImages.push(uri)};
+modifiers = 0;
+tick();
+modifiers = clutter.ModifierType.MOD4_MASK;
+tick();
+reply(history.at(-1), ['Look', 'Middle', 'Again'], [['/a.png', '/gone.png'], ['/middle.png'], ['/b.png']]);
+const imageRows = popups.at(-1).child.children[0].child.children;
+check(imageRows.length === 5 && imageRows[1].children.length === 1 && imageRows[4].children.length === 1,
+    'each end prompt shows only its own readable images');
+imageRows[4].children[0].signals.clicked();
+check(openedImages.join() === 'file:///b.png', 'clicking a tile preview image opens it');
 button._hideTaskHover();
 check(timers.size === 0, 'leaving the tile removes its modifier poll');
 modifiers = 0;

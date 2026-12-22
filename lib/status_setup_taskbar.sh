@@ -33,6 +33,7 @@ ACS_MODEL_STATUS_FILES=(
   "acc_progress.js"
   "acc_separators.js"
   "acc_shortcuts.js"
+  "acc_prompt_images.js"
   "acc_super_prompt.js"
   "acc_windows.js"
   "harbor.js"

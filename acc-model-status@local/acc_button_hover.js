@@ -25,6 +25,7 @@ import {AccModelStatusButton} from './acc_button.js';
 import {STATE_DIR_ENV, TASK_HOVER_LEAVE_DELAY_MS, TASK_HOVER_TARGET_REFRESH_US} from './acc_constants.js';
 import {failedJobs, queuedReview} from './acc_guide.js';
 import {taskPromptExcerpt} from './acc_progress.js';
+import {buildPromptBody} from './acc_prompt_images.js';
 import {promptPreviewHeld} from './acc_super_prompt.js';
 
     /** Show the task preview or bind the inline recovery row as the rename target.
@@ -242,7 +243,8 @@ AccModelStatusButton.prototype._loadTaskPrompt = function (preview) {
                     const [, stdout] = process.communicate_utf8_finish(result);
                     if (process.get_successful() && this._taskPromptPreview === preview &&
                         preview.request === request && this._taskHoverPointerActive()) {
-                        const excerpt = taskPromptExcerpt(JSON.parse(stdout).prompts);
+                        const history = JSON.parse(stdout);
+                        const excerpt = taskPromptExcerpt(history.prompts, history.prompt_images);
                         if (excerpt)
                             this._showTaskPrompt(preview, excerpt);
                     }
@@ -263,32 +265,17 @@ AccModelStatusButton.prototype._loadTaskPrompt = function (preview) {
 AccModelStatusButton.prototype._showTaskPrompt = function (preview, excerpt) {
         // Prompt content is private history. Keep it out of the Shell journal.
         print(`this=${this} preview=${preview} skipped=${excerpt.skipped}`);
-        const promptBody = new St.BoxLayout({vertical: true});
-        const addPrompt = text => {
-            const label = new St.Label({text});
-            label.clutter_text.line_wrap = true;
-            label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
-            label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
-            promptBody.add_child(label);
-        };
-        addPrompt(excerpt.first);
-        if (excerpt.latest !== null) {
-            promptBody.add_child(new St.Label({
-                text: excerpt.skipped ? `... ${excerpt.skipped} ...` : '...',
-                style_class: 'ams-task-hover-prompt-separator',
-            }));
-            addPrompt(excerpt.latest);
-        }
         const monitor = Main.layoutManager.findMonitorForActor(preview.cell) || Main.layoutManager.primaryMonitor;
         const area = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
+        const width = Math.min(780, Math.floor(area.width * 0.8));
         const scroll = new St.ScrollView({
             style_class: 'ams-task-hover-content ams-task-hover-prompt',
             hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
-            width: Math.min(780, Math.floor(area.width * 0.8)),
+            width,
             style: `max-height: ${Math.floor(area.height * 0.6)}px;`,
         });
-        scroll.set_child(promptBody);
+        scroll.set_child(buildPromptBody(excerpt, width));
         preview.scroll = scroll;
         if (this._taskHoverPopup)
             this._taskHoverPopup.bin.get_child().insert_child_at_index(scroll, 0);
