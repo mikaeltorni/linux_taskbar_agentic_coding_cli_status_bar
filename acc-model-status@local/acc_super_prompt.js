@@ -20,6 +20,16 @@ const SUPER_PROMPT_DELAY_MS = 150;
 const SUPER_PROMPT_POLL_MS = 40;
 
 
+/** Decide whether the modifiers ask for prompt history: Super down, Shift up.
+ * Quiet because both prompt views poll it several times per second.
+ * Parameters: modifiers - Clutter modifier mask from the pointer state.
+ * Returns: true when the prompt preview may show.
+ */
+function promptPreviewHeld(modifiers) {
+    const {MOD4_MASK, SUPER_MASK, SHIFT_MASK} = Clutter.ModifierType;
+    return (modifiers & (MOD4_MASK | SUPER_MASK)) !== 0 && (modifiers & SHIFT_MASK) === 0;
+}
+
 /** Find the mapped actor of the focused window.
  * Parameters: none.
  * Returns: Meta.WindowActor or null.
@@ -97,7 +107,7 @@ class SuperPromptPreview {
      */
     _sync() {
         const [, , mods] = global.get_pointer();
-        const held = (mods & (Clutter.ModifierType.MOD4_MASK | Clutter.ModifierType.SUPER_MASK)) !== 0;
+        const held = promptPreviewHeld(mods);
         const now = GLib.get_monotonic_time();
         const pressed = held && !this._heldSince;
         this._heldSince = held ? this._heldSince || now : 0;
@@ -207,4 +217,4 @@ class SuperPromptPreview {
     }
 }
 
-export {SuperPromptPreview, focusedWindowActor, buildPromptCard};
+export {SuperPromptPreview, focusedWindowActor, buildPromptCard, promptPreviewHeld};

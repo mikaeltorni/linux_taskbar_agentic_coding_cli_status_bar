@@ -156,6 +156,16 @@ xdotool keydown Super_R; sleep .35
 expect_card 'right Super works' alpha-two
 xdotool keyup Super_R; sleep .2
 expect_card 'right Super hides on release' ''
+xdotool keydown Shift_L keydown Super_L; sleep .6
+expect_card 'Shift before Super shows nothing' ''
+xdotool keyup Super_L keyup Shift_L; sleep .2
+xdotool keydown Super_L; sleep .5
+expect_card 'Super alone still shows after Super+Shift' alpha-two
+xdotool keydown Shift_R; sleep .2
+expect_card 'adding right Shift hides a visible card' ''
+xdotool keyup Shift_R; sleep .4
+expect_card 'releasing Shift restores the card' alpha-two
+xdotool keyup Super_L; sleep .2
 if grep -n 'JS ERROR' "$TMPDIR/shell.log"; then failures=$((failures + 1)); fi
 echo "failures=$failures"
 (( failures == 0 ))
