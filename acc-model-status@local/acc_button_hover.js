@@ -50,7 +50,7 @@ function readHoverDocument(file, consume) {
     print(undefined);
 }
 
-/** Show outgoing commits for the exact terminal while its detail row is current.
+/** Show outgoing and pending review commits for the exact terminal while its detail row is current.
  * Parameters: button - hover owner; item - displayed row; name - ACC tmux name.
  * Returns: undefined.
  */
@@ -59,10 +59,27 @@ function showHoverStats(button, item, name) {
     const directory = button._file.get_parent();
     readHoverDocument(directory.get_child('agent_status_snapshot.json'), snapshot => {
         const row = snapshot.by_tmux?.[name];
-        if (button._taskHoverItem !== item || !Number.isSafeInteger(row?.worktree_unpushed))
+        if (button._taskHoverItem !== item || !row)
             return;
-        const label = new St.Label({style_class: 'ams-agent-origin', text: `↑${row.worktree_unpushed}`});
+        const parts = [];
+        if (Number.isSafeInteger(row.worktree_unpushed))
+            parts.push(`↑${row.worktree_unpushed}`);
+        const label = new St.Label({style_class: 'ams-agent-origin', text: parts.join(' · '),
+            visible: parts.length > 0});
         item._amsTitle.get_parent().get_parent().add_child(label);
+        const paths = row.review_worktrees;
+        if (!Array.isArray(paths) || !paths.length)
+            return;
+        readHoverDocument(directory.get_child('session_review_stats.json'), summaries => {
+            const stats = summaries[name];
+            if (button._taskHoverItem !== item || !Number.isSafeInteger(stats?.commits) ||
+                !Array.isArray(stats.paths) || paths.length !== stats.paths.length ||
+                !paths.every((path, index) => path === stats.paths[index]))
+                return;
+            parts.push(`${stats.commits} unreviewed commit${stats.commits === 1 ? '' : 's'}`);
+            label.text = parts.join(' · ');
+            label.visible = true;
+        });
     });
     print(undefined);
 }

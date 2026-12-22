@@ -231,9 +231,13 @@ check(source.includes("item.add_style_class_name('ams-task-hover-content')"), 'p
 const registered = {...agent, session_id: 'exact-session', tmux_name: 'acc-exact', windowSequence: 21};
 const previousFile = button._file;
 const documents = {
+    'session_review_stats.json': {
+        'acc-other': {paths: ['/task'], commits: 99},
+        'acc-exact': {paths: ['/task'], commits: 3},
+    },
     'agent_status_snapshot.json': {by_tmux: {
         'acc-other': {worktree_unpushed: 99},
-        'acc-exact': {worktree_unpushed: 7},
+        'acc-exact': {worktree_unpushed: 7, review_worktrees: ['/task']},
     }},
 };
 button._file = {get_parent: () => ({get_child: name => ({
@@ -244,7 +248,11 @@ button._file = {get_parent: () => ({get_child: name => ({
 cell.hover = true;
 button._syncTaskHover(cell, registered, provider, 3);
 const detailRows = button._taskHoverItem._amsTitle.get_parent().get_parent().children;
-check(detailRows.at(-1).text === '↑7', 'hover shows this terminal’s outgoing commits');
+check(detailRows.at(-1).text === '↑7 · 3 unreviewed commits', 'hover shows this terminal’s review');
+documents['session_review_stats.json']['acc-exact'].paths = ['/previous'];
+button._syncTaskHover(cell, registered, provider, 3);
+check(button._taskHoverItem._amsTitle.get_parent().get_parent().children.at(-1).text === '↑7',
+    'stale checkout totals stay hidden');
 button._file = previousFile;
 check(actions.size === 1, 'a registered hover owns one accelerator handler');
 const trigger = shortcut => actions.get('accelerator-activated')(display, accelerators.get(shortcut));
