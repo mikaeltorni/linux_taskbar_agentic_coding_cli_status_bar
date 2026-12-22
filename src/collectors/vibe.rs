@@ -99,7 +99,12 @@ fn vibe_rpc_exchange(
     };
     send(
         "initialize",
-        json!({"clientInfo": {"name": "agentic-cli-status", "version": env!("CARGO_PKG_VERSION")}}),
+        // Vibe reads the stored browser sign-in only for declared CLI entrypoints.
+        json!({"clientInfo": {
+            "name": "agentic-cli-status",
+            "version": env!("CARGO_PKG_VERSION"),
+            "entrypoint": "programmatic",
+        }}),
         Some(1),
     )?;
     response(messages, 1, deadline)?;

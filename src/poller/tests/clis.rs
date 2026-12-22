@@ -176,6 +176,9 @@ for method, line in zip(steps, sys.stdin, strict=True):
     req = json.loads(line)
     assert req["method"] == method, req["method"]
     params = req["params"]
+    if method == "initialize":
+        # Vibe ignores the stored browser sign-in unless a CLI entrypoint is declared.
+        assert params["clientInfo"]["entrypoint"] == "programmatic"
     if method == "session/start":
         assert params["kind"] == "ephemeral" and "firstTurn" not in params
     if method == "account/read":
