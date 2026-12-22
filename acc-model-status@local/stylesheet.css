@@ -334,6 +334,11 @@
   margin-bottom: 4px;
 }
 
+.ams-prompt-image-row {
+  spacing: 8px;
+  margin: 6px 0;
+}
+
 .ams-task-hover-prompt-separator {
   color: #aaa;
   font-size: 0.9em;
