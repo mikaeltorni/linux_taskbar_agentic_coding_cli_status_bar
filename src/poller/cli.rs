@@ -9,11 +9,11 @@ mod collect;
 mod console;
 
 pub use grok::{collect_grok_cli, resolve_grok_snapshot};
-pub use headless::{collect_headless};
+pub use headless::{collect_headless, headless_fetch_interval};
 pub use pane::{merge_cli_pane};
 pub use collect::{collect_cli};
 use grok::{carry_grok_pane_reading, grok_pane_snapshot, grok_tmux_wanted, save_grok_pane_if_windows};
-use headless::{collect_claude_headless, collect_cli_headless_snapshot, headless_fetch_interval};
+use headless::{collect_claude_headless, collect_cli_headless_snapshot};
 use tmux::{tmux_enabled, tmux_session};
 use pane::{apply_pane_reset_counts, apply_pane_windows, collect_prior_reset_metadata, pane_has_windows, pane_should_apply};
 use collect::{finalize_cli_snapshot, prepare_cli_snapshot};

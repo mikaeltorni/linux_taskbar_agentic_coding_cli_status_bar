@@ -15,10 +15,10 @@ pub use daemon::{CODEX_RESET_FORECAST_JOB_ID, HeadlessRefreshWorker, PollHooks, 
 pub use cli::{resolve_grok_snapshot};
 use status::{CODEX_PANE_MATCH_MAX, attach_codex_timer_metadata, carry_codex_reset_metadata, carry_fresher_reading, carry_window_resets, codex_same_account_last, has_verified_usage, is_stale, load_pane_capture, needs_codex_rollover_confirmation, now_epoch, save_pane_capture, write_status};
 use daemon::{HeadlessJob, TmuxJob, install_stop_handler};
-use cli::{collect_cli, collect_grok_cli, collect_headless, merge_cli_pane};
+use cli::{collect_cli, collect_grok_cli, collect_headless, headless_fetch_interval, merge_cli_pane};
 use pane::{apply_codex_live_pane, codex_instance_for_home, codex_pane_distance, config_seconds, match_codex_pane_instance, promote_codex_selected_instance, window_used_percents};
 use console::{ConsoleTarget, codex_console_plan, console_home_of, console_pane_checked_at, console_targets, do_refresh_and_capture};
-use forecast::{FORECAST_ACTIVITY_MAX_AGE, FORECAST_CHANGE_RATIO, FORECAST_EWMA_ALPHA_CALM, FORECAST_EWMA_ALPHA_CHANGE, FORECAST_HISTORY_MAX_AGE, FORECAST_HISTORY_MAX_SAMPLES, FORECAST_MIN_RECENT_INTERVALS, FORECAST_RESET_MATCH_TOLERANCE, FORECAST_SAMPLE_MAX_AGE, VIBE_FORECAST_SAMPLE_MAX_AGE, adaptive_burn_rate, antigravity_forecast_activity, codex_forecast_activity, forecast_account_limits, forecast_activity, forecast_antigravity_limits, forecast_codex_limits, forecast_vibe_limits, interval_rates, parse_usage_history, poll_codex_reset_forecast, retain_usage_history, same_reset_window, span_rate, vibe_forecast_activity};
+use forecast::{CLAUDE_FORECAST_READ_GRACE, claude_forecast_activity, forecast_claude_limits, FORECAST_ACTIVITY_MAX_AGE, FORECAST_CHANGE_RATIO, FORECAST_EWMA_ALPHA_CALM, FORECAST_EWMA_ALPHA_CHANGE, FORECAST_HISTORY_MAX_AGE, FORECAST_HISTORY_MAX_SAMPLES, FORECAST_MIN_RECENT_INTERVALS, FORECAST_RESET_MATCH_TOLERANCE, FORECAST_SAMPLE_MAX_AGE, VIBE_FORECAST_SAMPLE_MAX_AGE, adaptive_burn_rate, antigravity_forecast_activity, codex_forecast_activity, forecast_account_limits, forecast_activity, forecast_antigravity_limits, forecast_codex_limits, forecast_vibe_limits, interval_rates, parse_usage_history, poll_codex_reset_forecast, retain_usage_history, same_reset_window, span_rate, vibe_forecast_activity};
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
