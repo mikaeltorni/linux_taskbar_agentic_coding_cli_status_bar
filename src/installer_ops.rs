@@ -72,22 +72,34 @@ pub fn has_openrouter_key(home: Option<&Path>) -> i32 {
     }
 }
 
-/// Add `opencode-go-usage` to opencode.json plugin list.
-pub fn register_opencode_plugin(path: &Path) -> i32 {
+/// Read a JSON object that is about to be updated, creating its parent dir.
+///
+/// Parameters: path - JSON file.
+/// Returns: the stored object, or an empty one when missing or malformed.
+fn read_json_object(path: &Path) -> Value {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let mut config = if path.exists() {
-        fs::read_to_string(path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .unwrap_or_else(|| json!({}))
-    } else {
-        json!({})
-    };
-    if !config.is_object() {
-        config = json!({});
-    }
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}))
+}
+
+/// Write a JSON value pretty-printed with a trailing newline.
+///
+/// Parameters: path - JSON file; value - document to store.
+/// Returns: the write result.
+fn write_json_object(path: &Path, value: &Value) -> std::io::Result<()> {
+    let mut text = serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".into());
+    text.push('\n');
+    fs::write(path, text)
+}
+
+/// Add `opencode-go-usage` to opencode.json plugin list.
+pub fn register_opencode_plugin(path: &Path) -> i32 {
+    let mut config = read_json_object(path);
     let plugins = config
         .as_object_mut()
         .unwrap()
@@ -99,9 +111,7 @@ pub fn register_opencode_plugin(path: &Path) -> i32 {
             list.push(json!("opencode-go-usage"));
         }
     }
-    let mut text = serde_json::to_string_pretty(&config).unwrap_or_else(|_| "{}".into());
-    text.push('\n');
-    if let Err(exc) = fs::write(path, text) {
+    if let Err(exc) = write_json_object(path, &config) {
         eprintln!("register-opencode-plugin failed: {exc}");
         return 1;
     }
@@ -114,20 +124,7 @@ pub fn register_opencode_plugin(path: &Path) -> i32 {
 
 /// Write workspace + cookie into the shared OpenCode Go config.
 pub fn write_opencode_creds(path: &Path, workspace: &str, cookie: &str) -> i32 {
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let mut existing = if path.exists() {
-        fs::read_to_string(path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .unwrap_or_else(|| json!({}))
-    } else {
-        json!({})
-    };
-    if !existing.is_object() {
-        existing = json!({});
-    }
+    let mut existing = read_json_object(path);
     existing["workspaceId"] = json!(workspace);
     existing["authCookie"] = json!(cookie);
     if existing.get("refreshIntervalMinutes").is_none() {
@@ -136,9 +133,7 @@ pub fn write_opencode_creds(path: &Path, workspace: &str, cookie: &str) -> i32 {
     if existing.get("showAtSessionStart").is_none() {
         existing["showAtSessionStart"] = json!(true);
     }
-    let mut text = serde_json::to_string_pretty(&existing).unwrap_or_else(|_| "{}".into());
-    text.push('\n');
-    if let Err(exc) = fs::write(path, text) {
+    if let Err(exc) = write_json_object(path, &existing) {
         eprintln!("write-opencode-creds failed: {exc}");
         return 1;
     }
@@ -202,24 +197,9 @@ pub fn write_cursor_creds(path: &Path, cookie: &str) -> i32 {
         eprintln!("Cursor auth cookie cannot be empty");
         return 1;
     }
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let mut existing = if path.exists() {
-        fs::read_to_string(path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .unwrap_or_else(|| json!({}))
-    } else {
-        json!({})
-    };
-    if !existing.is_object() {
-        existing = json!({});
-    }
+    let mut existing = read_json_object(path);
     existing["authCookie"] = json!(trimmed);
-    let mut text = serde_json::to_string_pretty(&existing).unwrap_or_else(|_| "{}".into());
-    text.push('\n');
-    if let Err(exc) = fs::write(path, text) {
+    if let Err(exc) = write_json_object(path, &existing) {
         eprintln!("write-cursor-creds failed: {exc}");
         return 1;
     }
