@@ -328,7 +328,7 @@ pub fn status_panel_hides_providers_without_verified_usage() {
 /// Returns: the probe JS text.
 fn status_panel_probe(source: &str) -> String {
     let render = extract_method(source, "render");
-    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment", "setTileMarkup",
+    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment", "setTileMarkup", "needsSignIn",
         "appendCodexInstanceMenuSections", "cliMenuTitle"]
         .iter()
         .map(|name| extract_function(source, name))

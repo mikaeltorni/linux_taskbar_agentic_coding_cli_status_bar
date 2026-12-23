@@ -16,34 +16,50 @@ const FETCH_INTERVAL: f64 = 300.0;
 const RETRY_INTERVAL: f64 = 30.0;
 const SOURCE: &str = "vibe_account_read";
 
+const SIGN_IN_ERROR: &str = "Mistral sign-in expired - run `vibe --setup` to sign in again";
+
+/// Why the monthly allowance could not be read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum AllowanceError {
+    SignedOut,
+    Unavailable,
+}
+
 /// Wait for one RPC result while ignoring events and unrelated responses.
 /// Parameters: messages - incoming responses; id - request ID; deadline - shared RPC timeout.
-/// Returns: the matched result, if present.
-fn response(messages: &Receiver<String>, id: u64, deadline: Instant) -> Option<Value> {
+/// Returns: the matched result, or why it is missing.
+fn response(messages: &Receiver<String>, id: u64, deadline: Instant) -> Result<Value, AllowanceError> {
     println!("messages={messages:p}, id={id}, deadline={deadline:?}");
     let result = loop {
         let Ok(line) = messages.recv_timeout(deadline.saturating_duration_since(Instant::now()))
         else {
-            break None;
+            break Err(AllowanceError::Unavailable);
         };
         if let Ok(value) = serde_json::from_str::<Value>(&line) {
             if value["id"].as_u64() == Some(id) {
-                break value.get("result").cloned();
+                break if value["error"]["code"] == "unauthorized" {
+                    Err(AllowanceError::SignedOut)
+                } else {
+                    value
+                        .get("result")
+                        .cloned()
+                        .ok_or(AllowanceError::Unavailable)
+                };
             }
         }
         if Instant::now() >= deadline {
-            break None;
+            break Err(AllowanceError::Unavailable);
         }
     };
     // The wire response can contain account information. Report only success.
-    println!("response available={}", result.is_some());
+    println!("response available={}", result.is_ok());
     result
 }
 
 /// Run the native app server's account read without starting a turn.
 /// Parameters: home - Vibe user's home directory.
-/// Returns: the monthly allowance and pay-as-you-go setting, if visible.
-fn read_allowance(home: &Path) -> Option<(Window, bool)> {
+/// Returns: the monthly allowance and pay-as-you-go setting, or why they are missing.
+fn read_allowance(home: &Path) -> Result<(Window, bool), AllowanceError> {
     println!("home={home:?}");
     let result = (|| {
         let preferred = home.join(".local/bin/vibe-app-server");
@@ -58,7 +74,7 @@ fn read_allowance(home: &Path) -> Option<(Window, bool)> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .ok()?;
+        .map_err(|_| AllowanceError::Unavailable)?;
         let mut input = child.stdin.take().expect("piped stdin");
         let output = child.stdout.take().expect("piped stdout");
         let (send, messages) = mpsc::sync_channel(32);
@@ -84,18 +100,18 @@ fn read_allowance(home: &Path) -> Option<(Window, bool)> {
 ///
 /// Parameters: input - server stdin; messages - response lines; deadline -
 ///   response deadline.
-/// Returns: the allowance window and payg flag, or None on failure.
+/// Returns: the allowance window and payg flag, or why they are missing.
 fn vibe_rpc_exchange(
     input: &mut std::process::ChildStdin,
     messages: &mpsc::Receiver<String>,
     deadline: Instant,
-) -> Option<(Window, bool)> {
+) -> Result<(Window, bool), AllowanceError> {
     let mut send = |method: &str, params: Value, id: Option<u64>| {
         let mut request = json!({"jsonrpc": "2.0", "method": method, "params": params});
         if let Some(id) = id {
             request["id"] = json!(id);
         }
-        writeln!(input, "{request}").ok()
+        writeln!(input, "{request}").map_err(|_| AllowanceError::Unavailable)
     };
     send(
         "initialize",
@@ -115,14 +131,20 @@ fn vibe_rpc_exchange(
         Some(2),
     )?;
     let state = response(messages, 2, deadline)?;
-    let id = state.pointer("/state/session/id")?.as_str()?;
+    let id = state
+        .pointer("/state/session/id")
+        .and_then(Value::as_str)
+        .ok_or(AllowanceError::Unavailable)?;
     send("account/read", json!({"sessionId": id}), Some(3))?;
     let result = response(messages, 3, deadline)?;
-    let budget = result.pointer("/account/budget")?;
+    let budget = result
+        .pointer("/account/budget")
+        .ok_or(AllowanceError::Unavailable)?;
     let used_percent = budget["usagePercentage"]
         .as_f64()
-        .filter(|v| v.is_finite() && *v >= 0.0)?;
-    Some((
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .ok_or(AllowanceError::Unavailable)?;
+    Ok((
         Window {
             label: "month".into(),
             used_percent,
@@ -177,18 +199,24 @@ pub fn collect_vibe(home: &Path, last: Option<&Value>, now: f64) -> Value {
         .cloned()
         .unwrap_or_else(|| {
             let mut result = match read_allowance(home) {
-                Some((window, payg)) => {
+                Ok((window, payg)) => {
                     let mut result = snapshot(SOURCE, Some(now), None, vec![window], None);
                     result["payg_enabled"] = json!(payg);
                     result
                 }
-                None => snapshot(
-                    SOURCE,
-                    None,
-                    None,
-                    vec![],
-                    Some("Vibe monthly allowance unavailable".into()),
-                ),
+                Err(reason) => {
+                let signed_out = reason == AllowanceError::SignedOut;
+                let message = if signed_out {
+                    SIGN_IN_ERROR
+                } else {
+                    "Vibe monthly allowance unavailable"
+                };
+                let mut result = snapshot(SOURCE, None, None, vec![], Some(message.into()));
+                if signed_out {
+                    result["authenticated"] = json!(false);
+                }
+                result
+            }
             };
             result["fetch_at"] = json!(now);
             result

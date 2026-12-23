@@ -647,6 +647,18 @@ function hasVerifiedUsage(snapshot) {
 }
 
 
+/** Determine whether an enabled provider is waiting for the user to sign in.
+ * Parameters: snapshot - provider status from the poller.
+ * Returns: true when the poller reported a missing or expired sign-in.
+ */
+function needsSignIn(snapshot) {
+  print(`snapshot=${JSON.stringify(snapshot)}`);
+  const result = snapshot?.enabled === true && snapshot.authenticated === false;
+  print(result);
+  return result;
+}
+
+
 /** Retain only Codex logins with independently verified usage.
  * Parameters: snapshot - Codex status with optional account rows.
  * Returns: filtered snapshot, or null when no account has usable usage.
@@ -818,4 +830,4 @@ function codexBarMarkup(tag, snapshot, nowEpoch = GLib.get_real_time() / 1000000
 
 
 
-export {exhaustedWindowGroups, segmentWindowPart, codexWindowCandidates, applyCodexWindowCandidate, pruneCodexTracking, resetPassed, percentLeft, fiveHourExhaustedWindow, fiveHourFailsafeWindow, percentColor, instanceTagColor, resetClock, resetDate, resetCountdown, creditBlocked, zeroBalance, creditDetailText, windowGroupPrefix, segmentMarkup, opencodeFreeBarMarkup, lunaReserveWindow, codexLunaReserveWindow, lunaReserveMarkup, codexWindowTitle, isOnDemandField, cursorExtraDetailTexts, cursorWindowLabel, cursorBarMarkup, statusIsCurrent, hasVerifiedUsage, verifiedCodexSnapshot, updateCodexWindowTracking, codexBarMarkup};
+export {exhaustedWindowGroups, segmentWindowPart, codexWindowCandidates, applyCodexWindowCandidate, pruneCodexTracking, resetPassed, percentLeft, fiveHourExhaustedWindow, fiveHourFailsafeWindow, percentColor, instanceTagColor, resetClock, resetDate, resetCountdown, creditBlocked, zeroBalance, creditDetailText, windowGroupPrefix, segmentMarkup, opencodeFreeBarMarkup, lunaReserveWindow, codexLunaReserveWindow, lunaReserveMarkup, codexWindowTitle, isOnDemandField, cursorExtraDetailTexts, cursorWindowLabel, cursorBarMarkup, statusIsCurrent, hasVerifiedUsage, needsSignIn, verifiedCodexSnapshot, updateCodexWindowTracking, codexBarMarkup};

@@ -532,7 +532,7 @@ pub fn usage_panel_separates_visible_forecast_accounts_and_providers() {
     let source =
         extension_source("agentic-cli-status@local");
     let render = extract_method(&source, "render");
-    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment", "setTileMarkup",
+    let render_helpers = ["blockedCodexAccountSet", "hideAllSegments", "renderNonCodexSegment", "setTileMarkup", "needsSignIn",
         "appendCodexInstanceMenuSections", "cliMenuTitle"]
         .iter()
         .map(|name| extract_function(&source, name))
@@ -617,6 +617,8 @@ fn usage_panel_probe(render: &str, render_helpers: &str, render_tiles: &str, pan
           draw(status(accounts, false, false, false)),
           draw(status(null, true, false, true)),
           draw(status(null, false, true, true)),
+          draw({{clis: {{vibe: {{enabled: true, available: false, authenticated: false, left: '–'}}}}}}),
+          draw({{clis: {{vibe: {{enabled: false, available: false, authenticated: false, left: '–'}}}}}}),
         ]}}));
         "#
     );
@@ -650,7 +652,9 @@ fn assert_usage_panel_results(result: &serde_json::Value) {
             "22%-40% | \u{200a}CX1 | \u{200a}CX2 | \u{200a}CX3 | \u{200a}VB 84",
             "CX1 | \u{200a}CX2 | \u{200a}CX3",
             "VB 84",
-            "CC 50 | \u{200a}VB 84"
+            "CC 50 | \u{200a}VB 84",
+            "VB –",
+            ""
         ])
     );
 }
