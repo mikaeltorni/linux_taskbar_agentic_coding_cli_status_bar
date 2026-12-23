@@ -47,8 +47,9 @@ function taskProgressRectangles(agent, width) {
         // step flashes toward white, never to another hue.
         const color = palette[phases.indexOf(segment.phase)];
         const size = right - x;
-        // ACC consolidates a feature's 3.1/3.2/3.3 steps into one block.
-        const steps = Object.keys(segment.steps || {}).sort().map(key => segment.steps[key]);
+        // ACC publishes a feature's steps in one block; a debug loop can pass 3.9.
+        const steps = Object.keys(segment.steps || {})
+            .sort((a, b) => Number(a.split('.')[1]) - Number(b.split('.')[1])).map(key => segment.steps[key]);
         const split = steps.length > 1 && size >= steps.length && steps.every(s => statuses.includes(s));
         const parts = split ? steps : [segment.status];
         const gap = split ? Math.min(2, Math.floor((size - parts.length) / (parts.length - 1))) : 0;

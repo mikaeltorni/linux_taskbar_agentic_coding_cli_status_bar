@@ -120,7 +120,7 @@ print(JSON.stringify({before, resized, done, read, resumed, missingHidden: !widg
 }
 
 #[test]
-/// Split each Write code block into its published 3.1/3.2/3.3 steps.
+/// Split each Write code block into its published steps, in order past 3.9.
 /// Parameters: none.
 /// Returns: unit after asserting step geometry, status and fallbacks.
 pub fn model_status_code_steps_split_task_background() {
@@ -136,6 +136,9 @@ const rects = draw([{phase: 'Plan', status: 'complete'},
     code('one', 'complete', 'complete', 'complete', 'complete'),
     code('two', 'complete', 'in_progress', 'pending', 'in_progress')], 314);
 const bad = draw([{phase: 'Write code', status: 'complete', steps: {'3.1': 'bad', '3.2': 'complete'}}], 100);
+const loop = {'3.1': 'complete', '3.2': 'complete', '3.3': 'complete', '3.4': 'complete', '3.5': 'complete',
+    '3.6': 'complete', '3.7': 'complete', '3.8': 'complete', '3.9': 'in_progress', '3.10': 'pending'};
+const looped = draw([{phase: 'Write code', status: 'in_progress', steps: loop}], 118).map(r => r.active);
 const bounded = [1, 2, 3, 5, 9, 20, 81].every(width => {
     const rs = draw([code('one', 'complete', 'pending', 'pending', 'in_progress'),
         code('two', 'pending', 'pending', 'pending', 'pending')], width);
@@ -144,7 +147,7 @@ const bounded = [1, 2, 3, 5, 9, 20, 81].every(width => {
 });
 print(JSON.stringify({x: rects.map(r => r.x), width: rects.map(r => r.width),
     teal: rects.slice(1).every(r => r.color === '55, 211, 190'),
-    alpha: rects.map(r => r.alpha), active: rects.map(r => r.active), bad: bad.length, bounded}));
+    alpha: rects.map(r => r.alpha), active: rects.map(r => r.active), bad: bad.length, bounded, looped}));
 "#,
     );
     assert_eq!(
@@ -155,7 +158,8 @@ print(JSON.stringify({x: rects.map(r => r.x), width: rects.map(r => r.width),
             "teal": true,
             "alpha": [0.24, 0.24, 0.24, 0.24, 0.24, 0.24, 0.12],
             "active": [false, false, false, false, false, true, false],
-            "bad": 1, "bounded": true
+            "bad": 1, "bounded": true,
+            "looped": [false, false, false, false, false, false, false, false, true, false]
         })
     );
     println!("()");
