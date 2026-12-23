@@ -942,8 +942,9 @@ blue for Plan, purple for Establish worktree, teal for Write code, and amber
 for Write documentation — in every state, so a coding step stays teal always. The
 active action only flashes toward white on the three-second cycle, and pending
 or skipped work shows the same phase hue dimmed. Wider gaps separate
-phases and Write code features; each feature's teal block splits into its three
-steps (3.1 checks, 3.2 code, 3.3 commit), each showing its own status. ACC publishes the measured
+phases and Write code features; each feature's teal block splits into its
+steps (3.1 checks, 3.2 code, 3.3 testing, 3.4 commit), each showing its own status.
+A failed test run adds debug, code and testing steps before the commit. ACC publishes the measured
 `workflow.segments` with completed/total actions and fraction
 from that session's `tmp/workflow/<session-id>.md` in
 `~/.local/state/codex-agent-tracker/model_status_bar.json`. Skipped actions are
