@@ -522,6 +522,10 @@ The `VB` segment shows the rounded percentage of the monthly allowance
 remaining. Open the taskbar indicator menu for the Mistral Vibe row and its
 local reset date. ACC's AFK display also shows the local reset time.
 
+When the Mistral sign-in expires, the segment stays visible as `VB –` and the
+menu shows the reason. Run `vibe --setup` to sign in again; the poller retries
+every 30 seconds.
+
 While a Vibe session is running, the poller also estimates when the monthly
 allowance will run out from the retained history of consecutive account reads
 (up to ten minutes apart), using the same adaptive rate estimator as Codex
