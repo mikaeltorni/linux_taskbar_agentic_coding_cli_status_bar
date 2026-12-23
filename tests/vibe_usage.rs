@@ -14,6 +14,7 @@ fn vibe_recovers_from_missing_billing_metadata() {
     println!("parameters=none");
     let (_sandbox, home, budget) = vibe_usage_sandbox();
     vibe_usage_run_ticks(&home, &budget);
+    vibe_sign_in_expiry_recovers(&home, &budget);
     println!("None");
 }
 
@@ -48,6 +49,11 @@ read -r request
 case "$request" in *'"method":"initialized"'*) ;; *) exit 1 ;; esac
 read -r request
 case "$request" in *'"method":"session/start"'*'"kind":"ephemeral"'*) ;; *) exit 1 ;; esac
+if [ -f "$HOME/signed-out" ]; then
+  printf '%s\n' '{"id":2,"error":{"code":"unauthorized","message":"Your Mistral sign-in has expired."}}'
+  while read -r request; do exit 1; done
+  exit 0
+fi
 printf '%s\n' '{"id":2,"result":{"state":{"session":{"id":"test-session"}}}}'
 read -r request
 case "$request" in *'"method":"account/read"'*'"sessionId":"test-session"'*) ;; *) exit 1 ;; esac
@@ -62,6 +68,47 @@ while read -r request; do exit 1; done
     let budget = home.join("budget.json");
     let home_owned = home.to_path_buf();
     (sandbox, home_owned, budget)
+}
+
+/// Report an expired sign-in, then recover after the retry interval.
+///
+/// Parameters: home - sandboxed home path; budget - budget.json path.
+/// Returns: none.
+fn vibe_sign_in_expiry_recovers(home: &std::path::Path, budget: &std::path::Path) {
+    println!("home={home:?}, budget={budget:?}");
+    let marker = home.join("signed-out");
+    fs::write(&marker, "").unwrap();
+    fs::write(
+        budget,
+        json!({"usagePercentage": 5.0, "resetAt": 9000}).to_string(),
+    )
+    .unwrap();
+    let poll = |previous: Option<&Value>, now: f64| {
+        poll_once(
+            Some(home),
+            previous,
+            Some(now),
+            None,
+            None,
+            &PollHooks::default(),
+        )
+    };
+    let expired = poll(None, 5000.0);
+    let vibe = &expired["clis"]["vibe"];
+    assert_eq!(vibe["enabled"], true);
+    assert_eq!(vibe["available"], false);
+    assert_eq!(vibe["authenticated"], false);
+    assert_eq!(
+        vibe["error"],
+        "Mistral sign-in expired - run `vibe --setup` to sign in again"
+    );
+    fs::remove_file(marker).unwrap();
+    let recovered = poll(Some(&expired), 5031.0);
+    let vibe = &recovered["clis"]["vibe"];
+    assert_eq!(vibe["available"], true);
+    assert_ne!(vibe["authenticated"], false);
+    assert_eq!(vibe["windows"][0]["used_percent"], 5.0);
+    println!("None");
 }
 
 /// Drive the poll ticks and assert the published vibe quota fields.

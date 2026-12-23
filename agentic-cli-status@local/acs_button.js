@@ -18,7 +18,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {log, readActiveAgentSessions, readCodexPriority} from './acs_config.js';
 import {CLI_TAGS, CLUTTER_MARKUP_PREFIX, CONTROL_MASK, EMPTY_COLOR, MOD1_MASK, NEUTRAL_COLOR, PANEL_DIVIDER, SESSION_FLASH_PERIOD_MS, SESSION_FLASH_TICK_MS, SESSION_FLASH_WHITE_MIX, SHIFT_MASK, SUPER_MASK} from './acs_constants.js';
 import {applyFailoverRecords, cliSectionHeading, codexFailoverClickArgv, codexFailoverPollerPath, codexForecastPrefixMarkup, codexInstanceIdAtX, codexInstanceTileMarkup, codexInstanceTitle, codexResetForecastMenuEntries, failoverTagText, failoverTargetMarkup, flashCodexInstanceChunk, forecastMenuMarkup, openExternalUrl, resetsText, resolveCodexFailoverTarget} from './acs_failover.js';
-import {codexWindowTitle, creditBlocked, creditDetailText, cursorBarMarkup, cursorExtraDetailTexts, cursorWindowLabel, fiveHourFailsafeWindow, hasVerifiedUsage, opencodeFreeBarMarkup, percentColor, percentLeft, resetPassed, segmentMarkup, statusIsCurrent, updateCodexWindowTracking, verifiedCodexSnapshot} from './acs_format.js';
+import {codexWindowTitle, creditBlocked, creditDetailText, cursorBarMarkup, cursorExtraDetailTexts, cursorWindowLabel, fiveHourFailsafeWindow, hasVerifiedUsage, needsSignIn, opencodeFreeBarMarkup, percentColor, percentLeft, resetPassed, segmentMarkup, statusIsCurrent, updateCodexWindowTracking, verifiedCodexSnapshot} from './acs_format.js';
 
 /** Compute the Codex account ids blocked by an active weekly restriction.
  * Parameters: restrictions - weekly reset map by account id; now - current epoch seconds.
@@ -544,7 +544,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     for (const [cliId, tag, badge] of CLI_TAGS) {
       const snapshot = cliId === 'codex' ? codexSnapshot : status.clis?.[cliId];
       const label = this._segments.get(cliId);
-      if (cliId === 'codex' ? !snapshot : !hasVerifiedUsage(snapshot)) {
+      if (cliId === 'codex' ? !snapshot : !hasVerifiedUsage(snapshot) && !needsSignIn(snapshot)) {
         label.visible = false;
         if (label._failoverTile)
           label._failoverTile.visible = false;
