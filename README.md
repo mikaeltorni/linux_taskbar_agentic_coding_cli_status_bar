@@ -110,6 +110,10 @@ List your own component IDs in the update and uninstall commands. After an updat
 
 ## Use the GNOME rate-limit indicator
 
+With Agent Command Center (ACC), the [active harness](docs/panel-display.md#session-activity)
+pulses gently while it works. Idle accounts stay steady. An underlined Codex
+`100` means the quota timer has yet to start.
+
 - **Left-click a quota tile** to choose the account that takes over when this one runs out.
 - **Alt+left-click** a tile to choose a different provider for that handoff.
 - **Ctrl+left-click a Codex tile** to set its routing priority in ACC.
