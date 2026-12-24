@@ -203,9 +203,10 @@ check(draftCodexLabel.visible && draftCodexLabel.text === '8m ago',
     `CX3 draft should display 8m ago from last work; got ${JSON.stringify(draftCodexLabel.text)}`);
 check(draftCodexBar._amsInstanceLabel.text === '3', 'the age appears on the CX3 tile');
 check(draftCodexLabel.style === 'color: #7d828c;' && !draftCodexBar._amsReady && timers.size === 1,
-    'draft work age uses steady neutral text and the ordinary age timer');
+    'draft work age uses steady neutral text and shares the animation timer');
 const draftFill = draftCodexBar.draws.at(-1).color.slice(0, 3).map(channel => Math.round(channel * 255));
-check(draftFill.join() === '132,195,47', 'CX3 draft keeps its lime progress fill');
+check(draftFill.join() === '34,197,94', 'CX3 draft keeps its ordinary progress fill color');
+check(draftCodexBar._amsDraftIndicator.visible, 'CX3 draft shows the typing indicator above the progress bar');
 Date.now = () => Date.parse('2026-12-09T21:28:54Z');
 for (const tick of timers.values())
     tick();
@@ -225,7 +226,8 @@ button._updatePanelProgress(draftCodexPayload, false);
 check(draftCodexLabel.text === '00:01', 'submitting the draft replaces idle age with active runtime');
 Object.assign(draftCodex, {phase: 'DRAFT', run_active: false, last_worked_at: ''});
 button._updatePanelProgress(draftCodexPayload, false);
-check(!draftCodexLabel.visible && timers.size === 0, 'drafting without recorded work leaves the age blank');
+check(!draftCodexLabel.visible && draftCodexBar._amsDraftIndicator.visible && timers.size === 1,
+    'drafting without recorded work leaves the age blank while animating the typing indicator');
 button._updatePanelProgress(null, false);
 delete button._codexLimitFile;
 Date.now = savedDateNow;
