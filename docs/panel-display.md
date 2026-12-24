@@ -17,7 +17,7 @@ in `agentic-cli-status@local/acs_panel_order.js`.
 GNOME taskbar indicator that displays the current rate-limit / usage status of
 the major agentic coding CLIs — **Codex**, **Claude Code**, and **Grok CLI**,
 plus **OpenRouter**, **OpenCode Go**, and **Cursor** spending (all three
-opt-in, off by default, and their segments stay hidden until enabled), and
+opt-in, off by default, and their quota readings stay hidden until enabled), and
 **OpenCode Free** (default-on: it only reads a local file, so it costs no
 quota) — polled
 in the background **without consuming plan limits**. Cline is
@@ -48,22 +48,17 @@ When Agent Command Center has extra ChatGPT logins (`acc ca instance create`),
 the Codex segment lists every account as `CX1`, `CX2`, … with a gray pipe:
 `CX1 43·57 | CX2 12`. The `CXN` tags use a light-blue→purple identity
 gradient (first account blue, last account purple); remaining-percent
-digits keep the usual green→red usage colors. A full `100` for a Codex 5h or
-weekly window flashes white when that window is confirmed idle and needs usage
-to start its timer. A running timer stays steady, even while its displayed
-remaining percentage rounds to 100. Each account and window is tracked
-independently; missing, stale, or ambiguous timer readings do not flash. A
-moving reset from precise account metadata is confirmed after observations at
-least 45 seconds apart; minute-rounded pane clocks require three minutes. A
-temporary missing or older status update does not discard fresh timer history.
-An explicit unused window without a reset from account metadata is immediately
-recognized as idle. A trial/free plan is just another instance; its month
-window is independent of the paid account's 5h/week windows. While Agent
-Command Center reports a live running turn on a CLI — a `CXn` instance tile,
-`VB`, `AG`, `OC`, or any other enabled segment — that tile's text pulses
-smoothly on a two-second cosine wave, each span fading from its own color
-up to a 35%-toward-white lighten and back, to show the session is active;
-tiles without an active session stay steady. The click menu
+digits keep the usual green→red usage colors.
+
+An underlined `100` means a Codex five-hour or weekly window is unused and
+needs activity to start its timer. A rounded `100` with a running timer has
+no underline. Each account and window is tracked separately. The panel
+recognizes an explicitly unused window immediately. Otherwise it checks
+whether the reset time moves over at least 45 seconds for account data or
+three minutes for a terminal clock rounded to the minute. A missing or
+older update preserves recent timer history.
+
+A trial account has its own monthly window. The click menu
 lists `Codex [1]` and `Codex [2] trial *` as separate sections, with `*` on the
 selected account. A Codex pane's separate `Luna Reserve` weekly pool is kept
 out of the normal weekly value; when it has budget left, only its remaining
@@ -72,6 +67,24 @@ always lists the reserve under that account as `Luna Reserve`.
 Claude's third value is its active model-scoped weekly limit (currently
 Fable) when `/usage` exposes one. **Right-click** the indicator opens a
 details menu with each window's remaining budget, plan, and reset time.
+
+## Session activity
+
+When Agent Command Center (ACC) reports a running turn, the matching text
+brightens gradually for 2.5 seconds and fades back over the next 2.5 seconds.
+Each Codex login pulses separately. Sessions on the same harness share
+an indicator, so `CC` keeps pulsing while any Claude Code session is
+working. Both OpenCode quota tiles follow OpenCode activity.
+
+If a quota tile is missing, a short label appears only while the harness
+works. This also covers API (`AP`), Cline (`CL`), NVIDIA (`NA`) and local
+Qwen (`QA`). These labels have no click actions and do not enable quota
+monitoring. You can see activity without installing the optional agent bar.
+
+The panel checks ACC about once a second, independently of quota checks.
+Drafts, sessions waiting for input and finished or stopped sessions stay
+steady. If ACC stops updating, the pulse clears when the last
+reading is 30 seconds old.
 
 ## Weekly floor and five-hour failsafe
 

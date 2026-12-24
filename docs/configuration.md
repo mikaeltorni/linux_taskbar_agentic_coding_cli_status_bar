@@ -76,15 +76,19 @@ systemctl --user restart agentic-cli-status.service
 | `ACS_CRS_FETCH_INTERVAL_SECONDS` | saved setting, initially `30` | Replaces the saved Cursor check interval |
 | `ACS_OPENCODE_GO_WORKSPACE_ID` | saved workspace ID | Replaces the saved OpenCode Go workspace ID |
 | `ACS_OPENCODE_GO_AUTH_COOKIE` | saved cookie | Replaces the saved OpenCode Go cookie |
+| `ACS_CRS_SPENDING_URL` | `https://cursor.com/dashboard/spending` | Cursor spending page. Use only a trusted address because the request includes the session cookie |
+| `CLAUDE_CODE_OAUTH_TOKEN_URL` | `https://api.anthropic.com/v1/oauth/token` | Address that receives the Claude refresh token. Keep the default unless you trust the replacement |
+| `CLAUDE_CODE_OAUTH_CLIENT_ID` | Claude Code’s built-in client ID | Identifies the client when renewing the Claude session |
 | `ACC_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | Where Agent Command Center (ACC) stores its data. Set this only if you moved it |
 | `ACC_STATE_DIR` | unset | Second choice when `ACC_TRACKER_STATE_DIR` is not set |
+| `CODEX_AGENT_TRACKER_STATE_DIR` | unset | Older fallback for the panel’s session activity when both ACC paths are unset |
 | `XDG_CONFIG_HOME` | `~/.config` | Base directory for the monitor's settings |
 | `XDG_STATE_HOME` | `~/.local/state` | Base directory for the monitor's saved readings |
 
 The two OpenCode Go variables work only when both are set. Saving an OpenRouter key through the installer replaces the whole `.env` file.
 Add your other lines back afterwards.
 
-The GNOME panel also reads `ACC_TRACKER_STATE_DIR`, `ACC_STATE_DIR`,
+The GNOME panel reads `ACC_TRACKER_STATE_DIR`, `ACC_STATE_DIR`, `CODEX_AGENT_TRACKER_STATE_DIR`,
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME`, but it does not read the `.env` file. If
 you change one of them, set it for your whole login session, for example in
 `~/.config/environment.d/`, then log out and back in.
