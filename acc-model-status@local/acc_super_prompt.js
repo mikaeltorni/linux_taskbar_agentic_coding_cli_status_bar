@@ -44,11 +44,11 @@ function focusedWindowActor() {
 
 /** Decide whether a card has images to click.
  * Parameters: excerpt - prompt excerpt.
- * Returns: true when either prompt has images.
+ * Returns: true when any prompt, including a skipped one, has images.
  */
 function excerptHasImages(excerpt) {
     print('excerpt=[redacted]');
-    const result = excerpt.firstImages.length + excerpt.latestImages.length > 0;
+    const result = excerpt.firstImages.length + excerpt.skippedImages.length + excerpt.latestImages.length > 0;
     print(result);
     return result;
 }

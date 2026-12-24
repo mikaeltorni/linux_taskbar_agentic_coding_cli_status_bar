@@ -18,7 +18,7 @@ printf '%s\n' '{"uuid":"super-test@local","name":"t","description":"t","shell-ve
 cat > "$HOME/.local/bin/agent-command-center" <<'BASH'
 #!/usr/bin/env bash
 sleep .45
-printf '{"prompts":["first %s","%s"],"prompt_images":%s}\n' "$3" "$(cat "$TMPDIR/latest-$3")" "$(cat "$TMPDIR/images" 2>/dev/null || echo "[]")"
+printf '{"prompts":["first %s",%s"%s"],"prompt_images":%s}\n' "$3" "$(cat "$TMPDIR/middle" 2>/dev/null || true)" "$(cat "$TMPDIR/latest-$3")" "$(cat "$TMPDIR/images" 2>/dev/null || echo "[]")"
 BASH
 chmod +x "$HOME/.local/bin/agent-command-center"
 echo alpha-one > "$TMPDIR/latest-A"
@@ -225,6 +225,24 @@ else
   echo "FAIL: clicking the image did not open it"; failures=$((failures + 1))
 fi
 expect_card "the image card hides on release" ''
+
+# An image on a prompt between the first and latest one is still drawn and clickable.
+rm -f "$TMPDIR/opened"
+printf '"middle",' > "$TMPDIR/middle"
+printf '[[], ["%s"], []]' "$TMPDIR/shot.png" > "$TMPDIR/images"
+xdotool search --name '^Other$' windowactivate; wait_focus Other
+xdotool search --name '^A$' windowactivate; wait_focus A; sleep 1
+xdotool keydown Super_L; sleep 1
+expect_card "a skipped prompt is counted" '... 1 ...'
+image_x='' image_y='' image_size=''
+read -r image_x image_y image_size < "$TMPDIR/image" || true
+xdotool mousemove "${image_x:-0}" "${image_y:-0}"; sleep .2; xdotool click 1; sleep 1
+xdotool keyup Super_L; sleep .3
+if [[ -n $image_size && $(cat "$TMPDIR/opened" 2>/dev/null) == "$TMPDIR/shot.png" ]]; then
+  echo "ok: a skipped prompt's image is shown and opens"
+else
+  echo "FAIL: a skipped prompt's image is missing: ${image_size:-none}"; failures=$((failures + 1))
+fi
 poll_errors=$(grep 'Super prompt preview poll failed' "$TMPDIR/shell.log" || true)
 if [[ $poll_errors == *'expected single poll failure' && $poll_errors != *$'\n'* ]]; then
   echo "ok: the poll failure is reported once"

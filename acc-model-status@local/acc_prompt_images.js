@@ -114,7 +114,7 @@ function addPromptImages(body, paths, width) {
 }
 
 
-/** Build the first and latest prompts, each followed by its images.
+/** Build the first and latest prompts with their images, and skipped prompts' images between them.
  * Parameters: excerpt - prompts, images and skipped count; width - card width.
  * Returns: St.BoxLayout content.
  */
@@ -138,6 +138,8 @@ function buildPromptBody(excerpt, width) {
             text: excerpt.skipped ? `... ${excerpt.skipped} ...` : '...',
             style_class: 'ams-task-hover-prompt-separator',
         }));
+        if (excerpt.skippedImages.length)
+            addPromptImages(body, excerpt.skippedImages, width);
         addPrompt(excerpt.latest, excerpt.latestImages);
     }
     print(`body=${body}`);

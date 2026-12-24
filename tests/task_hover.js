@@ -537,10 +537,12 @@ modifiers = clutter.ModifierType.MOD4_MASK;
 tick();
 reply(history.at(-1), ['Look', 'Middle', 'Again'], [['/a.png', '/gone.png'], ['/middle.png'], ['/b.png']]);
 const imageRows = popups.at(-1).child.children[0].child.children;
-check(imageRows.length === 5 && imageRows[1].children.length === 1 && imageRows[4].children.length === 1,
-    'each end prompt shows only its own readable images');
-imageRows[4].children[0].signals.clicked();
-check(openedImages.join() === 'file:///b.png', 'clicking a tile preview image opens it');
+check(imageRows.length === 6 && imageRows[1].children.length === 1 && imageRows[3].children.length === 1 &&
+    imageRows[5].children.length === 1,
+    'end prompts and the skipped middle prompt each show their readable images');
+imageRows[3].children[0].signals.clicked();
+imageRows[5].children[0].signals.clicked();
+check(openedImages.join() === 'file:///middle.png,file:///b.png', 'clicking a tile preview image opens it');
 button._hideTaskHover();
 check(timers.size === 0, 'leaving the tile removes its modifier poll');
 modifiers = 0;
