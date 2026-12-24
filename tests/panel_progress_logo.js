@@ -30,9 +30,15 @@ for (const cell of estimateCells) {
         'forecast is right-aligned below its own bar, independent of bar opacity');
 }
 
+const progressBarStyle = stylesheet.match(/\.ams-panel-progress-bar\s*\{([^}]+)\}/)?.[1] || '';
+check(/box-shadow:\s*0\s+\d+px\s+\d+px\s+0\s+rgba\(\s*0,\s*0,\s*0,\s*0?\.\d+\s*\);/.test(progressBarStyle),
+    'panel progress bar carries a dark drop shadow for contrast over bright logos');
+
 const instanceStyle = stylesheet.match(/\.ams-panel-agent-instance\s*\{([^}]+)\}/)?.[1] || '';
 check(/font-size:\s*13\.75px;/.test(instanceStyle), 'panel instance numbers grow from 11px to 13.75px');
 check(/color:\s*#9ebfec;/.test(instanceStyle), 'the default panel instance number color stays blue');
+check(/text-shadow:\s*0\s+\d+px\s+\d+px\s+rgba\(\s*0,\s*0,\s*0,\s*(?:1|0?\.\d+)\s*\)\s*!important;/.test(instanceStyle),
+    'panel instance numbers carry a single-value !important dark drop shadow over bright logos');
 
 // Only registered account numbers share the footer with the estimate.
 const numberedBase = {project: 'sample', workspace: 2, phase: 'RUNNING', run_active: true,
