@@ -77,12 +77,8 @@
   color: #e4e7ed;
 }
 
-/* Drop shadows keep tile overlays legible over bright or flashing provider logos.
+/* Text shadows keep tile labels legible over bright or flashing provider logos.
  * GNOME St accepts one shadow per declaration; !important overrides Yaru's universal reset. */
-.ams-panel-progress-bar {
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.75);
-}
-
 .ams-panel-agent-runtime {
   font-size: 13.5px;
   font-family: monospace;

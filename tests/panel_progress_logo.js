@@ -31,8 +31,8 @@ for (const cell of estimateCells) {
 }
 
 const progressBarStyle = stylesheet.match(/\.ams-panel-progress-bar\s*\{([^}]+)\}/)?.[1] || '';
-check(/box-shadow:\s*0\s+\d+px\s+\d+px\s+0\s+rgba\(\s*0,\s*0,\s*0,\s*0?\.\d+\s*\);/.test(progressBarStyle),
-    'panel progress bar carries a dark drop shadow for contrast over bright logos');
+check(!/box-shadow/.test(progressBarStyle),
+    'panel progress bar casts no shadow that darkens its track or the tile around it');
 
 const instanceStyle = stylesheet.match(/\.ams-panel-agent-instance\s*\{([^}]+)\}/)?.[1] || '';
 check(/font-size:\s*13\.75px;/.test(instanceStyle), 'panel instance numbers grow from 11px to 13.75px');
