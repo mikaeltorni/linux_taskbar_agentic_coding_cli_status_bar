@@ -18,7 +18,7 @@ const runtimePayload = {providers: [{kind: 'codex', agents: runtimeAgents}]};
 button._updatePanelProgress(runtimePayload, false);
 const runtimeRow = button._panelProgress.children[0].children[1];
 const runtimeCells = runtimeRow.children;
-check(runtimeCells.every(cell => cell.children.length === 5), 'each cell contains a logo, bar, lower forecast, upper runtime and selection outline');
+check(runtimeCells.every(cell => cell.children.length === 6), 'each cell contains a logo, bar, lower forecast, upper runtime, draft indicator and selection outline');
 const liveRuntime = runtimeCells[0]._amsBar._amsRuntimeLabel;
 const doneRuntime = runtimeCells[1]._amsBar._amsRuntimeLabel;
 check(liveRuntime.text === '01:01' && doneRuntime.text === '1h ago' && doneRuntime.visible, 'live timer formats hours:minutes and finish age comes from the confirmed timestamp');

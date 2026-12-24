@@ -584,6 +584,10 @@ class AccModelStatusButton extends PanelMenu.Button {
                 bar._amsRuntimeLabel.visible = Boolean(bar._amsRuntimeLabel.text);
                 bar._amsRuntimeLabel.style = `color: ${panelAgentRuntimeColor(bar._amsAgent, now)};`;
             }
+            if (bar._amsDrafting && !bar._amsStale && bar._amsDraftIndicator) {
+                bar._amsDraftIndicator._amsPulseAt = now;
+                bar._amsDraftIndicator.queue_repaint();
+            }
             if ((bar._amsUnderway || bar._amsReady || bar._amsAsking) && !bar._amsStale) {
                 bar.opacity = panelProgressHostOpacity(bar._amsAgent, now, false, bar._amsReady);
                 bar._amsLogo.opacity = panelLogoFlashOpacity(bar._amsAgent,

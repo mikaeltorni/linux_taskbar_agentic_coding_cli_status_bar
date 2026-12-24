@@ -57,6 +57,90 @@ function panelAgentAwaitingAnswer(agent) {
 
 
 /**
+ * Identify a published agent holding an unsent typed draft.
+ * Parameters: agent - published agent row or null.
+ * Returns: true when the session is in DRAFT or reports has_draft.
+ */
+function panelAgentHasDraft(agent) {
+    print(`agent=${agent}`);
+    const result = agent?.has_draft === true || String(agent?.phase || '').trim().toUpperCase() === 'DRAFT';
+    print(result);
+    return result;
+}
+
+
+/**
+ * Sample staggered bounce lift and brightness for three messaging-style typing dots.
+ * Parameters: now - epoch milliseconds.
+ * Returns: array of three {lift, alpha} objects in [0, 1] from left to right.
+ */
+function draftTypingDots(now) {
+    print(`now=${now}`);
+    const period = 1200;
+    const stagger = 200;
+    const dots = [];
+    for (let index = 0; index < 3; index++) {
+        const shifted = ((now + 150 - index * stagger) % period + period) % period;
+        const phase = shifted / period;
+        const wave = phase < 0.55 ? (1 - Math.cos(2 * Math.PI * (phase / 0.55))) / 2 : 0;
+        dots.push({
+            lift: Math.round(wave * 1000) / 1000,
+            alpha: Math.round((0.38 + 0.62 * wave) * 1000) / 1000,
+        });
+    }
+    print(dots);
+    return dots;
+}
+
+
+/**
+ * Paint three animated typing dots centered just above the taskbar progress bar.
+ * Parameters: area - DrawingArea carrying its current pulse timestamp.
+ * Returns: undefined after releasing the Cairo drawing context.
+ */
+function paintPanelDraftIndicator(area) {
+    print(`area=${area}`);
+    const [width, height] = area.get_surface_size();
+    const context = area.get_context();
+    const dots = draftTypingDots(area._amsPulseAt ?? Date.now());
+    const radius = 1.6;
+    const spacing = 6;
+    const startX = width / 2 - spacing;
+    const baseY = Math.max(radius + 2.5, height - radius - 0.5);
+    for (let index = 0; index < dots.length; index++) {
+        const dot = dots[index];
+        context.setSourceRGBA(0.91, 0.93, 0.96, dot.alpha);
+        context.arc(startX + index * spacing, baseY - 2.5 * dot.lift, radius, 0, 2 * Math.PI);
+        context.fill();
+    }
+    context.$dispose();
+    print(undefined);
+}
+
+
+/**
+ * Build the compact three-dot typing indicator positioned above a tile's progress bar.
+ * Parameters: none.
+ * Returns: a hidden DrawingArea ready to animate when drafting starts.
+ */
+function buildPanelDraftIndicator() {
+    print('parameters=none');
+    const area = new St.DrawingArea({
+        style_class: 'ams-panel-draft-indicator',
+        width: 24,
+        height: 8,
+        reactive: false,
+        visible: false,
+        x_align: Clutter.ActorAlign.CENTER,
+        y_align: Clutter.ActorAlign.CENTER,
+    });
+    area.connect('repaint', paintPanelDraftIndicator);
+    print(area);
+    return area;
+}
+
+
+/**
  * Paint measured progress colors, lightening unread ready fills toward white.
  * Parameters: fraction - bounded progress or null; ready - unopened completion;
  * now - epoch milliseconds for the three-second pulse; agent - published state.
@@ -81,7 +165,7 @@ function panelProgressColor(fraction, ready = false, now = Date.now(), agent = n
 
 
 /**
- * Match provider waits, drafts and interrupted fills to the shared badge palette.
+ * Match provider waits and interrupted fills to the shared badge palette.
  * Parameters: agent - published agent state, or null for ordinary progress.
  * Returns: state RGB bytes, or null to retain the measured progress gradient.
  */
@@ -90,7 +174,7 @@ function panelProgressStateColor(agent) {
     const phase = displayedPhase(agent);
     const hex = panelAgentAwaitingAnswer(agent) ? PHASE_COLORS.ATTN : agent?.workflow?.interaction?.mode === 'question'
         ? PHASE_COLORS[agent.workflow.interaction.state === 'complete' ? 'ANSWERED' : 'QUESTION']
-        : ['RATE', 'DRAFT', 'INTERRUPTED'].includes(phase) ? PHASE_COLORS[phase] : null;
+        : ['RATE', 'INTERRUPTED'].includes(phase) ? PHASE_COLORS[phase] : null;
     const result = hex ? [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16)) : null;
     print(result);
     return result;
@@ -531,4 +615,4 @@ function taskEstimateText(agent) {
     return estimate.label.trim();
 }
 
-export {taskProgressValue, panelTaskProgressValue, panelAgentAwaitingAnswer, panelProgressColor, panelProgressStateColor, panelProgressWave, taskSegmentFlashStyle, panelProgressUnderway, panelProgressGoalActive, panelProgressOpacity, panelProgressHostOpacity, panelLogoFlashOpacity, paintPanelTaskProgress, buildPanelTaskProgress, panelResetRemainingSeconds, taskMarkedDone, panelLaunchWaitSeconds, panelAgentEstimateText, formatPanelRunDuration, panelAgentRuntimeText, panelCompletionAgeText, panelAgentIdleAge, panelAgentRuntimeColor, panelInstanceNumbers, readPanelQuotaSnapshot, exhaustedCodexAccounts, panelWorkspaceColor, taskEstimateText};
+export {taskProgressValue, panelTaskProgressValue, panelAgentAwaitingAnswer, panelAgentHasDraft, draftTypingDots, paintPanelDraftIndicator, buildPanelDraftIndicator, panelProgressColor, panelProgressStateColor, panelProgressWave, taskSegmentFlashStyle, panelProgressUnderway, panelProgressGoalActive, panelProgressOpacity, panelProgressHostOpacity, panelLogoFlashOpacity, paintPanelTaskProgress, buildPanelTaskProgress, panelResetRemainingSeconds, taskMarkedDone, panelLaunchWaitSeconds, panelAgentEstimateText, formatPanelRunDuration, panelAgentRuntimeText, panelCompletionAgeText, panelAgentIdleAge, panelAgentRuntimeColor, panelInstanceNumbers, readPanelQuotaSnapshot, exhaustedCodexAccounts, panelWorkspaceColor, taskEstimateText};

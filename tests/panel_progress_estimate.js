@@ -57,7 +57,8 @@ button._updatePanelProgress(null, false);
 check(button._panelProgress.children.length === 0 && button._panelProgressBars.size === 0, 'missing snapshot removes bars and forecast labels');
 print('PASS: independent running estimates below bars, retained actors, state transitions and menu refreshes.');
 
-// Draft tracks and measured fills use the same lime as the visible DRAFT badge.
+// Draft preserves the ordinary progress bar color and animates a three-dot typing indicator above the bar.
+const expectedDraftRgb = {0: [239, 68, 68], 0.25: [188, 100, 75], 0.5: [137, 133, 81], 1: [34, 197, 94]};
 for (const phase of ['DRAFT', ' draft ']) {
     for (const fraction of [0, 0.25, 0.5, 1]) {
         const draft = {session_id: 'draft-color', phase, run_active: false,
@@ -65,25 +66,36 @@ for (const phase of ['DRAFT', ' draft ']) {
         check(owners.agentPhaseBadgeColor(draft, 0) === '#84c32f', 'draft menu badge retains lime');
         for (let refresh = 0; refresh < 2; refresh++) {
             button._updatePanelProgress({providers: [{agents: [draft]}]}, false);
-            button._applyPanelProgressPulse(1500);
             const bar = button._panelProgressBars.get('draft-color');
+            const indicator = bar._amsDraftIndicator;
+            check(indicator && indicator.visible && indicator.style_class === 'ams-panel-draft-indicator',
+                'draft shows the typing indicator actor above the progress bar');
+            check(indicator.get_parent() === bar.get_parent(), 'typing indicator lives in the task cell');
+            indicator.draws.length = 0;
+            button._applyPanelProgressPulse(0);
+            const frameA = indicator.draws.slice(-3).map(draw => [draw.arc[1], draw.color[3]]);
+            button._applyPanelProgressPulse(300);
+            const frameB = indicator.draws.slice(-3).map(draw => [draw.arc[1], draw.color[3]]);
+            check(frameA.length === 3 && frameB.length === 3 && JSON.stringify(frameA) !== JSON.stringify(frameB),
+                'typing indicator animates three dots across pulse frames');
             const track = bar.draws.at(fraction > 0 ? -2 : -1);
             const fill = bar.draws.at(-1);
             for (const paint of [track, fill]) {
                 const rgb = paint.color.slice(0, 3).map(channel => Math.round(channel * 255));
-                check(JSON.stringify(rgb) === '[132,195,47]',
-                    `DRAFT bar matches lime menu color at fraction ${fraction}, got ${rgb}`);
+                check(JSON.stringify(rgb) === JSON.stringify(expectedDraftRgb[fraction]),
+                    `DRAFT bar keeps ordinary progress color at fraction ${fraction}, got ${rgb}`);
             }
             check(track.color[3] === .22 && track.rect[2] === 50, 'draft retains faint full-width track');
             check(fill.rect[2] === (fraction > 0 ? 50 * fraction : 50), 'draft preserves measured fill width');
             check(fill.color[3] === (fraction === 1 ? 1 : fraction > 0 ? .72 : .22), 'zero-progress draft invents no opaque fill');
-            check(bar.opacity === 255 && timers.size === 0, 'draft stays steady without running or ready pulses');
+            check(bar.opacity === 255 && timers.size === 1, 'draft keeps steady bar opacity while animating typing dots');
         }
         button._updatePanelProgress({providers: [{agents: [draft]}]}, true);
         const staleDraft = button._panelProgressBars.get('draft-color');
-        check(staleDraft.opacity === 128 && timers.size === 0, 'stale draft keeps normal dimming');
-        check(JSON.stringify(staleDraft.draws.at(-1).color.slice(0, 3).map(channel => Math.round(channel * 255))) === '[132,195,47]',
-            'staleness retains the draft hue');
+        check(staleDraft.opacity === 128 && staleDraft._amsDraftIndicator.opacity === 128 && timers.size === 0,
+            'stale draft dims both bar and typing indicator and stops animation');
+        check(JSON.stringify(staleDraft.draws.at(-1).color.slice(0, 3).map(channel => Math.round(channel * 255))) === JSON.stringify(expectedDraftRgb[fraction]),
+            'staleness retains the ordinary progress hue');
         button._updatePanelProgress(null, false);
         check(button._panelProgressBars.size === 0, 'draft case cleanup removes the bar');
     }
@@ -91,15 +103,20 @@ for (const phase of ['DRAFT', ' draft ']) {
 const draftTransition = {session_id: 'draft-transition', phase: 'DRAFT', workflow: {available: true, fraction: .5}};
 button._updatePanelProgress({providers: [{agents: [draftTransition]}]}, false);
 const draftTransitionBar = button._panelProgressBars.get('draft-transition');
-for (const [phase, run_active, expected] of [
-    ['RUNNING', true, [137,133,81]], ['DRAFT', false, [132,195,47]],
-    ['DONE', false, [137,133,81]], ['DRAFT', false, [132,195,47]],
+for (const [phase, run_active, has_draft, expected, expectDots] of [
+    ['RUNNING', true, false, [137, 133, 81], false],
+    ['RUNNING', true, true, [137, 133, 81], true],
+    ['DRAFT', false, false, [137, 133, 81], true],
+    ['DONE', false, false, [137, 133, 81], false],
+    ['DRAFT', false, true, [137, 133, 81], true],
 ]) {
-    Object.assign(draftTransition, {phase, run_active});
+    Object.assign(draftTransition, {phase, run_active, has_draft});
     button._updatePanelProgress({providers: [{agents: [draftTransition]}]}, false);
     check(button._panelProgressBars.get('draft-transition') === draftTransitionBar, 'phase changes reuse draft actor');
+    check(draftTransitionBar._amsDraftIndicator.visible === expectDots,
+        `draft typing indicator visibility matches phase=${phase} has_draft=${has_draft}`);
     check(JSON.stringify(draftTransitionBar.draws.at(-1).color.slice(0, 3).map(channel => Math.round(channel * 255))) === JSON.stringify(expected),
-        'leaving draft restores the ordinary progress gradient');
+        'draft transitions keep the ordinary progress gradient');
 }
 draftTransition.workflow.available = false;
 button._updatePanelProgress({providers: [{agents: [draftTransition]}]}, false);
@@ -107,7 +124,7 @@ check(JSON.stringify(draftTransitionBar.draws.at(-1).color.slice(0, 3).map(chann
     'unavailable draft progress retains neutral track');
 button._updatePanelProgress(null, false);
 check(timers.size === 0, 'draft transitions clean up animation');
-print('PASS: DRAFT bars match lime menu badges, retaining measured widths, alpha, stale dimming and phase transitions.');
+print('PASS: DRAFT bars keep ordinary progress colors and animate three typing dots above the bar.');
 // No aggregate estimate actor remains at the right, including hidden or empty states.
 snapshot = estimatePayload;
 button.menu.isOpen = false;

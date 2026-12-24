@@ -128,6 +128,7 @@ class Actor {
     get_context = () => ({
         setSourceRGBA: (...rgb) => { this.color = rgb; },
         rectangle: (...rect) => this.draws.push({rect, color: this.color}),
+        arc: (...arc) => this.draws.push({arc, color: this.color}),
         fill: () => {}, $dispose: () => {},
         setLineWidth: width => { this.lineWidth = width; },
         setLineCap: cap => { this.lineCap = cap; },
@@ -193,7 +194,7 @@ const Clutter = {ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8},
     GrabState: {KEYBOARD: 1}, EventType: {KEY_PRESS: 1, BUTTON_PRESS: 2},
     KEY_Escape: 27, KEY_Return: 13, KEY_Up: 38, KEY_Down: 40, EVENT_STOP: 1, EVENT_PROPAGATE: 0};
 const snippets = ['phaseColor', 'formatRunTimer', 'modelCapacityElapsed', 'agentPhaseBadgeText', 'sessionContextPresentation', 'buildTaskProgressLayer',
-    'updateTaskProgress', 'completionCommand', 'instanceTagColor', 'codexInstanceLabel', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelAgentAwaitingAnswer', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'taskSegmentFlashStyle', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'panelLogoFlashOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
+    'updateTaskProgress', 'completionCommand', 'instanceTagColor', 'codexInstanceLabel', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelAgentAwaitingAnswer', 'panelAgentHasDraft', 'draftTypingDots', 'paintPanelDraftIndicator', 'buildPanelDraftIndicator', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'taskSegmentFlashStyle', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'panelLogoFlashOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
     ...(source.includes('function taskCategoryColor(') ? ['taskCategoryColor', 'taskCategoryModelMarkup'] : []),
     'workspaceSortValue', 'windowDisplaySortValue', 'monitorSortValue', 'compareWorkspaceEntries', 'groupWorkspaceEntries',
     'paintPanelWorkspaceSeparator', 'buildPanelWorkspaceSeparator', 'taskEstimateText',

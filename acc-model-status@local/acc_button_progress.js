@@ -25,7 +25,7 @@ import {AccModelStatusButton} from './acc_button.js';
 import {FALLBACK_ICON, HIDDEN_PANEL_FILENAME} from './acc_constants.js';
 import {agentPhaseBadgeText, harnessRateLines} from './acc_format.js';
 import {panelEntryKey, readHiddenPanelTasks} from './acc_payload.js';
-import {exhaustedCodexAccounts, panelAgentAwaitingAnswer, panelAgentEstimateText, panelAgentRuntimeColor, panelAgentRuntimeText, panelInstanceNumbers, panelLaunchWaitSeconds, panelLogoFlashOpacity, panelProgressHostOpacity, panelProgressUnderway, panelWorkspaceColor, readPanelQuotaSnapshot} from './acc_progress.js';
+import {exhaustedCodexAccounts, panelAgentAwaitingAnswer, panelAgentEstimateText, panelAgentHasDraft, panelAgentRuntimeColor, panelAgentRuntimeText, panelInstanceNumbers, panelLaunchWaitSeconds, panelLogoFlashOpacity, panelProgressHostOpacity, panelProgressUnderway, panelWorkspaceColor, readPanelQuotaSnapshot} from './acc_progress.js';
 import {updateTaskProgress} from './acc_task_layer.js';
 import {buildPanelMonitorSeparator, buildPanelWorkspaceSeparator} from './acc_separators.js';
 import {filterAgentEntriesForQuery, groupWorkspaceEntries, monitorSortValue, workspaceSortValue} from './acc_windows.js';
@@ -248,9 +248,18 @@ function updatePanelEntryBar(button, entry, bar, opts) {
     runtime.opacity = entryStale ? 128 : 255;
     bar._amsUnderway = panelProgressUnderway(entry.agent);
     bar._amsAsking = panelAgentAwaitingAnswer(entry.agent);
+    bar._amsDrafting = panelAgentHasDraft(entry.agent);
     bar._amsReady = entry.agent.unread_completion === true;
     bar._amsStale = entryStale;
     bar._amsPulseAt = now;
+    const draftIndicator = bar._amsDraftIndicator;
+    if (draftIndicator) {
+        draftIndicator._amsPulseAt = now;
+        draftIndicator.visible = bar._amsDrafting;
+        draftIndicator.opacity = entryStale ? 128 : 255;
+        if (bar._amsDrafting)
+            draftIndicator.queue_repaint();
+    }
     bar.opacity = panelProgressHostOpacity(entry.agent, bar._amsPulseAt, entryStale, bar._amsReady);
     bar._amsLogo.opacity = panelLogoFlashOpacity(entry.agent, logoOpacity,
         bar._amsPulseAt, entryStale, bar._amsReady);
@@ -371,7 +380,7 @@ function addPanelGroupEntries(button, group, ctx, recoveryBox, box) {
 AccModelStatusButton.prototype._syncPanelPulseTimer = function () {
         print(`this=${this}`);
         const fresh = [...this._panelProgressBars.values()].filter(bar => !bar._amsStale);
-        const animated = fresh.some(bar => bar._amsUnderway || bar._amsReady || bar._amsResetCountdown || bar._amsAsking) ||
+        const animated = fresh.some(bar => bar._amsUnderway || bar._amsReady || bar._amsResetCountdown || bar._amsAsking || bar._amsDrafting) ||
             this._liveTaskProgressLayers().some(widgets => (widgets.blocks || []).some(block => block._amsActive));
         const interval = animated ? 33 : fresh.some(bar => bar._amsCompletionAge) ? 1000 : 0;
         if (this._panelPulseId && interval !== this._panelPulseInterval) {

@@ -8,7 +8,7 @@
 import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
-import {buildPanelTaskProgress} from './acc_progress.js';
+import {buildPanelDraftIndicator, buildPanelTaskProgress} from './acc_progress.js';
 import {print} from './acc_trace.js';
 
 /**
@@ -89,6 +89,7 @@ function buildPanelTaskFooter() {
         y_align: Clutter.ActorAlign.START,
         reactive: false,
     });
+    const draftIndicator = buildPanelDraftIndicator();
     const selection = new St.Widget({
         style_class: 'ams-panel-task-selection',
         x_expand: true,
@@ -98,7 +99,7 @@ function buildPanelTaskFooter() {
         reactive: false,
         visible: false,
     });
-    return {footer, instance, estimate, runtime, selection};
+    return {footer, instance, estimate, runtime, draftIndicator, selection};
 }
 
 /**
@@ -140,6 +141,7 @@ function assemblePanelTaskCell(cell, logo, bar, parts) {
     bar._amsInstanceLabel = parts.instance;
     bar._amsEstimateLabel = parts.estimate;
     bar._amsRuntimeLabel = parts.runtime;
+    bar._amsDraftIndicator = parts.draftIndicator;
     // Keep the watermark below the fill and both rows of labels.
     cell.add_child(logo);
     cell.add_child(bar);
@@ -147,6 +149,7 @@ function assemblePanelTaskCell(cell, logo, bar, parts) {
     parts.footer.add_child(parts.estimate);
     cell.add_child(parts.footer);
     cell.add_child(parts.runtime);
+    cell.add_child(parts.draftIndicator);
     cell.add_child(parts.selection);
 }
 
