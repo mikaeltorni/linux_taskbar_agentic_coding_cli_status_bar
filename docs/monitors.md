@@ -305,6 +305,11 @@ When the Mistral sign-in expires, the segment stays visible as `VB –` and the
 menu shows the reason. Run `vibe --setup` to sign in again; the poller retries
 every 30 seconds.
 
+Vibe renews its sign-in by itself, including during a usage read. The poller
+waits up to 60 seconds for the reply and 20 more for Vibe to exit, so a slow
+network, such as right after a reboot, does not interrupt a renewal and sign
+you out.
+
 While a Vibe session is running, the poller also estimates when the monthly
 allowance will run out from the retained history of consecutive account reads
 (up to ten minutes apart), using the same adaptive rate estimator as Codex
