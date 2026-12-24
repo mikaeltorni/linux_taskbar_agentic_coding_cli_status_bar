@@ -198,6 +198,8 @@ print('PASS: independent hover targets, inert text/paint children, retained hove
 const runtimeStyle = stylesheet.match(/\.ams-panel-agent-runtime\s*\{([^}]+)\}/)?.[1] || '';
 check(/font-size:\s*13\.5px;/.test(runtimeStyle), 'runtime timer grows from 9px to 13.5px');
 check(/margin-top:\s*1px;/.test(runtimeStyle), 'larger runtime text retains clearance above the centered progress bar');
+check(/text-shadow:\s*0\s+\d+px\s+\d+px\s+rgba\(\s*0,\s*0,\s*0,\s*(?:1|0?\.\d+)\s*\)\s*!important;/.test(runtimeStyle),
+    'runtime and age labels carry a single-value !important dark drop shadow over bright logos');
 print('PASS: runtime timer is 1.5x larger with clearance above the bar.');
 
 // A visible runtime carries the goal cue, and changes without rebuilding its cell.
