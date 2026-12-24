@@ -80,9 +80,9 @@ const runningPaints = button._panelProgressBars.get('a').repaints;
 button._applyPanelProgressPulse(1500);
 check(readyBar.draws.at(-1).color.slice(0, 3).every(channel => channel === 1),
     'unopened ready instance is painted white at the bright peak');
-for (const [now, expectedColor, expectedLogo] of [
-    [0, [34, 197, 94], 62], [750, [145, 226, 175], 159], [1500, [255, 255, 255], 255],
-    [2250, [145, 226, 175], 159], [3000, [34, 197, 94], 62],
+for (const [now, expectedColor, expectedReadyLogo, expectedRunningLogo] of [
+    [0, [34, 197, 94], 62, 62], [750, [145, 226, 175], 159, 96], [1500, [255, 255, 255], 255, 130],
+    [2250, [145, 226, 175], 159, 96], [3000, [34, 197, 94], 62, 62],
 ]) {
     button._applyPanelProgressPulse(now);
     const painted = readyBar.draws.at(-1);
@@ -92,10 +92,10 @@ for (const [now, expectedColor, expectedLogo] of [
     check(readyBar.opacity === 255 && painted.color[3] === 1,
         'ready bars never fade darker through actor or fill opacity');
     check(painted.rect[2] === 50, 'white pulse retains full completed width');
-    check(readyBar._amsLogo.opacity === expectedLogo, 'ready background logo brightens to full and back');
+    check(readyBar._amsLogo.opacity === expectedReadyLogo, 'ready background logo brightens to full and back');
     check(button._panelProgressBars.get('a').opacity === 255 &&
-        button._panelProgressBars.get('a')._amsLogo.opacity === expectedLogo,
-        'running bar stays steady while its background logo brightens');
+        button._panelProgressBars.get('a')._amsLogo.opacity === expectedRunningLogo,
+        'running bar stays steady while its background logo pulses softly');
     check(button._panelProgressBars.get('b').opacity === 255 &&
         button._panelProgressBars.get('b')._amsLogo.opacity === 62, 'stopped bar and logo remain steady');
 }
@@ -290,7 +290,7 @@ const steadyGoal = {session_id: 'steady-goal', phase: 'RUNNING', run_active: tru
     goal_active: true, workflow: {available: true, fraction: .5}};
 button._updatePanelProgress({providers: [{agents: [steadyGoal]}]}, false);
 const steadyGoalBar = button._panelProgressBars.get('steady-goal');
-for (const [now, expectedLogo] of [[0, 62], [750, 159], [1500, 255], [3000, 62]]) {
+for (const [now, expectedLogo] of [[0, 62], [750, 96], [1500, 130], [3000, 62]]) {
     button._applyPanelProgressPulse(now);
     check(steadyGoalBar.opacity === 255, 'goal host remains fully opaque throughout pulse');
     check(steadyGoalBar.strokes.length === 0, 'goal pulses never repaint a purple stripe');
@@ -298,7 +298,7 @@ for (const [now, expectedLogo] of [[0, 62], [750, 159], [1500, 255], [3000, 62]]
         steadyGoalBar.draws.at(-2).color[3] === .22,
         'goal track and fill stay steady without pulsing');
     check(steadyGoalBar._amsLogo.opacity === expectedLogo,
-        'goal background logo brightens on the three-second wave');
+        'goal background logo pulses softly on the three-second wave');
 }
 button._updatePanelProgress({providers: [{agents: [steadyGoal]}]}, true);
 check(steadyGoalBar.opacity === 128 && steadyGoalBar._amsLogo.opacity === 31 && timers.size === 0,
@@ -306,8 +306,8 @@ check(steadyGoalBar.opacity === 128 && steadyGoalBar._amsLogo.opacity === 31 && 
 steadyGoal.goal_active = false;
 button._updatePanelProgress({providers: [{agents: [steadyGoal]}]}, false);
 button._applyPanelProgressPulse(1500);
-check(steadyGoalBar.opacity === 255 && steadyGoalBar._amsLogo.opacity === 255,
-    'ordinary run keeps progress bar steady and flashes background logo brightly');
+check(steadyGoalBar.opacity === 255 && steadyGoalBar._amsLogo.opacity === 130,
+    'ordinary run keeps progress bar steady and pulses background logo softly');
 button._updatePanelProgress(null, false);
 print('PASS: goal stripe stays removed and progress bar stays steady while background logo flashes.');
 
