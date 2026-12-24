@@ -61,6 +61,7 @@ bash scripts/run_nested_desktop_test.sh -- xprop -root
 bash tests/test_nested_desktop.sh              # real GNOME Shell and IBus regression
 bash tests/test_workspace_popup.sh             # real X11 popup dismissal and click delivery
 bash tests/test_super_prompt.sh                # real X11 Super holds, Super+Shift, release and focus changes
+bash tests/test_panel_order.sh            # fixed panel item order across load orders
 ```
 
 Pass a command and its arguments directly, with an optional `--` separator.
