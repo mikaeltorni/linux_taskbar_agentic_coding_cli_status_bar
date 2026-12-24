@@ -19,11 +19,11 @@ It puts the remaining percentage and reset countdown for each account in the top
 - Separate tiles for multiple Codex accounts, with click actions to choose where the next session goes.
 - Codex reset forecasts from public sources, shown apart from your measured usage.
 - A details menu with remaining usage, plan and reset time for each account.
+- A fixed left-to-right panel order: review queue, rate limits, agents, system
+  usage monitor. Items keep their places when one reloads or reappears.
 - Optional status bar for running agents from Agent Command Center (ACC), plus progress for Harbor benchmark runs.
 
 This is a usage display, not a billing tool or a way to raise provider limits. For fields inside the terminal, use the [Claude Code and Codex status lines](https://github.com/mikaeltorni/linux_coding_agents_status_bar).
-- A fixed left-to-right panel order: review queue, rate limits, agents, system
-  usage monitor. Items keep their places when one reloads or reappears.
 
 ## Requirements
 
@@ -79,7 +79,11 @@ Run `bash install.sh` without options for an interactive menu, or select exact c
 bash install.sh --select codex_monitor,claude_code_monitor,startup_service
 ```
 
-On Wayland, log out and back in to load a newly installed extension.
+Log out and back in to load the new panel indicator. On X11 you can instead press `Alt+F2`, type `r` and press Enter. No other restart is needed.
+
+The first install builds a small program with Rust, so it needs a network connection. The [installer reference](docs/installer.md#what-the-installer-changes) lists every file it adds to your home directory.
+
+Some monitors need a key or cookie. The interactive menu asks for it: OpenRouter needs a [management key](https://openrouter.ai/settings/management-keys), and the [monitor setup guide](docs/monitors.md) shows where to find the Cursor and OpenCode Go cookies.
 
 You can also install it through [MT Stack](https://github.com/mikaeltorni/mt_stack). From an MT Stack checkout, preview the commands first:
 
@@ -102,7 +106,7 @@ bash install.sh --reconfigure codex_monitor,startup_service
 bash install.sh --uninstall codex_monitor
 ```
 
-List your own component IDs in the update and uninstall commands. The [installer reference](docs/installer.md) covers every option and what uninstalling leaves behind.
+List your own component IDs in the update and uninstall commands. After an update, log out and back in to load new panel code. Uninstalling a monitor hides it but keeps the panel indicator, settings and saved credentials; see [remove everything](docs/installer.md#remove-everything). The [installer reference](docs/installer.md) covers every option.
 
 ## Use the GNOME rate-limit indicator
 
@@ -133,7 +137,7 @@ agentic-cli-status config-set poll_interval_seconds 10
 agentic-cli-status config-set clis.grok.enabled true
 ```
 
-These environment variables are optional:
+These environment variables are optional. Set installer variables in front of the command, such as `ACS_POLL_INTERVAL_SECONDS=10 bash install.sh --select polling_rate`. For the background poller, put them in `~/.config/agentic-cli-status/.env` and restart the service; see [where to set them](docs/configuration.md#environment-variables).
 
 | Variable | Default | What it does |
 | --- | --- | --- |
@@ -148,7 +152,7 @@ These environment variables are optional:
 | `ACS_LOG_DIR` | `.log/` in the checkout | Directory for log files |
 | `ACS_RUST_IMAGE` | `rust:1-bookworm` | Container image used when `cargo` is missing |
 
-Cookies and keys are secrets. They stay in local files; never commit or share them. The [configuration reference](docs/configuration.md) lists all settings and variables, and the [monitor setup guide](docs/monitors.md) explains credentials for each provider.
+Cookies and keys are secrets. They stay in local files; never commit or share them. The installer prints the values of variables that are already set, so check its output before sharing it. The [configuration reference](docs/configuration.md) lists all settings and variables, and the [monitor setup guide](docs/monitors.md) explains credentials for each provider.
 
 ## Optional: Agent Command Center model status bar
 

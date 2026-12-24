@@ -26,6 +26,11 @@ The shared interface also accepts `--config NAME` (an installation JSON name
 or path) and `--auth` (explicit permission for authenticated component actions).
 `--config=NAME`, `--select=ID,...`, `--reconfigure=ID,...`,
 `--uninstall=ID,...` and `--configure-component=ID` are equivalent forms.
+
+Two saved selections come with the project: `--config default` (Codex, polling
+rate, debug console and startup service) and `--config empty` (no optional
+components). They live in `installation_configs/`.
+
 Advanced discovery is available through `--list-configurable-components`,
 `--list-select-configure-components` and `--list-component-config-values`;
 `--configure-component ID` opens an available nested screen. Atomic owners
@@ -66,3 +71,51 @@ bash install.sh --select codex_monitor
 bash install.sh --detect
 bash install.sh --uninstall codex_monitor
 ```
+
+## What the installer changes
+
+Everything is installed for your user. No step needs `sudo`.
+
+| Path | Purpose |
+| --- | --- |
+| `~/.local/bin/agentic-cli-status`, `~/.local/bin/crs` | Poller and Cursor setup command |
+| `~/.local/share/gnome-shell/extensions/agentic-cli-status@local/` | Panel indicator |
+| `~/.config/agentic-cli-status/` | Settings, OpenRouter key and Cursor cookie |
+| `~/.config/systemd/user/agentic-cli-status.service` | Starts the poller at login (`startup_service`) |
+| `~/.config/opencode/opencode.json`, `opencode-go-usage.json` | OpenCode Go plugin entry and credentials (`opencode_go_monitor`) |
+| `~/.local/share/gnome-shell/extensions/acc-model-status@local/`, `~/.local/bin/harbor-taskbar`, `~/.config/systemd/user/harbor-taskbar.service` | Agent status bar and Harbor observer (`model_status_bar`) |
+| `~/.local/state/agentic-cli-status/`, `~/.local/state/harbor-taskbar/` | Current readings and Harbor history |
+
+The poller applies a settings change on its next check. New or updated panel
+code needs GNOME Shell to restart: log out and back in, or on X11 press
+`Alt+F2`, type `r` and press Enter.
+
+## Remove everything
+
+`--uninstall` turns a monitor off, but keeps the panel indicator, poller program,
+settings and saved credentials. To remove the whole project, first uninstall the
+service, console and agent bar if you installed them:
+
+```bash
+bash install.sh --uninstall startup_service,tmux_console,model_status_bar
+```
+
+Leave out any of those that `bash install.sh --detect` reports as absent. Then
+remove the indicator and programs:
+
+```bash
+gnome-extensions disable agentic-cli-status@local
+rm -r ~/.local/share/gnome-shell/extensions/agentic-cli-status@local
+rm ~/.local/bin/agentic-cli-status ~/.local/bin/crs
+```
+
+The next command permanently deletes your settings, OpenRouter key, Cursor
+cookie and saved readings:
+
+```bash
+rm -r ~/.config/agentic-cli-status ~/.local/state/agentic-cli-status
+```
+
+If you used OpenCode Go monitoring, also delete
+`~/.config/opencode/opencode-go-usage.json` and remove the `opencode-go-usage`
+entry from `~/.config/opencode/opencode.json`. Log out and back in to finish.
