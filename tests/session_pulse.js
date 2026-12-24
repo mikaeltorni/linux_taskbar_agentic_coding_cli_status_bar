@@ -23,6 +23,7 @@ const snapshotText = JSON.stringify({updated_at: new Date(clock * 1000).toISOStr
 const Gio = {File: {new_for_path: () => ({load_contents: () => [true, new TextEncoder().encode(snapshotText)]})}};
 
 const button = new Button();
+button._activityLabels = new Map();
 const label = () => {
   const text = {markup: '', set_markup: markup => { text.markup = markup; }};
   return {visible: true, clutter_text: text};

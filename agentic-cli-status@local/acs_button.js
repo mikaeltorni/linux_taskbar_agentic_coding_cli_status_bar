@@ -20,6 +20,7 @@ import {CLI_TAGS, CLUTTER_MARKUP_PREFIX, CONTROL_MASK, EMPTY_COLOR, MOD1_MASK, N
 import {applyFailoverRecords, cliSectionHeading, codexFailoverClickArgv, codexFailoverPollerPath, codexForecastPrefixMarkup, codexInstanceIdAtX, codexInstanceTileMarkup, codexInstanceTitle, codexResetForecastMenuEntries, failoverTagText, failoverTargetMarkup, flashCodexInstanceChunk, forecastMenuMarkup, openExternalUrl, resetsText, resolveCodexFailoverTarget} from './acs_failover.js';
 import {codexWindowTitle, creditBlocked, creditDetailText, cursorBarMarkup, cursorExtraDetailTexts, cursorWindowLabel, fiveHourFailsafeWindow, hasVerifiedUsage, needsSignIn, opencodeFreeBarMarkup, percentColor, percentLeft, resetPassed, segmentMarkup, statusIsCurrent, updateCodexWindowTracking, verifiedCodexSnapshot} from './acs_format.js';
 import {print} from './acs_trace.js';
+import {activityTiles, setTileMarkup} from './acs_activity.js';
 
 /** Compute the Codex account ids blocked by an active weekly restriction.
  * Parameters: restrictions - weekly reset map by account id; now - current epoch seconds.
@@ -30,44 +31,6 @@ function blockedCodexAccountSet(restrictions, now) {
     Object.entries(restrictions ?? {})
       .filter(([, reset]) => reset === null || (Number.isFinite(reset) && reset > now))
       .map(([id]) => id));
-}
-
-/** Map a bar CLI id (plus Codex account) to its tracker session-kind key.
- * Parameters: cliId - status.json CLI id; instanceId - Codex account id or null.
- * Returns: the activity key used by readActiveAgentSessions (`codex:<id>` or the kind).
- */
-function cliActivityKey(cliId, instanceId = null) {
-  print(`cliId=${cliId}, instanceId=${instanceId}`);
-  if (cliId === 'codex') {
-    const result = `codex:${instanceId ?? ''}`;
-    print(result);
-    return result;
-  }
-  const kinds = {
-    claude_code: 'claude',
-    grok: 'grok',
-    opencode_go: 'opencode',
-    opencode_free: 'opencode',
-    openrouter: 'openrouter',
-    cursor: 'cursor',
-    vibe: 'vibe',
-    antigravity: 'antigravity',
-  };
-  const result = kinds[cliId] || cliId;
-  print(result);
-  return result;
-}
-
-/** Store a tile's base markup and paint it; the session flash recolors from the stored base.
- * Parameters: label - tile text actor; markup - Pango markup without the clutter prefix.
- * Returns: undefined.
- */
-function setTileMarkup(label, markup) {
-  print(`label=${label}, markup=${markup}`);
-  label._acsBaseMarkup = markup;
-  label._acsFlashMix = 0;
-  label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX + markup);
-  print(undefined);
 }
 
 /** Smooth 0→peak→0 white-mix for the session flash at a moment in time.
@@ -201,6 +164,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     this._codexTracking = new Map();
     this._codexStatus = null;
     this._activeSessions = new Set();
+    this._activityLabels = new Map();
     this._sessionFlashId = 0;
     // The Codex segment groups numbered labels; each other CLI has one tile.
     this._codexTiles = new Map();
@@ -590,57 +554,22 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     print(null);
   }
 
-  /** True while a visible tile belongs to a currently running agent session.
-   * Parameters: self - button instance.
-   * Returns: whether the active-session text flash should animate.
-   */
-    _hasActiveSessionTile() {
-    print(`self=${this}`);
-    const active = this._activeSessions;
-    if (!active || active.size === 0) {
-      print(false);
-      return false;
-    }
-    if (this._segments.get('codex')?.visible)
-      for (const id of this._codexTiles.keys())
-        if (active.has(`codex:${id}`)) {
-          print(true);
-          return true;
-        }
-    for (const [cliId, label] of this._segments)
-      if (cliId !== 'codex' && label.visible && active.has(cliActivityKey(cliId))) {
-        print(true);
-        return true;
-      }
-    print(false);
-    return false;
-  }
-
   /** Paint each active tile from its own pulse start.
    * Parameters: self - button instance; nowMs - monotonic milliseconds.
    * Returns: None.
    */
     _applySessionFlash(nowMs) {
     print(`self=${this}, nowMs=${nowMs}`);
-    const paint = (label, key) => {
-      const base = label._acsBaseMarkup;
-      if (base == null)
-        return;
+    for (const [label, key] of this._pulseTiles) {
       const start = this._pulseStarts.get(key);
       const mix = start === undefined ? 0 : sessionFlashMix(nowMs - start);
       const target = Math.round(mix * 1000) / 1000;
       if (label._acsFlashMix === target)
-        return;
+        continue;
       label._acsFlashMix = target;
+      const base = label._acsBaseMarkup;
       label.clutter_text.set_markup(CLUTTER_MARKUP_PREFIX +
         (target > 0 ? lightenFlashMarkup(base, target) : base));
-    };
-    for (const [id, label] of this._codexTiles)
-      paint(label, cliActivityKey('codex', id));
-    for (const [cliId, label] of this._segments) {
-      if (cliId === 'codex')
-        continue;
-      paint(label, label.visible ? cliActivityKey(cliId) : null);
     }
     print(null);
   }
@@ -654,17 +583,15 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     const now = GLib.get_monotonic_time() / 1000;
     this._pulseStarts = new Map([...this._activeSessions].map(key =>
       [key, this._pulseStarts?.get(key) ?? now]));
-    const active = this._hasActiveSessionTile();
+    this._pulseTiles = activityTiles(this._segments, this._codexTiles,
+      this._activeSessions, this._activityLabels, this._box);
+    const active = [...this._pulseTiles.values()].some(key => this._pulseStarts.has(key));
     if (!active && this._sessionFlashId) {
       GLib.source_remove(this._sessionFlashId);
       this._sessionFlashId = 0;
     } else if (active && !this._sessionFlashId) {
       this._sessionFlashId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SESSION_FLASH_TICK_MS, () => {
         this._applySessionFlash(GLib.get_monotonic_time() / 1000);
-        if (!this._hasActiveSessionTile()) {
-          this._sessionFlashId = 0;
-          return GLib.SOURCE_REMOVE;
-        }
         return GLib.SOURCE_CONTINUE;
       });
     }

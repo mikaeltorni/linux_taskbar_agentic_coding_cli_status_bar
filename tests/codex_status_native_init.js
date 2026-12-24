@@ -31,7 +31,10 @@ const source = extNames.map(extName => {
         print(null);
     }
     remove_all_children = () => { this.children = []; };
-    add_child = actor => this.children.push(actor);
+    add_child = actor => {
+        this.children.push(actor);
+        actor.destroy = () => { this.children = this.children.filter(child => child !== actor); };
+    };
 }
 const Parent = GObject.registerClass(class CodexStatusNativeParent extends GObject.Object {
     /** Initialize the native button parent.
@@ -149,3 +152,82 @@ button.refreshActivity();
 if (timers.size || button._codexTiles.get('1').markup !== idleFrames[0])
     throw Error('expired tracker snapshot must clear the activity before the next quota poll');
 print('PASS: Codex status button initializes on a real GObject parent.');
+
+// Exercise the real render path, including labels wrapped for failover clicks.
+const harnesses = [
+    ['claude', 'CC', ['claude_code']], ['codex', 'CX2', ['2']],
+    ['grok', 'GK', ['grok']], ['openrouter', 'OR', ['openrouter']],
+    ['opencode', 'OC', ['opencode_go', 'opencode_free']],
+    ['antigravity', 'AG', ['antigravity']], ['vibe', 'VB', ['vibe']],
+    ['api', 'AP', []], ['cline', 'CL', []], ['nvidia', 'NA', []], ['qwen', 'QA', []],
+];
+const quotas = {...snapshot, clis: {...snapshot.clis, codex: {...verified, instances: [
+    {...verified, id: 1}, {...verified, id: 2}]},
+    claude_code: {...verified, windows: [{label: '5h', used_percent: 47}, {label: 'week', used_percent: 77}]}}};
+const running = kind => ({kind, phase: 'RUNNING', run_active: true, codex_instance: '2'});
+const publish = entries => {
+    activity = {updated_at: new Date(clock * 1000).toISOString(), entries};
+    button.refreshActivity();
+};
+const labels = () => [...button._segments,
+    ...(button._segments.get('codex').visible ? button._codexTiles : [])]
+    .filter(([id, actor]) => id !== 'codex' && actor.visible !== false && actor.markup);
+const extras = () => button.child.children.filter(actor =>
+    actor.visible !== false && actor.markup &&
+    ![...button._segments.values()].some(segment => segment === actor || segment._divider === actor));
+for (const [kind, tag, tiles] of harnesses) {
+    for (const available of tiles.length ? [true, false] : [false]) {
+        const name = `${kind}, quotas=${available}`;
+        button.render(available ? quotas : {...snapshot, clis: {}});
+        const base = new Map(labels().map(([id, actor]) => [id, actor.markup]));
+        publish([running(kind), running(kind), {...running(kind), phase: 'DONE'}]);
+        if (timers.size !== 1)
+            throw Error(`${name}: expected one pulse timer, got ${timers.size}`);
+        const extra = extras();
+        if (available ? extra.length : extra.length !== 1 ||
+            Pango.parse_markup(extra[0].markup, -1, '')[2].trim() !== tag || extra[0].reactive)
+            throw Error(`${name}: expected one non-clickable tag only when quota is missing`);
+        const initial = extra[0]?.markup;
+        clock += 2.5;
+        timers.get(button._sessionFlashId).callback();
+        if (available) {
+            if (tiles.some(id => !base.has(id)))
+                throw Error(`${name}: expected visible quota labels for ${tiles}`);
+            for (const [id, actor] of labels()) {
+                const expected = tiles.includes(id);
+                if ((actor.markup !== base.get(id)) !== expected ||
+                    (expected && actor._acsFlashMix !== 0.6))
+                    throw Error(`${name}: unexpected pulse on ${id}: ${actor.markup}`);
+            }
+            if (kind === 'claude' && !button._segments.get('claude_code').markup.includes('#faf5bf'))
+                throw Error('CC 53 must visibly lighten from #f3e560 to #faf5bf');
+        } else if (extra[0].markup === initial || extra[0]._acsFlashMix !== 0.6) {
+            throw Error(`${name}: missing tag pulse`);
+        }
+        publish(['DONE', 'STOPPED', 'DRAFT', 'ATTN'].map(phase => ({...running(kind), phase}))
+            .concat([{...running(kind), run_active: false}]));
+        if (timers.size || extras().length || labels().some(([id, actor]) => actor.markup !== base.get(id)))
+            throw Error(`${name}: inactive sessions must restore every tile and clear temporary tags`);
+    }
+}
+print('PASS: all ACC harnesses pulse and clear independently.');
+
+// A quota refresh must hand off a running label without resetting the pulse.
+button.render(quotas);
+publish([running('claude'), running('cline')]);
+clock += 2.5;
+button.render({...quotas, clis: {}});
+if (extras().length !== 2 || extras().some(actor => actor._acsFlashMix !== 0.6))
+    throw Error('missing usage must preserve both simultaneous pulses');
+button.render(quotas);
+if (extras().length !== 1 || button._segments.get('claude_code')._acsFlashMix !== 0.6)
+    throw Error('CC must return to the quota tile without a second copy or a color jump');
+publish([running('claude_code')]);
+if (extras().length || button._segments.get('claude_code')._acsFlashMix !== 0.6)
+    throw Error('the Claude Code provider name must map to the same live turn');
+for (const invalid of [true, null, '', '2.0', '0', -1, ['1']]) {
+    publish([{...running('codex'), codex_instance: invalid}, running('codex:1'), running('unknown')]);
+    if (timers.size || extras().length || button._segments.get('claude_code')._acsFlashMix !== 0)
+        throw Error(`invalid account ${invalid} or unknown harness must leave the panel steady`);
+}
+print('PASS: activity survives changes in quota coverage and rejects invalid identities.');
