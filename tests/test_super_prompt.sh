@@ -53,6 +53,11 @@ export default class SuperTest {
         const button = {
             _file: Gio.File.new_for_path(`${GLib.getenv('ACC_TRACKER_STATE_DIR')}/model_status_bar.json`),
             get _panelProgressPayload() {
+                // One bad poll, as after a Shell or payload hiccup, must not end the preview.
+                if (!this.failedOnce) {
+                    this.failedOnce = true;
+                    throw new Error('expected single poll failure');
+                }
                 const agents = global.get_window_actors().map(actor => actor.meta_window)
                     .filter(win => ['A', 'B'].includes(win.title))
                     .map(win => ({session_id: win.title, windowSequence: win.get_stable_sequence()}));
@@ -220,6 +225,12 @@ else
   echo "FAIL: clicking the image did not open it"; failures=$((failures + 1))
 fi
 expect_card "the image card hides on release" ''
+poll_errors=$(grep 'Super prompt preview poll failed' "$TMPDIR/shell.log" || true)
+if [[ $poll_errors == *'expected single poll failure' && $poll_errors != *$'\n'* ]]; then
+  echo "ok: the poll failure is reported once"
+else
+  echo "FAIL: the poll failure was not reported once: $poll_errors"; failures=$((failures + 1))
+fi
 if grep -n 'JS ERROR' "$TMPDIR/shell.log"; then failures=$((failures + 1)); fi
 echo "failures=$failures"
 (( failures == 0 ))
