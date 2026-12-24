@@ -12,7 +12,8 @@ check(estimateRow.children[0] === retainedEstimateCell && retainedEstimateCell._
     retainedEstimateCell._amsBar._amsEstimateLabel === retainedEstimateLabel && retainedEstimateLabel.text === '~1m',
     'estimate refresh retains cell, bar and label actors');
 button._applyPanelProgressPulse(1500);
-check(retainedEstimateBar.opacity === 77 && retainedEstimateLabel.opacity === 255, 'forecast stays readable while running bar pulses');
+check(retainedEstimateBar.opacity === 255 && retainedEstimateBar._amsLogo.opacity === 255 && retainedEstimateLabel.opacity === 255,
+    'progress bar and forecast stay steady while running background logo flashes');
 button._updatePanelProgress(estimatePayload, true);
 check(retainedEstimateLabel.opacity === 128 && retainedEstimateLabel.visible, 'stale estimate dims without removing it');
 for (const state of [

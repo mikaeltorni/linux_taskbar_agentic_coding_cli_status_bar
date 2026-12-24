@@ -111,8 +111,8 @@ for (const [fraction, expected] of [
 }
 print('PASS: progress color moves continuously from red at 0% to green at 100%.');
 
-for (const [now, opacity] of [[0, 255], [750, 166], [1500, 77], [2250, 166], [3000, 255], [4500, 77]])
-    check(owners.panelProgressOpacity(true, now, false) === opacity, 'full → 30% → full in three seconds');
+for (const now of [0, 750, 1500, 2250, 3000, 4500])
+    check(owners.panelProgressOpacity(true, now, false) === 255, 'running progress bar stays steady at full opacity');
 for (const phase of ['DONE', 'STOPPED', 'ATTN', 'INTERRUPTED', 'TRANSFERRED', 'DRAFT'])
     check(owners.panelProgressUnderway({...a, phase}) === false, 'only underway agents pulse');
 check(owners.panelProgressUnderway(a) === true, 'active running turn is underway');
@@ -120,15 +120,16 @@ check(owners.panelProgressUnderway({...a, run_active: false}) === false, 'inacti
 check(owners.panelProgressOpacity(false, 1500, false) === 255, 'idle snapshot stays steady');
 check(owners.panelProgressOpacity(true, 1500, true) === 128, 'stale snapshot stays steadily dim');
 button._updatePanelProgress(payload, false);
-check(timers.size === 1, 'one pulse timer for all underway bars');
+check(timers.size === 1, 'one pulse timer for all underway tiles');
 button._updatePanelProgress(payload, false);
 check(timers.size === 1, 'updates retain the existing animation source');
 const runningBar = button._panelProgressBars.get('a');
 const stoppedBar = button._panelProgressBars.get('b');
 const paints = runningBar.repaints;
 button._applyPanelProgressPulse(1500);
-check(runningBar.opacity === 77 && stoppedBar.opacity === 255, 'live tick dims only underway bar');
-check(runningBar.repaints === paints, 'pulse updates compositor opacity without repainting progress pixels');
+check(runningBar.opacity === 255 && stoppedBar.opacity === 255, 'live tick keeps progress bars steady');
+check(runningBar._amsLogo.opacity === 255 && stoppedBar._amsLogo.opacity === 62, 'live tick brightens only the underway background logo');
+check(runningBar.repaints === paints, 'pulse updates logo compositor opacity without repainting progress pixels');
 button._updatePanelProgress(payload, true);
 check(timers.size === 0, 'stale data stops animation');
 button._updatePanelProgress({providers: [{agents: [b]}]}, false);
