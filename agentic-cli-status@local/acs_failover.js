@@ -393,8 +393,8 @@ function codexBarWithForecastMarkup(
 
 
 /**
- * Add a flash to verified inactive full Codex windows in the existing markup.
- * Parameters: forecast - reset forecast; tag - CLI label; snapshot - account data; nowEpoch - current epoch seconds; tracking - observed timer states; bright - flash phase.
+ * Mark verified inactive full Codex windows in the existing markup.
+ * Parameters: forecast - reset forecast; tag - CLI label; snapshot - account data; nowEpoch - current epoch seconds; tracking - observed timer states; bright - whether to show the idle marker.
  * Returns: compact Codex and forecast markup.
  */
 function flashingCodexBarMarkup(forecast, tag, snapshot, nowEpoch, tracking, bright) {
@@ -422,11 +422,11 @@ function flashingCodexBarMarkup(forecast, tag, snapshot, nowEpoch, tracking, bri
 
 
 /**
- * Apply the idle-window flash to one instance's tile markup.
+ * Apply a steady unused-window marker to one instance's tile markup.
  *
  * Parameters: chunk - tile markup; instance - account reading; snapshot - Codex
  * readings; nowEpoch - current seconds; tracking - observed timer states.
- * Returns: markup with verified idle full windows painted white.
+ * Returns: markup with verified idle full windows underlined.
  */
 function flashCodexInstanceChunk(chunk, instance, snapshot, nowEpoch, tracking) {
   print(`chunk=${chunk}, instance=<account>, snapshot=<quotas>, nowEpoch=${nowEpoch}, tracking=<timers>`);
@@ -444,7 +444,7 @@ function flashCodexInstanceChunk(chunk, instance, snapshot, nowEpoch, tracking) 
     const window = full[position++];
     const key = `${id}:${instance.home ?? ''}:${window?.label}`;
     return window?.used_percent === 0 && tracking.get(key)?.idle
-      ? '<span foreground="#ffffff">100</span>' : match;
+      ? `<u>${match}</u>` : match;
   });
   print(result);
   return result;

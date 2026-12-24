@@ -54,6 +54,10 @@ export default class AgenticCliStatusExtension extends Extension {
     }
     this._timerId = null;
     this._timerSeconds = 0;
+    this._activityTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
+      this._button.refreshActivity();
+      return GLib.SOURCE_CONTINUE;
+    });
     this._refresh();
     print(null);
   }
@@ -67,7 +71,10 @@ export default class AgenticCliStatusExtension extends Extension {
     this._stopPanelOrder?.();
     this._stopPanelOrder = null;
     log('info', 'disabling');
-    this._button?.stopCodexFlash();
+    if (this._activityTimer) {
+      GLib.source_remove(this._activityTimer);
+      this._activityTimer = 0;
+    }
     this._button?.stopSessionFlash();
     if (this._stageClickSignal) {
       global.stage.disconnect(this._stageClickSignal);

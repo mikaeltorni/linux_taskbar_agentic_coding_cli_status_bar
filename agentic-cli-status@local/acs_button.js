@@ -1,4 +1,4 @@
-/* acs_button.js - AgenticCliStatusButton GObject class: panel tiles, click routing, codex flash and segment rendering.
+/* acs_button.js - AgenticCliStatusButton GObject class: panel tiles, click routing, quota markers and segment rendering.
  *
  * Sibling module of extension.js (agentic-cli-status@local): GNOME Shell loads
  * extension.js as the entry, which imports this module. Declarations keep
@@ -199,7 +199,6 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     this.track_hover = false;
     this._mistralIcon = mistralIcon;
     this._codexTracking = new Map();
-    this._codexFlashId = 0;
     this._codexStatus = null;
     this._activeSessions = new Set();
     this._sessionFlashId = 0;
@@ -416,11 +415,11 @@ class AgenticCliStatusButton extends PanelMenu.Button {
    *
    * Parameters: self - button instance; snapshot - Codex CLI entry from
    *   status.json; forecast - the codex_reset_forecast entry; nowEpoch -
-   *   current epoch seconds; bright - current flash phase.
+   *   current epoch seconds; markIdle - show verified idle quota markers.
    * Returns: None.
    */
-  _renderCodexTiles(snapshot, forecast, nowEpoch, bright) {
-    print(`self=${this}, snapshot=<quotas>, forecast=${JSON.stringify(forecast)}, nowEpoch=${nowEpoch}, bright=${bright}`);
+  _renderCodexTiles(snapshot, forecast, nowEpoch, markIdle) {
+    print(`self=${this}, snapshot=<quotas>, forecast=${JSON.stringify(forecast)}, nowEpoch=${nowEpoch}, markIdle=${markIdle}`);
     const box = this._segments.get('codex');
     box.remove_all_children();
     this._codexTiles.clear();
@@ -464,7 +463,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       let markup = codexInstanceTileMarkup(
         instance, snapshot, count, nowEpoch, blocked, this._blockedCodexAccounts, priority
       );
-      if (bright && !instance?.error)
+      if (markIdle && !instance?.error)
         markup = flashCodexInstanceChunk(markup, instance, snapshot, nowEpoch, this._codexTracking);
       setTileMarkup(label, markup);
       this._codexTiles.set(id, label);
@@ -516,7 +515,6 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     this._codexStatus = status ? {...status, clis: {...status.clis, codex}} : null;
     const maxAge = Math.max(300, Number(status?.poll_interval_seconds || 5) * 3);
     updateCodexWindowTracking(this._codexTracking, codex, now, maxAge);
-    this._syncCodexFlash();
     this.menu.removeAll();
     if (!status) {
       // Without a reading no provider has been verified yet.
@@ -556,7 +554,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       label.visible = true;
       if (cliId === 'codex') {
         this._renderCodexTiles(snapshot, status.codex_reset_forecast,
-          now, Math.floor(Date.now() / 1000) % 2 === 0);
+          now, this._codexTracking.size > 0);
       } else {
         renderNonCodexSegment(this, cliId, tag, badge, snapshot, hasVisibleSegment, now);
       }
@@ -577,51 +575,17 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     print(null);
   }
 
-  /** Maintain the animation timer while a known inactive window is visible.
-   * Parameters: self - button instance.
+  /** Refresh live turns independently of the slower usage poll.
+   * Parameters: self - panel button.
    * Returns: None.
    */
-    _syncCodexFlash() {
+  refreshActivity() {
     print(`self=${this}`);
-    const idle = this._codexStatus?.clis?.codex
-      ? [...this._codexTracking.values()].filter(row => row.idle)
-      : [];
-    const active = idle.length > 0;
-    if (active) {
-      const status = this._codexStatus;
-      const maxAge = Math.max(300, Number(status.poll_interval_seconds || 5) * 3);
-      this._codexFlashUntil = Math.min(...idle.map(row => row.latest + maxAge));
-    }
-    if (!active && this._codexFlashId) {
-      GLib.source_remove(this._codexFlashId);
-      this._codexFlashId = 0;
-    } else if (active && !this._codexFlashId) {
-      this._codexFlashId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
-        const fresh = GLib.get_real_time() / 1000000 <= this._codexFlashUntil;
-        const bright = fresh && Math.floor(Date.now() / 1000) % 2 === 0;
-        const status = this._codexStatus;
-        if (status?.clis?.codex)
-          this._renderCodexTiles(status.clis.codex, status.codex_reset_forecast,
-            GLib.get_real_time() / 1000000, bright);
-        if (!fresh) {
-          this._codexFlashId = 0;
-          return GLib.SOURCE_REMOVE;
-        }
-        return GLib.SOURCE_CONTINUE;
-      });
-    }
-    print(null);
-  }
-
-  /** Stop the animation before removing the button.
-   * Parameters: self - button instance.
-   * Returns: None.
-   */
-    stopCodexFlash() {
-    print(`self=${this}`);
-    if (this._codexFlashId) {
-      GLib.source_remove(this._codexFlashId);
-      this._codexFlashId = 0;
+    const active = readActiveAgentSessions();
+    if (active.size !== this._activeSessions.size ||
+        [...active].some(key => !this._activeSessions.has(key))) {
+      this._activeSessions = active;
+      this._syncSessionFlash();
     }
     print(null);
   }

@@ -452,30 +452,30 @@ fn assert_codex_flash_results(result: &serde_json::Value) {
 fn assert_codex_flash_idle_readings(result: &serde_json::Value) {
     println!("result={result}");
     assert!(
-        !result["initial"].as_str().unwrap().contains("#ffffff"),
+        !result["initial"].as_str().unwrap().contains("<u>"),
         "one reading cannot prove an idle timer"
     );
     assert_eq!(
         result["explicitIdle"]
             .as_str()
             .unwrap()
-            .matches("#ffffff")
+            .matches("<u>")
             .count(),
         1,
-        "explicit idle metadata flashes immediately"
+        "explicit idle metadata is marked immediately"
     );
     assert!(
-        !result["wrongAccount"].as_str().unwrap().contains("#ffffff"),
-        "another account's metadata must not flash"
+        !result["wrongAccount"].as_str().unwrap().contains("<u>"),
+        "another account's metadata must stay unmarked"
     );
     assert_eq!(
         result["bright"]
             .as_str()
             .unwrap()
-            .matches("#ffffff")
+            .matches("<u>")
             .count(),
         2,
-        "only the independently advancing 5h and week digits flash"
+        "only the independently advancing 5h and week digits are marked"
     );
     println!("None");
 }
@@ -490,27 +490,27 @@ fn assert_codex_flash_fixed_and_used(result: &serde_json::Value) {
         result["immediatelyFixed"]
             .as_str()
             .unwrap()
-            .matches("#ffffff")
+            .matches("<u>")
             .count(),
         1,
-        "a freshly fixed timer stops flashing without waiting three minutes"
+        "a freshly fixed timer removes the marker without waiting three minutes"
     );
     assert!(
         !result["immediatelyUsed"]
             .as_str()
             .unwrap()
-            .contains("#ffffff"),
-        "fresh usage stops flashing despite a stale rendered percentage"
+            .contains("<u>"),
+        "fresh usage removes the marker despite a stale rendered percentage"
     );
     assert!(
-        !result["dim"].as_str().unwrap().contains("#ffffff"),
-        "flash has a normal phase"
+        !result["dim"].as_str().unwrap().contains("<u>"),
+        "disabled markers leave the original markup"
     );
     assert_eq!(
         result["otherAccount"]
             .as_str()
             .unwrap()
-            .matches("#ffffff")
+            .matches("<u>")
             .count(),
         1,
         "one account's error must not suppress another idle account"
@@ -528,30 +528,30 @@ fn assert_codex_flash_tail_readings(result: &serde_json::Value) {
         result["withForecast"]
             .as_str()
             .unwrap()
-            .matches("#ffffff")
+            .matches("<u>")
             .count(),
         2,
-        "forecast and Luna percentages must not flash"
+        "forecast and Luna percentages must stay unmarked"
     );
     assert_eq!(
         result["stoppedSliding"]
             .as_str()
             .unwrap()
-            .matches("#ffffff")
+            .matches("<u>")
             .count(),
         1,
-        "fixed reset stops flashing its own digit"
+        "fixed reset clears its own marker"
     );
     assert!(
-        !result["error"].as_str().unwrap().contains("#ffffff"),
-        "errored snapshots cannot flash"
+        !result["error"].as_str().unwrap().contains("<u>"),
+        "errored snapshots cannot show idle markers"
     );
     assert!(
-        !result["rounded"].as_str().unwrap().contains("#ffffff"),
-        "a rounded 100 with nonzero usage does not flash"
+        !result["rounded"].as_str().unwrap().contains("<u>"),
+        "a rounded 100 with nonzero usage stays unmarked"
     );
     assert!(
-        !result["stale"].as_str().unwrap().contains("#ffffff"),
+        !result["stale"].as_str().unwrap().contains("<u>"),
         "old observations cannot prove a sliding reset"
     );
     println!("None");
@@ -561,73 +561,6 @@ fn assert_codex_flash_tail_readings(result: &serde_json::Value) {
 
 
 
-
-/// Exercise the live indicator's animation timer without opening a desktop.
-/// Parameters: none.
-/// Returns: None.
-#[test]
-pub fn codex_flash_timer_starts_refreshes_and_stops() {
-    println!("parameters=none");
-    let source =
-        extension_source("agentic-cli-status@local");
-    let methods = [
-        extract_method(&source, "_syncCodexFlash"),
-        extract_method(&source, "stopCodexFlash"),
-    ]
-    .join("\n");
-    let probe = format!(
-        r#"
-        const timers = new Map();
-        let next = 1;
-        let clock = 1120;
-        const GLib = {{PRIORITY_DEFAULT: 0, SOURCE_REMOVE: false, SOURCE_CONTINUE: true,
-          timeout_add_seconds: (_p, _s, cb) => {{ const id = next++; timers.set(id, cb); return id; }},
-          source_remove: id => timers.delete(id), get_real_time: () => clock * 1000000}};
-        function updateCodexWindowTracking(tracking, snapshot, nowEpoch, maxAge) {{
-          print(`tracking=${{tracking}}, snapshot=${{snapshot}}, nowEpoch=${{nowEpoch}}, maxAge=${{maxAge}}`);
-          print(tracking);
-          return tracking;
-        }}
-        class Button {{ {methods} }}
-        const button = new Button();
-        button._codexTracking = new Map([['1::5h', {{idle:true, latest:1120}}]]);
-        button._codexFlashId = 0;
-        button._codexStatus = {{clis: {{codex: {{windows: []}}}}}};
-        const values = [];
-        button._segments = new Map([['codex', {{visible: true}}]]);
-        button._codexTiles = new Map();
-        button._renderCodexTiles = (snapshot, forecast, now, bright) => values.push(bright ? 'bright' : 'normal');
-        button._syncCodexFlash(); button._syncCodexFlash();
-        const one = timers.size;
-        const currentStatus = button._codexStatus;
-        button._codexStatus = null;
-        button._syncCodexFlash();
-        const hidden = timers.size;
-        button._codexStatus = currentStatus;
-        button._syncCodexFlash();
-        const restored = timers.size;
-        const id = button._codexFlashId;
-        const continued = timers.get(id)();
-        clock = 1500;
-        const removed = timers.get(id)();
-        timers.delete(id);
-        const repaint = values.at(-1);
-        button._codexTracking.set('1::week', {{idle:true, latest:1500}});
-        button._syncCodexFlash(); button.stopCodexFlash();
-        print(JSON.stringify({{one, hidden, restored, continued, removed, repaint, after:timers.size, id:button._codexFlashId}}));
-    "#
-    );
-    let result = run_gjs(&[], &probe);
-    assert_eq!(result["one"], 1);
-    assert_eq!(result["hidden"], 0);
-    assert_eq!(result["restored"], 1);
-    assert_eq!(result["continued"], true);
-    assert_eq!(result["removed"], false);
-    assert_eq!(result["repaint"], "normal");
-    assert_eq!(result["after"], 0);
-    assert_eq!(result["id"], 0);
-    println!("None");
-}
 
 /// Verify a status update routes the current tracking state into the visible Codex label.
 /// Parameters: none.
@@ -665,12 +598,11 @@ pub fn codex_flash_is_connected_to_status_rendering() {
         button._codexTracking = new Map();
         button._codexTiles = new Map();
         button._segments = new Map([['codex', {{visible: true}}]]);
-        button._renderCodexTiles = (snapshot, forecast, now, bright) => {{
-          routed = button._codexTracking.get('observed') === 1120 && bright; painted = 'codex-markup';
+        button._renderCodexTiles = (snapshot, forecast, now, markIdle) => {{
+          routed = button._codexTracking.get('observed') === 1120 && markIdle; painted = 'codex-markup';
         }};
         button.menu = {{removeAll: () => {{}}, isEmpty: () => true, addMenuItem: () => {{}}}};
-        button._syncCodexFlash = () => synchronized = true;
-        button._syncSessionFlash = () => {{}};
+        button._syncSessionFlash = () => synchronized = true;
         button._appendForecastSection = () => {{}};
         button._appendMenuSection = () => {{}};
         Date.now = () => 2000;
@@ -723,7 +655,7 @@ pub fn codex_idle_flash_survives_boot_snapshot_reordering() {
     println!("None");
 }
 
-/// Collect the JS snippets for the codex idle-flash boot-reordering probe.
+/// Collect the JS snippets for the codex idle-marker boot-reordering probe.
 ///
 /// Parameters: source - extension JS source text.
 /// Returns: the snippet list to feed the probe.
@@ -780,7 +712,7 @@ let mut snippets: Vec<String> = [
     snippets
 }
 
-/// Run the gjs codex idle-flash probe and return its result value.
+/// Run the gjs codex idle-marker probe and return its result value.
 ///
 /// Parameters: snippets - JS snippets to evaluate.
 /// Returns: the probe result value.
@@ -834,7 +766,7 @@ let result = run_gjs(
     result
 }
 
-/// Assert the idle flash survives boot snapshot reordering.
+/// Assert the idle marker survives boot snapshot reordering.
 ///
 /// Parameters: result - probe result value.
 /// Returns: none.
@@ -844,33 +776,33 @@ fn assert_codex_idle_flash_results(result: &serde_json::Value) {
         result["prompt"]
             .as_str()
             .unwrap()
-            .matches("#ffffff")
+            .matches("<u>")
             .count(),
         1,
-        "moving reset flashes; fixed reset with two-second jitter remains steady"
+        "moving reset is marked; fixed reset with two-second jitter remains steady"
     );
     assert!(
-        result["reordered"].as_str().unwrap().contains("#ffffff"),
+        result["reordered"].as_str().unwrap().contains("<u>"),
         "older snapshots do not erase confirmed history"
     );
     assert!(
-        !result["clockMoved"].as_str().unwrap().contains("#ffffff"),
+        !result["clockMoved"].as_str().unwrap().contains("<u>"),
         "a clock correction cannot retain future idle evidence"
     );
     assert!(
         result["staleReordered"]
             .as_str()
             .unwrap()
-            .contains("#ffffff"),
+            .contains("<u>"),
         "very old snapshots cannot erase fresher history"
     );
     assert!(
-        result["paneFallback"].as_str().unwrap().contains("#ffffff"),
+        result["paneFallback"].as_str().unwrap().contains("<u>"),
         "a temporary pane-only reading does not erase fresh metadata history"
     );
     assert!(
-        !result["rolling"].as_str().unwrap().contains("#ffffff"),
-        "a fresh fixed reset stops the idle flash"
+        !result["rolling"].as_str().unwrap().contains("<u>"),
+        "a fresh fixed reset stops the idle marker"
     );
     println!("None");
 }

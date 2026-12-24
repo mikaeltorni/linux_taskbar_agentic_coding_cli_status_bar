@@ -137,7 +137,7 @@ fn assert_failover_tile_values(js: &serde_json::Value) {
 }
 
 
-/// Assert the idle flash chunk and the recorded constants from the probe results.
+/// Assert the static idle marker and the recorded constants from the probe results.
 ///
 /// Parameters: js - probe result map.
 /// Returns: none.
@@ -145,8 +145,8 @@ fn assert_failover_flash_and_consts(js: &serde_json::Value) {
     println!("js={js}");
     let flash = js["flash_chunk_brightens_idle_full"].as_str().unwrap();
     assert!(
-        flash.contains("<span foreground=\"#ffffff\">100</span>"),
-        "idle full window must flash white: {flash}"
+        flash.contains("<u><span foreground=\"#8ff0a4\">100</span></u>"),
+        "idle full window must keep its color and underline: {flash}"
     );
     assert_eq!(js["mod1_mask_const"], serde_json::json!(8));
     assert_eq!(js["failover_subcommand_const"], "codex-failover-click");
