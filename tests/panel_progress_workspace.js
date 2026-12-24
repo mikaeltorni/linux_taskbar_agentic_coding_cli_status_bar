@@ -69,7 +69,7 @@ for (let i = 0; i < 5; i++) {
 check(retainedStrip.get_parent() === button._box, 'retained strip remains attached to panel');
 print('PASS: real closed-menu snapshot refreshes preserve existing progress actors and painted surfaces.');
 
-// Ready bars stay fully opaque and lighten from green to white on the running clock.
+// Ready bars stay fully opaque and lighten from green to white while running bars stay steady and logos brighten.
 const ready = {session_id: 'ready', phase: 'DONE', unread_completion: true,
     ready_completed_at: '2026-10-10T10:00:00Z', workflow: {available: true, fraction: 1}};
 const readyPayload = {providers: [{kind: 'codex', agents: [a, ready, b]}]};
@@ -80,9 +80,9 @@ const runningPaints = button._panelProgressBars.get('a').repaints;
 button._applyPanelProgressPulse(1500);
 check(readyBar.draws.at(-1).color.slice(0, 3).every(channel => channel === 1),
     'unopened ready instance is painted white at the bright peak');
-for (const [now, expectedColor, expectedRunning] of [
-    [0, [34, 197, 94], 255], [750, [145, 226, 175], 166], [1500, [255, 255, 255], 77],
-    [2250, [145, 226, 175], 166], [3000, [34, 197, 94], 255],
+for (const [now, expectedColor, expectedLogo] of [
+    [0, [34, 197, 94], 62], [750, [145, 226, 175], 159], [1500, [255, 255, 255], 255],
+    [2250, [145, 226, 175], 159], [3000, [34, 197, 94], 62],
 ]) {
     button._applyPanelProgressPulse(now);
     const painted = readyBar.draws.at(-1);
@@ -92,11 +92,15 @@ for (const [now, expectedColor, expectedRunning] of [
     check(readyBar.opacity === 255 && painted.color[3] === 1,
         'ready bars never fade darker through actor or fill opacity');
     check(painted.rect[2] === 50, 'white pulse retains full completed width');
-    check(button._panelProgressBars.get('a').opacity === expectedRunning, 'running bar retains its dim cycle');
-    check(button._panelProgressBars.get('b').opacity === 255, 'stopped bar remains steady');
+    check(readyBar._amsLogo.opacity === expectedLogo, 'ready background logo brightens to full and back');
+    check(button._panelProgressBars.get('a').opacity === 255 &&
+        button._panelProgressBars.get('a')._amsLogo.opacity === expectedLogo,
+        'running bar stays steady while its background logo brightens');
+    check(button._panelProgressBars.get('b').opacity === 255 &&
+        button._panelProgressBars.get('b')._amsLogo.opacity === 62, 'stopped bar and logo remain steady');
 }
-check(readyBar.repaints > readyPaints, 'ready pulse repaints actual brighter pixels');
-check(button._panelProgressBars.get('a').repaints === runningPaints, 'running pulse still uses compositor opacity only');
+check(readyBar.repaints > readyPaints, 'ready pulse repaints actual brighter white pixels');
+check(button._panelProgressBars.get('a').repaints === runningPaints, 'running pulse uses logo compositor opacity only');
 button._updatePanelProgress({providers: [{agents: [ready]}]}, false);
 readyBar = button._panelProgressBars.get('ready');
 check(timers.size === 1, 'ready-only panel keeps the single pulse timer');
@@ -281,27 +285,31 @@ for (const state of [
 }
 print('PASS: goal bars keep their gradient with no focus or goal stroke.');
 
-// Goal fill retains its previous pulse while the purple stripe is removed.
+// Goal progress bar stays steady while its background logo brightens on the pulse wave.
 const steadyGoal = {session_id: 'steady-goal', phase: 'RUNNING', run_active: true,
     goal_active: true, workflow: {available: true, fraction: .5}};
 button._updatePanelProgress({providers: [{agents: [steadyGoal]}]}, false);
 const steadyGoalBar = button._panelProgressBars.get('steady-goal');
-for (const [now, expectedAlpha] of [[0,1], [750,166/255], [1500,77/255], [3000,1]]) {
+for (const [now, expectedLogo] of [[0, 62], [750, 159], [1500, 255], [3000, 62]]) {
     button._applyPanelProgressPulse(now);
     check(steadyGoalBar.opacity === 255, 'goal host remains fully opaque throughout pulse');
     check(steadyGoalBar.strokes.length === 0, 'goal pulses never repaint a purple stripe');
-    check(steadyGoalBar.draws.at(-1).color[3] === .72*expectedAlpha &&
-        steadyGoalBar.draws.at(-2).color[3] === .22*expectedAlpha,
-        'goal track and fill retain their previous effective opacity pulse');
+    check(steadyGoalBar.draws.at(-1).color[3] === .72 &&
+        steadyGoalBar.draws.at(-2).color[3] === .22,
+        'goal track and fill stay steady without pulsing');
+    check(steadyGoalBar._amsLogo.opacity === expectedLogo,
+        'goal background logo brightens on the three-second wave');
 }
 button._updatePanelProgress({providers: [{agents: [steadyGoal]}]}, true);
-check(steadyGoalBar.opacity === 128 && timers.size === 0, 'stale goal stays steadily dim without animation');
+check(steadyGoalBar.opacity === 128 && steadyGoalBar._amsLogo.opacity === 31 && timers.size === 0,
+    'stale goal stays steadily dim without animation');
 steadyGoal.goal_active = false;
 button._updatePanelProgress({providers: [{agents: [steadyGoal]}]}, false);
 button._applyPanelProgressPulse(1500);
-check(steadyGoalBar.opacity === 77, 'ordinary run resumes compositor pulse on same actor');
+check(steadyGoalBar.opacity === 255 && steadyGoalBar._amsLogo.opacity === 255,
+    'ordinary run keeps progress bar steady and flashes background logo brightly');
 button._updatePanelProgress(null, false);
-print('PASS: goal stripe stays removed while progress opacity still pulses.');
+print('PASS: goal stripe stays removed and progress bar stays steady while background logo flashes.');
 
 // Exercise the shipped menu palette, including focus/goal/reset metadata.
 const phaseOwners = new Function('print', `${source.slice(source.indexOf('const PHASE_COLORS ='), source.indexOf('};', source.indexOf('const PHASE_COLORS =')) + 2)}

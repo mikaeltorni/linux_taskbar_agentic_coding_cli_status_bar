@@ -152,10 +152,10 @@ check(flashNumberRunning.text === '1' && flashNumberReady.text === '2', 'both co
 for (const offset of [0, 750, 1500, 2250, 3000]) {
     flashLogoButton._applyPanelProgressPulse(logoFlashNow + offset);
     const wave = waveAt(offset);
-    check(flashBarRunning.opacity === Math.round(255 * (1 - 0.7 * wave)),
-        `running bar keeps its dim wave at offset ${offset}`);
-    check(flashLogoRunning.opacity === Math.round(62 * (1 - 0.7 * wave)),
-        `background logo flashes in sync with the running bar at offset ${offset}`);
+    check(flashBarRunning.opacity === 255,
+        `running progress bar stays steady at full opacity at offset ${offset}`);
+    check(flashLogoRunning.opacity === Math.round(62 + (255 - 62) * wave),
+        `running background logo brightens from base to full at offset ${offset}`);
     check(flashNumberRunning.opacity === 255 && !flashNumberRunning.style,
         `instance number stays steady while the logo flashes at offset ${offset}`);
     check(flashBarReady.opacity === 255, `ready bar keeps full opacity at offset ${offset}`);
@@ -166,10 +166,10 @@ for (const offset of [0, 750, 1500, 2250, 3000]) {
 }
 check(flashLogoRunning.opacity === 62 && flashBarReady._amsLogo.opacity === 62 && flashBarRunning.opacity === 255,
     'the wave returns to the steady base after a full cycle');
-check(owners.panelLogoFlashOpacity({...flashRunning, goal_active: true}, 62, logoFlashNow + 1500, false, false) === 62,
-    'an active goal keeps the logo steady, matching its steady bar');
-check(owners.panelLogoFlashOpacity(flashRunning, 104, logoFlashNow + 1500, false, false) === Math.round(104 * (1 - 0.7)),
-    'a tinted logo flashes from its tinted base');
+check(owners.panelLogoFlashOpacity({...flashRunning, goal_active: true}, 62, logoFlashNow + 1500, false, false) === 255,
+    'an active goal brightens the background logo to full on the wave peak');
+check(owners.panelLogoFlashOpacity(flashRunning, 104, logoFlashNow + 1500, false, false) === 255,
+    'a tinted running logo brightens to full at the wave peak instead of dimming');
 check(owners.panelLogoFlashOpacity(flashReady, 104, logoFlashNow + 1500, false, true) === 255,
     'a tinted ready logo flashes to full at the wave peak');
 flashLogoButton._updatePanelProgress(flashPayload, true);
