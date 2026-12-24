@@ -23,3 +23,23 @@ fn panel_progress_rendering() {
     }
     println!("None");
 }
+
+/// Verify that tiles left without a layout recover on the next refresh.
+/// Parameters: none.
+/// Returns: None after the shipped repair restarts a stalled layout.
+#[test]
+fn stalled_tile_layout_recovers() {
+    println!("parameters=none");
+    let output = Command::new("gjs")
+        .args(["-m", "tests/layout_recovery.js"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("gjs is required for extension layout checks");
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    println!("None");
+}

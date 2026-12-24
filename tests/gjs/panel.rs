@@ -179,6 +179,7 @@ fn panel_refresh_snippets(source: &str) -> Vec<String> {
 const emit = print; print = value => {};
 let published = {updatedAt: 'fresh', providers: [{kind: 'codex', agents: [
     {phase: 'RUNNING', run_active: true, task_time_estimate: {status: 'estimated', label: '~2m left'}}]}]};
+const recoverStalledLayout = () => false;
 const readPayload = () => published;
 const readWindowDisplayIds = () => new Map();
 const withWindowDisplayIds = payload => payload;

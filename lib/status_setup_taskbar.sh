@@ -29,6 +29,7 @@ ACS_MODEL_STATUS_FILES=(
   "acc_constants.js"
   "acc_format.js"
   "acc_guide.js"
+  "acc_layout.js"
   "acc_panel_cell.js"
   "acc_payload.js"
   "acc_progress.js"
