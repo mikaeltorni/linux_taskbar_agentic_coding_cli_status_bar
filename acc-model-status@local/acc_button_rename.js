@@ -23,6 +23,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {AccModelStatusButton} from './acc_button.js';
 import {CATEGORY_AI_HINT, CATEGORY_NOTICE_MS, RENAME_MATCH_TIMEOUT_MS, STATE_DIR_ENV, TASK_CATEGORIES} from './acc_constants.js';
+import {print} from './acc_trace.js';
 
     /** Release an active rename shortcut and any modal focus it acquired.
      * Parameters: this - status button owning the input handlers.

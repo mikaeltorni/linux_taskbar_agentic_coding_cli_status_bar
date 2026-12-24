@@ -37,6 +37,7 @@ ACS_MODEL_STATUS_FILES=(
   "acc_prompt_images.js"
   "acc_super_prompt.js"
   "acc_task_layer.js"
+  "acc_trace.js"
   "acc_windows.js"
   "harbor.js"
   "extension.js"

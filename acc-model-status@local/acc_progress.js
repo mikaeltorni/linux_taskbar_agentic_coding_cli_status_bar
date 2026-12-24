@@ -10,6 +10,7 @@ import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import {PHASE_COLORS} from './acc_constants.js';
 import {displayedPhase, modelCapacityElapsed, phaseColor} from './acc_format.js';
+import {print} from './acc_trace.js';
 
 /** Return measured task progress independently of conversational completion.
  * Parameters: agent - scoped payload row.

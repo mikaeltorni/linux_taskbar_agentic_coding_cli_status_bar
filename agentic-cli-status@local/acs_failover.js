@@ -18,6 +18,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {log} from './acs_config.js';
 import {CLI_TAGS, CLUTTER_MARKUP_PREFIX, CODEX_FAILOVER_SUBCOMMAND, NEUTRAL_COLOR, POLLER_BIN} from './acs_constants.js';
 import {codexBarMarkup, codexLunaReserveWindow, fiveHourExhaustedWindow, fiveHourFailsafeWindow, instanceTagColor, lunaReserveMarkup, percentColor, percentLeft, resetClock, resetDate, segmentMarkup} from './acs_format.js';
+import {print} from './acs_trace.js';
 
 /**
  * Resolve a stored failover destination to its badge tag text.

@@ -20,6 +20,7 @@ import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {print} from './acs_trace.js';
 
 // Sibling modules own the constants, config IO, markup formatting and the
 // panel button; this entry only wires them into the GNOME Shell extension.

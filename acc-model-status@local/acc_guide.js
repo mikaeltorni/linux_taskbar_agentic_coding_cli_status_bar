@@ -22,6 +22,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {completionCommand} from './acc_completion.js';
+import {print} from './acc_trace.js';
 
 const queuedReview = indicator => indicator?.id === 'phrase-automation-jobs' && /\b\d+ queued\b/.test(indicator.label);
 

@@ -8,6 +8,7 @@
 import {INSTANCE_TAG_FIRST_RGB, INSTANCE_TAG_LAST_RGB, PHASE_COLORS} from './acc_constants.js';
 import {readPayload} from './acc_payload.js';
 import {taskMarkedDone} from './acc_progress.js';
+import {print} from './acc_trace.js';
 
 /**
  * Color for one agent phase.

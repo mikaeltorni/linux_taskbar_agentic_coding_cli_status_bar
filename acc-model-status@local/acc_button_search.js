@@ -23,6 +23,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {AccModelStatusButton} from './acc_button.js';
 import {parseAgentSearchQuery} from './acc_windows.js';
+import {print} from './acc_trace.js';
 
     /** Open the search bar when closed, close it when already open.
      * Parameters: this - status button owning the search overlay.

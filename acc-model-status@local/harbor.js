@@ -1,6 +1,7 @@
 /* Independent Harbor status, published by harbor-taskbar.service. */
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import {print} from './acc_trace.js';
 
 /** Read the independent watcher's atomically published snapshot.
  * Parameters: none.

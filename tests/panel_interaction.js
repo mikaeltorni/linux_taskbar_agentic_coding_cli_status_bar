@@ -49,7 +49,7 @@ class NativePanelButton {
         return Clutter.EVENT_PROPAGATE;
     }
 }
-const makeButton = new Function('Clutter', 'GObject', 'PanelMenu', 'Extension', 'print', 'Main', 'St', 'file', 'global', 'GLib', 'Gio',
+const makeButton = new Function('Clutter', 'GObject', 'PanelMenu', 'Extension', 'print', 'Main', 'St', 'file', 'global', 'GLib', 'Gio', 'log',
     `${source}\npayloadFile = () => file; readUnreadStates = () => new Map(); readRateHistory = () => new Map(); return AccModelStatusButton;`);
 const startupTrace = [];
 const activations = [];
@@ -68,7 +68,7 @@ const Button = makeButton(Clutter, {registerClass: value => value},
     {SubprocessFlags: {NONE: 0}, Subprocess: {new: argv => {
         activations.push(argv);
         return {wait_check_async: () => {}};
-    }}});
+    }}}, value => startupTrace.push(String(value)));
 const button = new Button();
 let menuOpen = false;
 let toggles = 0;

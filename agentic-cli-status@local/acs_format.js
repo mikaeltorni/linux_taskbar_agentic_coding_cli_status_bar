@@ -17,6 +17,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {EMPTY_COLOR, GRADIENT_FULL_RGB, GRADIENT_LOW_RGB, GRADIENT_MID_RGB, INSTANCE_TAG_FIRST_RGB, INSTANCE_TAG_LAST_RGB, NEUTRAL_COLOR} from './acs_constants.js';
 import {codexInstanceTileMarkup} from './acs_failover.js';
+import {print} from './acs_trace.js';
 
 /**
  * Whether a window's reset moment has already elapsed.

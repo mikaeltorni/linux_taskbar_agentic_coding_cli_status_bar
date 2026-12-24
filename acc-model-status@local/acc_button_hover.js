@@ -27,6 +27,7 @@ import {failedJobs, queuedReview} from './acc_guide.js';
 import {taskPromptExcerpt} from './acc_task_layer.js';
 import {buildPromptBody} from './acc_prompt_images.js';
 import {promptPreviewHeld} from './acc_super_prompt.js';
+import {print} from './acc_trace.js';
 
 /** Load a tracker document without blocking the Shell on disk access.
  * Parameters: file - tracker file; consume - callback for a decoded document or null.
