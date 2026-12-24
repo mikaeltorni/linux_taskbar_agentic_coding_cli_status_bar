@@ -30,6 +30,7 @@ const source = extNames.map(extName => {
         this.clutter_text = {set_markup: markup => { this.markup = markup; }};
         print(null);
     }
+    remove_all_children = () => { this.children = []; };
     add_child = actor => this.children.push(actor);
 }
 const Parent = GObject.registerClass(class CodexStatusNativeParent extends GObject.Object {
@@ -52,10 +53,22 @@ const Parent = GObject.registerClass(class CodexStatusNativeParent extends GObje
         print(null);
     }
 });
-const {Button, applyRecords, arrowMarkup, heading} = new Function('GObject', 'PanelMenu', 'Extension', 'St', 'Clutter', 'GLib',
-    `${source}\nreturn {Button: AgenticCliStatusButton, applyRecords: applyFailoverRecords, arrowMarkup: failoverTargetMarkup, heading: cliSectionHeading};`)(GObject, {Button: Parent}, class {},
+let clock = 2000;
+let activity = {updated_at: new Date(clock * 1000).toISOString(), entries: []};
+const tracker = {File: {new_for_path: path => ({load_contents: () => [
+    path.endsWith('agent_status_snapshot.json'), new TextEncoder().encode(JSON.stringify(activity))]})}};
+const timers = new Map();
+const arm = (_priority, delay, callback) => {
+    const id = timers.size + 1;
+    timers.set(id, {delay, callback});
+    return id;
+};
+const {Button, applyRecords, arrowMarkup, heading} = new Function('Gio', 'GObject', 'PanelMenu', 'Extension', 'St', 'Clutter', 'GLib',
+    `${source}\nreturn {Button: AgenticCliStatusButton, applyRecords: applyFailoverRecords, arrowMarkup: failoverTargetMarkup, heading: cliSectionHeading};`)(tracker, GObject, {Button: Parent}, class {},
     {BoxLayout: Actor, Label: Actor, Icon: Actor}, {ActorAlign: {CENTER: 0}},
-    {get_real_time: () => 2000000000,
+    {get_real_time: () => clock * 1000000, timeout_add_seconds: arm, timeout_add: arm,
+     getenv: () => null, get_home_dir: () => '/test', build_filenamev: parts => parts.join('/'),
+     source_remove: id => timers.delete(id), SOURCE_CONTINUE: true, SOURCE_REMOVE: false,
      DateTime: {new_from_unix_local: () => ({format: f => f === '%a %H:%M' ? 'Sat 14:40' : '19 Dec'})}});
 const mistralIcon = new Gio.FileIcon({file: Gio.File.new_for_path(`${ARGV[0]}/acc-model-status@local/icons/mistral.svg`)});
 const button = new Button(mistralIcon);
@@ -115,4 +128,24 @@ if (!button._segments.get('vibe').markup.includes('→AG1') ||
     throw Error('provider arrows must update and clear immediately from click records');
 if (button._segments.get('cursor').reactive)
     throw Error('Cursor has no ACC transfer source');
+// CX1 has a full, unstarted quota window and no live turn.
+const idle = {...verified, selected: 1, timer_home: '/one', timer_observed_at: 2000,
+    timer_windows: [{label: '5h', used_percent: 0, resets_at: null}],
+    windows: [{label: '5h', used_percent: 0, resets_at: 20000}, {label: 'week', used_percent: 94}]};
+const idleFrames = [];
+for (const second of [2000, 2001]) {
+    Date.now = () => second * 1000;
+    button.render({...snapshot, clis: {codex: idle}});
+    idleFrames.push(button._codexTiles.get('1').markup);
+}
+if (!idleFrames[0].includes('>100<') || idleFrames[0] !== idleFrames[1] || timers.size)
+    throw Error(`idle CX1 must stay steady with no animation timer: ${timers.size}, ${idleFrames}`);
+activity.entries = [{kind: 'codex', codex_instance: '1', phase: 'RUNNING', run_active: true}];
+button.render({...snapshot, clis: {codex: idle}});
+if (!button._sessionFlashId)
+    throw Error('a fresh CX1 turn must animate');
+clock += 30;
+button.refreshActivity();
+if (timers.size || button._codexTiles.get('1').markup !== idleFrames[0])
+    throw Error('expired tracker snapshot must clear the activity before the next quota poll');
 print('PASS: Codex status button initializes on a real GObject parent.');

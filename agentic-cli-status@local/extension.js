@@ -25,7 +25,12 @@ import {print} from './acs_trace.js';
 // Sibling modules own the constants, config IO, markup formatting and the
 // panel button; this entry only wires them into the GNOME Shell extension.
 export default class AgenticCliStatusExtension extends Extension {
+  /** Connect the panel and start observing status changes.
+   * Parameters: self - extension instance.
+   * Returns: None.
+   */
   enable() {
+    print(`self=${this}`);
     log('info', 'enabling');
     const mistralIcon = new Gio.FileIcon({file: this.dir.get_child('mistral.svg')});
     this._button = new AgenticCliStatusButton(mistralIcon);
@@ -49,7 +54,12 @@ export default class AgenticCliStatusExtension extends Extension {
     }
     this._timerId = null;
     this._timerSeconds = 0;
+    this._activityTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
+      this._button.refreshActivity();
+      return GLib.SOURCE_CONTINUE;
+    });
     this._refresh();
+    print(null);
   }
 
   /** Disable the extension and release its resources.
@@ -61,7 +71,10 @@ export default class AgenticCliStatusExtension extends Extension {
     this._stopPanelOrder?.();
     this._stopPanelOrder = null;
     log('info', 'disabling');
-    this._button?.stopCodexFlash();
+    if (this._activityTimer) {
+      GLib.source_remove(this._activityTimer);
+      this._activityTimer = 0;
+    }
     this._button?.stopSessionFlash();
     if (this._stageClickSignal) {
       global.stage.disconnect(this._stageClickSignal);
