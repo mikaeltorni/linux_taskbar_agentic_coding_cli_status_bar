@@ -66,7 +66,7 @@ const arm = (_priority, delay, callback) => {
 const {Button, applyRecords, arrowMarkup, heading} = new Function('Gio', 'GObject', 'PanelMenu', 'Extension', 'St', 'Clutter', 'GLib',
     `${source}\nreturn {Button: AgenticCliStatusButton, applyRecords: applyFailoverRecords, arrowMarkup: failoverTargetMarkup, heading: cliSectionHeading};`)(tracker, GObject, {Button: Parent}, class {},
     {BoxLayout: Actor, Label: Actor, Icon: Actor}, {ActorAlign: {CENTER: 0}},
-    {get_real_time: () => clock * 1000000, timeout_add_seconds: arm, timeout_add: arm,
+    {get_monotonic_time: () => clock * 1000000, get_real_time: () => clock * 1000000, timeout_add_seconds: arm, timeout_add: arm,
      getenv: () => null, get_home_dir: () => '/test', build_filenamev: parts => parts.join('/'),
      source_remove: id => timers.delete(id), SOURCE_CONTINUE: true, SOURCE_REMOVE: false,
      DateTime: {new_from_unix_local: () => ({format: f => f === '%a %H:%M' ? 'Sat 14:40' : '19 Dec'})}});

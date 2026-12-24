@@ -847,95 +847,20 @@ pub fn session_flash_pulses_active_tiles_smoothly() {
         source.contains("this._button?.stopSessionFlash();"),
         "disable must stop the session flash timer"
     );
-    let probe = format!(
-        r##"
-        const timers = new Map();
-        let next = 1;
-        let clock = 1120;
-        Date.now = () => clock * 1000;
-        const GLib = {{PRIORITY_DEFAULT: 0, SOURCE_REMOVE: false, SOURCE_CONTINUE: true,
-          timeout_add: (_p, _ms, cb) => {{ const id = next++; timers.set(id, {{cb, ms: _ms}}); return id; }},
-          timeout_add_seconds: (_p, _s, cb) => {{ const id = next++; timers.set(id, {{cb, ms: _s * 1000}}); return id; }},
-          source_remove: id => timers.delete(id),
-          get_real_time: () => clock * 1000000,
-          getenv: () => null,
-          get_home_dir: () => '/home/tester',
-          build_filenamev: parts => parts.join('/')}};
-        const snapshotText = JSON.stringify({{updated_at: new Date(clock * 1000).toISOString(), entries: [
-          {{kind: 'codex', codex_instance: 1, phase: 'RUNNING', run_active: true}},
-          {{kind: 'codex', codex_instance: 2, phase: 'DONE', run_active: false}},
-          {{kind: 'vibe', phase: 'RUNNING', run_active: true}},
-          {{kind: 'antigravity', phase: 'RUNNING', run_active: true}},
-          {{kind: 'opencode', phase: 'RUNNING', run_active: true}},
-          {{kind: 'grok', phase: 'DRAFT', run_active: false}}
-        ]}});
-        const Gio = {{File: {{new_for_path: () => ({{load_contents: () => [true, snapshotText]}})}}}};
-        const TextDecoder = class {{ decode(value) {{ return value; }} }};
-        class Button {{ {methods} }}
-        const button = new Button();
-        const label = () => ({{visible: true, clutter_text: {{markup: '', set_markup(m) {{ this.markup = m; }}}}}});
-        button._segments = new Map([['codex', {{visible: true}}],
-          ['vibe', label()], ['antigravity', label()], ['opencode_free', label()], ['grok', label()]]);
-        button._codexTiles = new Map([['1', label()], ['2', label()]]);
-        const base = '<span foreground="#8ff0a4">TAG</span> <span foreground="#9a9996">43</span>';
-        for (const [, l] of button._segments) if (l.clutter_text) setTileMarkup(l, base);
-        for (const [, l] of button._codexTiles) setTileMarkup(l, base);
-        button._activeSessions = readActiveAgentSessions(clock);
-        const keys = [...button._activeSessions].sort().join(',');
-        button._sessionFlashId = 0;
-        button._syncSessionFlash();
-        const timerCount = timers.size;
-        const tickMs = timers.get(button._sessionFlashId).ms;
-        const activeTile = () => button._codexTiles.get('1');
-        const inactiveTile = () => button._codexTiles.get('2');
-        const mixes = [activeTile()._acsFlashMix];
-        const conts = [];
-        let peakMarkup = '';
-        for (const delta of [500, 500, 500, 500]) {{
-          clock += delta / 1000;
-          conts.push(timers.get(button._sessionFlashId).cb());
-          mixes.push(activeTile()._acsFlashMix);
-          if (activeTile()._acsFlashMix === 0.35) peakMarkup = activeTile().clutter_text.markup;
-        }}
-        const inactiveMix = inactiveTile()._acsFlashMix;
-        const inactiveMarkup = inactiveTile().clutter_text.markup;
-        const flashTags = peakMarkup.match(/foreground="#[0-9a-fA-F]{{6}}"/g) || [];
-        const baseTags = base.match(/foreground="#[0-9a-fA-F]{{6}}"/g) || [];
-        const nonePureWhite = !flashTags.includes('foreground="#ffffff"');
-        const lighter = (a, b) => {{
-          for (let o = 0; o < 6; o += 2) {{
-            if (parseInt(a.slice(o, o + 2), 16) <= parseInt(b.slice(o, o + 2), 16)) return false;
-          }}
-          return true;
-        }};
-        const allLighter = flashTags.length === baseTags.length &&
-          flashTags.every((tag, i) => lighter(tag.slice(13, 19), baseTags[i].slice(13, 19)));
-        const peakChanged = peakMarkup !== CLUTTER_MARKUP_PREFIX + base;
-        const restoredMarkup = activeTile().clutter_text.markup;
-        button._activeSessions = new Set();
-        button._syncSessionFlash();
-        const stopped = timers.size;
-        button.stopSessionFlash();
-        clock = 1120 + 3600;
-        const staleKeys = [...readActiveAgentSessions(clock)].join(',');
-        print(JSON.stringify({{keys, timerCount, tickMs, mixes, conts, inactiveMix, inactiveMarkup,
-          nonePureWhite, allLighter, peakChanged, restoredMarkup, stopped, staleKeys,
-          flashId: button._sessionFlashId, peak: SESSION_FLASH_WHITE_MIX, period: SESSION_FLASH_PERIOD_MS}}));
-    "##
-    );
+    let probe = format!("class Button {{ {methods} }}\n{}", include_str!("../session_pulse.js"));
     let result = run_gjs(&[snippets], &probe);
     assert_eq!(result["keys"], "antigravity,codex:1,opencode,vibe");
     assert_eq!(result["timerCount"], 1);
     assert_eq!(result["tickMs"], 50, "the pulse repaints every 50 ms, not once per second");
     let mixes: Vec<f64> = result["mixes"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-    let expected = [0.0, 0.175, 0.35, 0.175, 0.0];
+    let expected = [0.0, 0.3, 0.6, 0.3, 0.0];
     assert_eq!(mixes.len(), expected.len());
     for (got, want) in mixes.iter().zip(expected.iter()) {
         assert!((got - want).abs() < 1e-9, "smooth cosine pulse expected {expected:?}, got {mixes:?}");
     }
     assert_eq!(result["conts"], serde_json::json!([true, true, true, true]));
-    assert_eq!(result["peak"], 0.35);
-    assert_eq!(result["period"], 2000);
+    assert_eq!(result["peak"], 0.6);
+    assert_eq!(result["period"], 5000);
     assert_eq!(result["nonePureWhite"], true, "the crest must not go pure white");
     assert_eq!(result["allLighter"], true, "every channel lightens at the crest: {}", result["whiteMarkup"]);
     assert_eq!(result["peakChanged"], true);
