@@ -61,8 +61,8 @@ arguments the helper continues to report outside clicks for popup dismissal.
 | Left Alt+click a registered task | Review and confirm completion. |
 | Click a CX quota tile | Cycle eligible accounts or clear the schedule. Ctrl+click or Shift+click toggles priority. |
 | Alt+click an eligible CLI quota tile | Cycle weekly provider failover. Super+Alt+click includes five-hour limits. Right-click opens usage details. |
-| `Super` held on a focused agent terminal | Show its first/latest prompts until release (X11). Hidden while `Shift` is also held. |
-| `Super` held over a tile, wheel scroll | Show first/latest prompts from console history; scroll a long prompt. Hidden while `Shift` is also held. |
+| `Super` held on a focused agent terminal | Show its first/latest prompts and the images from all its prompts until release (X11). Click an image to open it. Hidden while `Shift` is also held. |
+| `Super` held over a tile, wheel scroll | Show first/latest prompts from console history and the images from all prompts; scroll a long prompt. Hidden while `Shift` is also held. |
 
 
 Repository checkouts log to `.log/` instead of the journal; the GNOME
