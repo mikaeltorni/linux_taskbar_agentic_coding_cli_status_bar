@@ -111,7 +111,9 @@ stay at least as bright as their original green rather than fading. Other idle
 bars and logos stay steady, and stale snapshots stay dimmed. The instance number
 and remaining estimate stay steady throughout. Each progress
 cell centers a large, subdued harness logo behind its runtime, progress track,
-instance number and remaining estimate. The logo is clearest through the
+instance number and remaining estimate. Subtle dark drop shadows behind the
+runtime or completion age, progress bar, instance number, and remaining estimate
+keep those overlays readable over bright or pulsing logos. The logo is clearest through the
 unfilled track. At 100%, the solid fill covers the middle of the logo while
 the artwork remains visible behind the labels. Codex, Vibe and the other
 bundled harnesses use their own artwork.
