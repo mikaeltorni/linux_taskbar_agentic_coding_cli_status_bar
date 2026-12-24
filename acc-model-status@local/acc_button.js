@@ -26,6 +26,7 @@ import {CHIP_TOTAL_COLOR, RATE_HISTORY_FILENAME, STALE_SECONDS, UNREAD_FILENAME}
 import {agentPhaseBadgeColor, agentPhaseBadgeText, codexInstanceLabel, combinedRateSamples, formatUnifiedPanelRateText, panelHarnessRateRows, unifiedPanelRateTotals} from './acc_format.js';
 import {payloadFile, rateChipColor, readPayload, readRateHistory, readUnreadStates, recordRateSamples, saveRateHistory, saveUnreadStates} from './acc_payload.js';
 import {panelAgentRuntimeColor, panelAgentRuntimeText, panelLogoFlashOpacity, panelProgressHostOpacity, taskEstimateText, taskSegmentFlashStyle} from './acc_progress.js';
+import {recoverStalledLayout} from './acc_layout.js';
 import {buildTaskProgressLayer, updateTaskProgress} from './acc_task_layer.js';
 import {buildMonitorSeparator} from './acc_separators.js';
 import {ageSeconds, groupWorkspaceEntries, monitorSortValue, readPermanentWindowIds, readWindowDisplayIds, scopePayloadToWindows, unreadCompletionCount, withPermanentWindowIds, withWindowDisplayIds, workspaceAttentionCounts} from './acc_windows.js';
@@ -209,6 +210,8 @@ class AccModelStatusButton extends PanelMenu.Button {
      */
     _refresh() {
         print(`this=AccModelStatusButton`);
+        // Check before changing tiles: this refresh's own pending layout is not a stall.
+        recoverStalledLayout(this._panelProgress);
         const published = readPayload(this._file);
         const windows = this._openWindowDescriptors();
         const outline = published

@@ -448,6 +448,7 @@ function readUnreadStates() { return new Map(); }
 function readRateHistory() { return new Map(); }
 function recordRateSamples() { return false; }
 function saveRateHistory() {}
+function recoverStalledLayout() { return false; }
 function readPayload() { reads++; return null; }
 function log() {}
 function panelHarnessRateRows() { return []; }
