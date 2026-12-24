@@ -23,3 +23,10 @@ Symptoms and fixes for missing, stale or failing usage segments.
 - **Stale `?` markers** — the CLI has not written new local data and the tmux
   refresh could not parse the pane; attach to the tmux session and check the
   CLI's window (trust prompts on first launch must be answered once).
+
+## Agent tile problems
+
+- **Agent tiles turn blank but still take up space** — GNOME Shell was
+  interrupted while arranging the taskbar. The tiles repair themselves on the
+  next status refresh. If they stay blank, update the taskbar with
+  `bash install.sh --select model_status_bar`, then log out and back in.
