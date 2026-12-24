@@ -44,11 +44,11 @@ function focusedWindowActor() {
 
 /** Decide whether a card has images to click.
  * Parameters: excerpt - prompt excerpt.
- * Returns: true when either prompt has images.
+ * Returns: true when any prompt, including a skipped one, has images.
  */
 function excerptHasImages(excerpt) {
     print('excerpt=[redacted]');
-    const result = excerpt.firstImages.length + excerpt.latestImages.length > 0;
+    const result = excerpt.firstImages.length + excerpt.skippedImages.length + excerpt.latestImages.length > 0;
     print(result);
     return result;
 }
@@ -91,11 +91,29 @@ class SuperPromptPreview {
         this._loading = new Set();
         this._card = null;
         this._shown = null;
+        this._lastError = null;
         this._poll = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SUPER_PROMPT_POLL_MS, () => {
-            this._sync();
+            this._pollOnce();
             return GLib.SOURCE_CONTINUE;
         });
         print(undefined);
+    }
+
+    /** Run one poll and survive its errors: GLib drops a timer whose callback throws.
+     * Quiet because it runs every poll; a repeating error is logged only once.
+     * Parameters: none.
+     * Returns: undefined.
+     */
+    _pollOnce() {
+        try {
+            this._sync();
+            this._lastError = null;
+        } catch (error) {
+            const message = String(error);
+            if (message !== this._lastError)
+                logError(error, 'ACC Super prompt preview poll failed');
+            this._lastError = message;
+        }
     }
 
     /** Match the card to the live key and focus state; runs every poll, so it logs only changes.

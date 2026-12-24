@@ -97,7 +97,7 @@ function sessionContextPresentation(agent, compact) {
 /** Select the two ends of the console's user prompt history.
  * Parameters: prompts - oldest-first user prompts from ACC console history; images - image paths per prompt,
  *     absent from older ACC versions.
- * Returns: first prompt, optional latest prompt, their images and skipped count, or null without history.
+ * Returns: first prompt, optional latest prompt, skipped count and the images of all three parts, or null without history.
  */
 function taskPromptExcerpt(prompts, images = []) {
     print(`promptCount=${Array.isArray(prompts) ? prompts.length : 0} imageRows=${images?.length}`);
@@ -109,6 +109,7 @@ function taskPromptExcerpt(prompts, images = []) {
             result = {
                 first, latest, skipped: Math.max(0, prompts.length - 2),
                 firstImages: images?.[0] ?? [],
+                skippedImages: (images ?? []).slice(1, Math.max(1, prompts.length - 1)).flatMap(paths => paths ?? []),
                 latestImages: latest === null ? [] : images?.[prompts.length - 1] ?? [],
             };
     }
