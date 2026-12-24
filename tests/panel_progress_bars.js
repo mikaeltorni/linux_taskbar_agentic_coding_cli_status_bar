@@ -128,7 +128,7 @@ const stoppedBar = button._panelProgressBars.get('b');
 const paints = runningBar.repaints;
 button._applyPanelProgressPulse(1500);
 check(runningBar.opacity === 255 && stoppedBar.opacity === 255, 'live tick keeps progress bars steady');
-check(runningBar._amsLogo.opacity === 255 && stoppedBar._amsLogo.opacity === 62, 'live tick brightens only the underway background logo');
+check(runningBar._amsLogo.opacity === 130 && stoppedBar._amsLogo.opacity === 62, 'live tick gently brightens only the underway background logo without flashing white');
 check(runningBar.repaints === paints, 'pulse updates logo compositor opacity without repainting progress pixels');
 button._updatePanelProgress(payload, true);
 check(timers.size === 0, 'stale data stops animation');

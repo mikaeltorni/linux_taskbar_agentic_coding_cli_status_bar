@@ -176,9 +176,9 @@ function panelProgressHostOpacity(agent, now, stale, ready) {
 
 
 /**
- * Flash the background logo brightly on the three-second wave while keeping the progress bar steady.
+ * Flash the background logo on the three-second wave while keeping the progress bar steady.
  * Parameters: agent - published agent; baseOpacity - the logo's subdued base opacity (tinted 104, neutral 62); now - animation epoch milliseconds; stale - old data; ready - unread completion flag.
- * Returns: compositor opacity byte, brightening from baseOpacity to 255 while active or unread, baseOpacity when idle, and half when stale.
+ * Returns: compositor opacity byte, pulsing softly above baseOpacity while active, brightening to 255 for unread completion, baseOpacity when idle, and half when stale.
  */
 function panelLogoFlashOpacity(agent, baseOpacity, now, stale, ready) {
     print(`agent=${agent} baseOpacity=${baseOpacity} now=${now} stale=${stale} ready=${ready}`);
@@ -187,8 +187,10 @@ function panelLogoFlashOpacity(agent, baseOpacity, now, stale, ready) {
     let result;
     if (stale)
         result = baseOpacity / 2;
-    else if (underway || ready)
+    else if (ready && !asking)
         result = Math.round(baseOpacity + (255 - baseOpacity) * panelProgressWave(now));
+    else if (underway)
+        result = Math.round(baseOpacity + (255 - baseOpacity) * 0.35 * panelProgressWave(now));
     else
         result = baseOpacity;
     print(result);
