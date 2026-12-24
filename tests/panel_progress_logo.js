@@ -30,9 +30,15 @@ for (const cell of estimateCells) {
         'forecast is right-aligned below its own bar, independent of bar opacity');
 }
 
+const progressBarStyle = stylesheet.match(/\.ams-panel-progress-bar\s*\{([^}]+)\}/)?.[1] || '';
+check(/box-shadow:\s*0\s+\d+px\s+\d+px\s+0\s+rgba\(\s*0,\s*0,\s*0,\s*0?\.\d+\s*\);/.test(progressBarStyle),
+    'panel progress bar carries a dark drop shadow for contrast over bright logos');
+
 const instanceStyle = stylesheet.match(/\.ams-panel-agent-instance\s*\{([^}]+)\}/)?.[1] || '';
 check(/font-size:\s*13\.75px;/.test(instanceStyle), 'panel instance numbers grow from 11px to 13.75px');
 check(/color:\s*#9ebfec;/.test(instanceStyle), 'the default panel instance number color stays blue');
+check(/text-shadow:\s*0\s+\d+px\s+\d+px\s+rgba\(\s*0,\s*0,\s*0,\s*(?:1|0?\.\d+)\s*\)\s*!important;/.test(instanceStyle),
+    'panel instance numbers carry a single-value !important dark drop shadow over bright logos');
 
 // Only registered account numbers share the footer with the estimate.
 const numberedBase = {project: 'sample', workspace: 2, phase: 'RUNNING', run_active: true,
@@ -152,24 +158,24 @@ check(flashNumberRunning.text === '1' && flashNumberReady.text === '2', 'both co
 for (const offset of [0, 750, 1500, 2250, 3000]) {
     flashLogoButton._applyPanelProgressPulse(logoFlashNow + offset);
     const wave = waveAt(offset);
-    check(flashBarRunning.opacity === Math.round(255 * (1 - 0.7 * wave)),
-        `running bar keeps its dim wave at offset ${offset}`);
-    check(flashLogoRunning.opacity === Math.round(62 * (1 - 0.7 * wave)),
-        `background logo flashes in sync with the running bar at offset ${offset}`);
+    check(flashBarRunning.opacity === 255,
+        `running progress bar stays steady at full opacity at offset ${offset}`);
+    check(flashLogoRunning.opacity === Math.round(62 + (255 - 62) * 0.35 * wave),
+        `running background logo pulses softly without flashing full white at offset ${offset}`);
     check(flashNumberRunning.opacity === 255 && !flashNumberRunning.style,
         `instance number stays steady while the logo flashes at offset ${offset}`);
     check(flashBarReady.opacity === 255, `ready bar keeps full opacity at offset ${offset}`);
     check(flashBarReady._amsLogo.opacity === Math.round(62 + (255 - 62) * wave),
-        `ready logo brightens on the same wave at offset ${offset}`);
+        `ready logo brightens to full white on the same wave at offset ${offset}`);
     check(flashNumberReady.opacity === 255 && !flashNumberReady.style,
         `ready instance number never flashes at offset ${offset}`);
 }
 check(flashLogoRunning.opacity === 62 && flashBarReady._amsLogo.opacity === 62 && flashBarRunning.opacity === 255,
     'the wave returns to the steady base after a full cycle');
-check(owners.panelLogoFlashOpacity({...flashRunning, goal_active: true}, 62, logoFlashNow + 1500, false, false) === 62,
-    'an active goal keeps the logo steady, matching its steady bar');
-check(owners.panelLogoFlashOpacity(flashRunning, 104, logoFlashNow + 1500, false, false) === Math.round(104 * (1 - 0.7)),
-    'a tinted logo flashes from its tinted base');
+check(owners.panelLogoFlashOpacity({...flashRunning, goal_active: true}, 62, logoFlashNow + 1500, false, false) === 130,
+    'an active goal pulses the background logo softly without flashing full white');
+check(owners.panelLogoFlashOpacity(flashRunning, 104, logoFlashNow + 1500, false, false) === 157,
+    'a tinted running logo pulses softly above its base instead of dimming or flashing full bright');
 check(owners.panelLogoFlashOpacity(flashReady, 104, logoFlashNow + 1500, false, true) === 255,
     'a tinted ready logo flashes to full at the wave peak');
 flashLogoButton._updatePanelProgress(flashPayload, true);

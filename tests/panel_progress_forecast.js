@@ -35,6 +35,8 @@ button.menu.isOpen = false;
 button._updatePanelProgress(null, false);
 const forecastStyle = stylesheet.match(/\.ams-panel-agent-estimate\s*\{([^}]+)\}/)?.[1] || '';
 check(/font-size:\s*13\.5px;/.test(forecastStyle), 'remaining estimate grows from 9px to 13.5px');
+check(/text-shadow:\s*0\s+\d+px\s+\d+px\s+rgba\(\s*0,\s*0,\s*0,\s*(?:1|0?\.\d+)\s*\)\s*!important;/.test(forecastStyle),
+    'remaining estimate carries a single-value !important dark drop shadow over bright logos');
 const footerStyle = stylesheet.match(/\.ams-panel-task-footer\s*\{([^}]+)\}/)?.[1] || '';
 check(/font-family:\s*monospace;/.test(forecastStyle) && /margin:\s*0 1px 1px;/.test(footerStyle),
     'larger compact forecast fits below its bar with consistent timer typography');

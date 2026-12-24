@@ -99,19 +99,21 @@ label (`W2`, for example) sits inline immediately before that group's first
 bar, after the provider/token summary for the first group. Label colors follow
 a fixed blue-to-violet gradient from W1 (`#60a5fa`) to W8 (`#c084fc`), with each
 intermediate workspace interpolated on the same scale. Higher workspace
-numbers keep the W8 color; unknown workspaces show neutral `W?`. While a turn is actively running, its bar
-smoothly pulses from 100% opacity to 30% and back every three seconds, matching
-the terminal indicator. For active goals, only the progress fill and track pulse;
-the runtime text and teal tile outline stay steady. Stale goal bars still use
-the usual dimmed appearance. A finished, unopened instance keeps full opacity
-while its green fill smoothly turns white and back over the same three-second cycle.
-Ready bars stay at least as bright as their original green rather than fading.
-Other idle bars stay steady, and stale snapshots stay dimmed. The background
-logo joins the same flash: it dims with a running or asking bar and brightens
-toward full with an unread finish on the three-second cycle, while the
-instance number and remaining estimate stay steady. Each progress
+numbers keep the W8 color; unknown workspaces show neutral `W?`. While a turn is actively running,
+pursuing an active goal, or waiting for user input, its progress bar stays steady
+at full opacity while only its background logo softly pulses above its base
+opacity (staying subdued rather than flashing full white) and back every three
+seconds, matching the terminal indicator. Stale bars and logos still use the
+usual dimmed appearance. A finished, unopened instance keeps full opacity while
+its green fill, completion age timer, and background logo smoothly flash toward
+white / full brightness and back over the same three-second cycle. Ready bars
+stay at least as bright as their original green rather than fading. Other idle
+bars and logos stay steady, and stale snapshots stay dimmed. The instance number
+and remaining estimate stay steady throughout. Each progress
 cell centers a large, subdued harness logo behind its runtime, progress track,
-instance number and remaining estimate. The logo is clearest through the
+instance number and remaining estimate. Subtle dark drop shadows behind the
+runtime or completion age, progress bar, instance number, and remaining estimate
+keep those overlays readable over bright or pulsing logos. The logo is clearest through the
 unfilled track. At 100%, the solid fill covers the middle of the logo while
 the artwork remains visible behind the labels. Codex, Vibe and the other
 bundled harnesses use their own artwork.
@@ -409,12 +411,13 @@ Check the question rendering with `gjs tests/workflow_questions.js .`.
 
 Each task with an ACC workflow plan has colored background segments matching
 its terminal workflow bar. Completed Investigate blocks are green, followed by
-blue for Plan, purple for Establish worktree, teal for Write code, and amber
-for Write documentation — in every state, so a coding step stays teal always. The
+blue for Plan, teal for Write code, and amber for Write documentation. Older
+plans with a separate Establish worktree phase show it in purple. Colors stay the
+same in every state, so a coding step stays teal always. The
 active action only flashes toward white on the three-second cycle, and pending
 or skipped work shows the same phase hue dimmed. Wider gaps separate
 phases and Write code features; each feature's teal block splits into its
-steps (3.1 checks, 3.2 code, 3.3 testing, 3.4 commit), each showing its own status.
+steps (3.0 worktree, 3.1 checks, 3.2 code, 3.3 testing, 3.4 commit), each showing its own status.
 A failed test run adds debug, code and testing steps before the commit. ACC publishes the measured
 `workflow.segments` with completed/total actions and fraction
 from that session's `tmp/workflow/<session-id>.md` in

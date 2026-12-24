@@ -232,38 +232,37 @@ function panelProgressGoalActive(agent) {
 
 
 /**
- * Dim running bars while keeping ready bars fully opaque for color pulses.
+ * Keep progress bars steady at full opacity when fresh and dimmed when stale.
  * Parameters: underway - whether the turn is active; now - epoch milliseconds;
  * stale - whether the snapshot is out of date; ready - unopened completion.
- * Returns: compositor opacity from 0 to 255, steadily dim when stale.
+ * Returns: compositor opacity byte, 255 when fresh and 128 when stale.
  */
 function panelProgressOpacity(underway, now, stale, ready = false) {
-    const alpha = underway && !ready ? 1 - 0.7 * panelProgressWave(now) : 1;
-    const result = stale ? 128 : Math.round(255 * alpha);
-    return result;
-}
-
-
-/**
- * Pulse question and running hosts while goal hosts keep a steady border.
- * Parameters: agent - published agent; now - animation time; stale - old data;
- * ready - unread completion flag.
- * Returns: compositor opacity byte, preserving ordinary and stale behavior.
- */
-function panelProgressHostOpacity(agent, now, stale, ready) {
-    print(`agent=${agent} now=${now} stale=${stale} ready=${ready}`);
-    const asking = panelAgentAwaitingAnswer(agent);
-    const result = panelProgressGoalActive(agent) ? (stale ? 128 : 255) :
-        panelProgressOpacity(asking || panelProgressUnderway(agent), now, stale, ready && !asking);
+    print(`underway=${underway} now=${now} stale=${stale} ready=${ready}`);
+    const result = stale ? 128 : 255;
     print(result);
     return result;
 }
 
 
 /**
- * Pulse the background logo with its tile's flash, keeping the instance number steady.
+ * Keep the progress bar host steady while the background logo carries the flash.
+ * Parameters: agent - published agent; now - animation time; stale - old data;
+ * ready - unread completion flag.
+ * Returns: compositor opacity byte, 255 when fresh and 128 when stale.
+ */
+function panelProgressHostOpacity(agent, now, stale, ready) {
+    print(`agent=${agent} now=${now} stale=${stale} ready=${ready}`);
+    const result = panelProgressOpacity(false, now, stale, ready);
+    print(result);
+    return result;
+}
+
+
+/**
+ * Flash the background logo on the three-second wave while keeping the progress bar steady.
  * Parameters: agent - published agent; baseOpacity - the logo's subdued base opacity (tinted 104, neutral 62); now - animation epoch milliseconds; stale - old data; ready - unread completion flag.
- * Returns: compositor opacity byte for the logo actor on the same three-second wave as its bar.
+ * Returns: compositor opacity byte, pulsing softly above baseOpacity while active, brightening to 255 for unread completion, baseOpacity when idle, and half when stale.
  */
 function panelLogoFlashOpacity(agent, baseOpacity, now, stale, ready) {
     print(`agent=${agent} baseOpacity=${baseOpacity} now=${now} stale=${stale} ready=${ready}`);
@@ -272,12 +271,10 @@ function panelLogoFlashOpacity(agent, baseOpacity, now, stale, ready) {
     let result;
     if (stale)
         result = baseOpacity / 2;
-    else if (panelProgressGoalActive(agent))
-        result = baseOpacity;
-    else if (underway && !ready)
-        result = Math.round(baseOpacity * (1 - 0.7 * panelProgressWave(now)));
     else if (ready && !asking)
         result = Math.round(baseOpacity + (255 - baseOpacity) * panelProgressWave(now));
+    else if (underway)
+        result = Math.round(baseOpacity + (255 - baseOpacity) * 0.35 * panelProgressWave(now));
     else
         result = baseOpacity;
     print(result);
@@ -286,7 +283,7 @@ function panelLogoFlashOpacity(agent, baseOpacity, now, stale, ready) {
 
 
 /**
- * Paint the measured progress track and fill.
+ * Paint the measured progress track and fill, flashing unread completions toward white.
  * Parameters: area - taskbar DrawingArea carrying its current agent.
  * Returns: undefined after releasing the Cairo drawing context.
  */
@@ -298,15 +295,13 @@ function paintPanelTaskProgress(area) {
     const fillHeight = Math.max(0, height - 3);
     const fraction = panelTaskProgressValue(area._amsAgent);
     const ready = area._amsAgent.unread_completion === true && !area._amsStale;
-    const fillAlpha = panelProgressGoalActive(area._amsAgent) && !area._amsStale ?
-        panelProgressOpacity(true, area._amsPulseAt ?? Date.now(), false, ready) / 255 : 1;
     const color = panelProgressColor(fraction, ready, area._amsPulseAt ?? Date.now(), area._amsAgent)
         .map(channel => channel / 255);
-    context.setSourceRGBA(...color, (fraction === null ? 0.45 : 0.22) * fillAlpha);
+    context.setSourceRGBA(...color, fraction === null ? 0.45 : 0.22);
     context.rectangle(1, 1, fillWidth, fillHeight);
     context.fill();
     if (fraction !== null && fraction > 0) {
-        context.setSourceRGBA(...color, fraction === 1 ? 1 : 0.72 * fillAlpha);
+        context.setSourceRGBA(...color, fraction === 1 ? 1 : 0.72);
         context.rectangle(1, 1, fillWidth * fraction, fillHeight);
         context.fill();
     }

@@ -416,10 +416,11 @@ questionCell['button-press-event'](questionCell, leftClick);
 check(focusedQuestions.join() === '24', 'clicking the question focuses the exact asking terminal');
 const questionBar = questionCell._amsBar;
 questionButton._applyPanelProgressPulse(0);
-const bright = questionBar.opacity;
+const baseLogo = questionBar._amsLogo.opacity;
 questionButton._applyPanelProgressPulse(1500);
-check(bright > questionBar.opacity && questionBar._amsRuntimeLabel.text === 'INPUT',
-    'input label and progress flash while the question is pending');
+check(questionBar.opacity === 255 && questionBar._amsLogo.opacity > baseLogo &&
+    questionBar._amsRuntimeLabel.text === 'INPUT',
+    'input label stays visible, progress bar stays steady, and background logo flashes brightly while the question is pending');
 questionButton._updatePanelProgress(questionPayload, false);
 check(!questionRow.destroyed && recoveryPointers.at(-1) === questionRow,
     'progress refresh preserves the native question row and its click target');
