@@ -14,6 +14,11 @@ use crate::snapshot::{snapshot, Window};
 
 const FETCH_INTERVAL: f64 = 300.0;
 const RETRY_INTERVAL: f64 = 30.0;
+// Vibe may renew its login during a read. The old login stops working before the
+// new one is saved, so stopping Vibe early signs the user out for good. Together
+// these limits stay below systemd's 90-second stop timeout.
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(20);
 const SOURCE: &str = "vibe_account_read";
 
 const SIGN_IN_ERROR: &str = "Mistral sign-in expired - run `vibe --setup` to sign in again";
@@ -85,7 +90,7 @@ fn read_allowance(home: &Path) -> Result<(Window, bool), AllowanceError> {
                 }
             }
         });
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + RESPONSE_TIMEOUT;
         let result = vibe_rpc_exchange(&mut input, &messages, deadline);
         drop(input);
         drop(messages);
@@ -154,13 +159,14 @@ fn vibe_rpc_exchange(
     ))
 }
 
-/// Shut down the vibe app server child, letting it discard its session on EOF.
+/// Shut down the vibe app server child, letting it save its login and discard its session on EOF.
 ///
 /// Parameters: child - spawned child process mutated in place.
 /// Returns: none.
 fn shutdown_child(child: &mut std::process::Child) {
-    // EOF lets Vibe discard its ephemeral session before shutdown.
-    let shutdown = Instant::now() + Duration::from_millis(500);
+    println!("child={}", child.id());
+    // EOF lets Vibe finish and exit by itself; killing it is only for a hung process.
+    let shutdown = Instant::now() + SHUTDOWN_TIMEOUT;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
@@ -172,6 +178,7 @@ fn shutdown_child(child: &mut std::process::Child) {
             }
         }
     }
+    println!("None");
 }
 
 /// Publish the Vibe quota without spending model usage.
