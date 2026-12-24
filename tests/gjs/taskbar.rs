@@ -450,6 +450,7 @@ fn assert_codex_flash_results(result: &serde_json::Value) {
 /// Parameters: result - probe result value.
 /// Returns: none.
 fn assert_codex_flash_idle_readings(result: &serde_json::Value) {
+    println!("result={result}");
     assert!(
         !result["initial"].as_str().unwrap().contains("#ffffff"),
         "one reading cannot prove an idle timer"
@@ -476,6 +477,7 @@ fn assert_codex_flash_idle_readings(result: &serde_json::Value) {
         2,
         "only the independently advancing 5h and week digits flash"
     );
+    println!("None");
 }
 
 /// Assert the fixed-timer, fresh-usage, dim, and other-account readings.
@@ -483,6 +485,7 @@ fn assert_codex_flash_idle_readings(result: &serde_json::Value) {
 /// Parameters: result - probe result value.
 /// Returns: none.
 fn assert_codex_flash_fixed_and_used(result: &serde_json::Value) {
+    println!("result={result}");
     assert_eq!(
         result["immediatelyFixed"]
             .as_str()
@@ -512,6 +515,7 @@ fn assert_codex_flash_fixed_and_used(result: &serde_json::Value) {
         1,
         "one account's error must not suppress another idle account"
     );
+    println!("None");
 }
 
 /// Assert the forecast, stopped, error, rounded, and stale readings.
@@ -519,6 +523,7 @@ fn assert_codex_flash_fixed_and_used(result: &serde_json::Value) {
 /// Parameters: result - probe result value.
 /// Returns: none.
 fn assert_codex_flash_tail_readings(result: &serde_json::Value) {
+    println!("result={result}");
     assert_eq!(
         result["withForecast"]
             .as_str()
@@ -549,6 +554,7 @@ fn assert_codex_flash_tail_readings(result: &serde_json::Value) {
         !result["stale"].as_str().unwrap().contains("#ffffff"),
         "old observations cannot prove a sliding reset"
     );
+    println!("None");
 }
 
 
@@ -833,6 +839,7 @@ let result = run_gjs(
 /// Parameters: result - probe result value.
 /// Returns: none.
 fn assert_codex_idle_flash_results(result: &serde_json::Value) {
+    println!("result={result}");
     assert_eq!(
         result["prompt"]
             .as_str()
@@ -865,6 +872,7 @@ fn assert_codex_idle_flash_results(result: &serde_json::Value) {
         !result["rolling"].as_str().unwrap().contains("#ffffff"),
         "a fresh fixed reset stops the idle flash"
     );
+    println!("None");
 }
 
 

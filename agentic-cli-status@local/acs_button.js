@@ -420,7 +420,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
    * Returns: None.
    */
   _renderCodexTiles(snapshot, forecast, nowEpoch, bright) {
-    print(`self=${this}, snapshot=${JSON.stringify(snapshot)}, forecast=${JSON.stringify(forecast)}, nowEpoch=${nowEpoch}, bright=${bright}`);
+    print(`self=${this}, snapshot=<quotas>, forecast=${JSON.stringify(forecast)}, nowEpoch=${nowEpoch}, bright=${bright}`);
     const box = this._segments.get('codex');
     box.remove_all_children();
     this._codexTiles.clear();
@@ -506,7 +506,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
    * Returns: None.
    */
     render(status, restrictions = null) {
-    print(`self=${this}, status=${JSON.stringify(status)}, restrictions=${JSON.stringify(restrictions)}`);
+    print(`self=${this}, status=${status ? "<quotas>" : null}, restrictions=${JSON.stringify(restrictions)}`);
     const now = GLib.get_real_time() / 1000000;
     this._codexWeeklyRestrictions = restrictions ?? this._codexWeeklyRestrictions;
     this._blockedCodexAccounts = blockedCodexAccountSet(this._codexWeeklyRestrictions, now);
@@ -631,16 +631,24 @@ class AgenticCliStatusButton extends PanelMenu.Button {
    * Returns: whether the active-session text flash should animate.
    */
     _hasActiveSessionTile() {
+    print(`self=${this}`);
     const active = this._activeSessions;
-    if (!active || active.size === 0)
+    if (!active || active.size === 0) {
+      print(false);
       return false;
+    }
     if (this._segments.get('codex')?.visible)
       for (const id of this._codexTiles.keys())
-        if (active.has(`codex:${id}`))
+        if (active.has(`codex:${id}`)) {
+          print(true);
           return true;
+        }
     for (const [cliId, label] of this._segments)
-      if (cliId !== 'codex' && label.visible && active.has(cliActivityKey(cliId)))
+      if (cliId !== 'codex' && label.visible && active.has(cliActivityKey(cliId))) {
+        print(true);
         return true;
+      }
+    print(false);
     return false;
   }
 

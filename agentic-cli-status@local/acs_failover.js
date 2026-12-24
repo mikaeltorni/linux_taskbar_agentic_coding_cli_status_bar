@@ -424,28 +424,30 @@ function flashingCodexBarMarkup(forecast, tag, snapshot, nowEpoch, tracking, bri
 /**
  * Apply the idle-window flash to one instance's tile markup.
  *
- * @param {string} chunk - The instance's segment markup.
- * @param {object} instance - One entry from snapshot.instances.
- * @param {object} snapshot - Combined Codex entry from status.json.
- * @param {number} nowEpoch - Current epoch seconds.
- * @param {Map} tracking - Observed timer states keyed by `id:home:label`.
- * @returns {string} Chunk with verified inactive full windows painted white.
+ * Parameters: chunk - tile markup; instance - account reading; snapshot - Codex
+ * readings; nowEpoch - current seconds; tracking - observed timer states.
+ * Returns: markup with verified idle full windows painted white.
  */
 function flashCodexInstanceChunk(chunk, instance, snapshot, nowEpoch, tracking) {
+  print(`chunk=${chunk}, instance=<account>, snapshot=<quotas>, nowEpoch=${nowEpoch}, tracking=<timers>`);
   const id = instance.id ?? snapshot.selected ?? 1;
   const windows = (instance.windows ?? []).filter(window => window?.label !== 'luna_reserve');
   const weekly = windows.find(window => window.label === 'week');
-  if (weekly && percentLeft(weekly, nowEpoch) === 0)
+  if (weekly && percentLeft(weekly, nowEpoch) === 0) {
+    print(chunk);
     return chunk;
+  }
   const full = windows.filter(window => percentLeft(window, nowEpoch) === 100);
   let position = 0;
   const needle = `<span foreground="${percentColor(100)}">100</span>`;
-  return chunk.replaceAll(needle, match => {
+  const result = chunk.replaceAll(needle, match => {
     const window = full[position++];
     const key = `${id}:${instance.home ?? ''}:${window?.label}`;
     return window?.used_percent === 0 && tracking.get(key)?.idle
       ? '<span foreground="#ffffff">100</span>' : match;
   });
+  print(result);
+  return result;
 }
 
 

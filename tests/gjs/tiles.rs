@@ -142,6 +142,7 @@ fn assert_failover_tile_values(js: &serde_json::Value) {
 /// Parameters: js - probe result map.
 /// Returns: none.
 fn assert_failover_flash_and_consts(js: &serde_json::Value) {
+    println!("js={js}");
     let flash = js["flash_chunk_brightens_idle_full"].as_str().unwrap();
     assert!(
         flash.contains("<span foreground=\"#ffffff\">100</span>"),
@@ -150,6 +151,7 @@ fn assert_failover_flash_and_consts(js: &serde_json::Value) {
     assert_eq!(js["mod1_mask_const"], serde_json::json!(8));
     assert_eq!(js["failover_subcommand_const"], "codex-failover-click");
     assert_eq!(js["poller_bin_const"], "agentic-cli-status");
+    println!("None");
 }
 
 /// Assert the extension source wires panel clicks to the failover subcommand.
