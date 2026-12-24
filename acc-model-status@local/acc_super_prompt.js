@@ -14,6 +14,7 @@ import {STATE_DIR_ENV} from './acc_constants.js';
 import {guideAgent} from './acc_guide.js';
 import {taskPromptExcerpt} from './acc_task_layer.js';
 import {buildPromptBody} from './acc_prompt_images.js';
+import {print} from './acc_trace.js';
 
 // Short delay so quick Super taps and Super+key shortcuts do not flash the card.
 const SUPER_PROMPT_DELAY_MS = 150;

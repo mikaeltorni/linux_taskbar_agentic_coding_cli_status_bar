@@ -29,6 +29,7 @@ import {panelAgentRuntimeColor, panelAgentRuntimeText, panelLogoFlashOpacity, pa
 import {buildTaskProgressLayer, updateTaskProgress} from './acc_task_layer.js';
 import {buildMonitorSeparator} from './acc_separators.js';
 import {ageSeconds, groupWorkspaceEntries, monitorSortValue, readPermanentWindowIds, readWindowDisplayIds, scopePayloadToWindows, unreadCompletionCount, withPermanentWindowIds, withWindowDisplayIds, workspaceAttentionCounts} from './acc_windows.js';
+import {print} from './acc_trace.js';
 
 /**
  * Create the menu item shell and wire activation to the agent's window.
@@ -119,7 +120,7 @@ class AccModelStatusButton extends PanelMenu.Button {
     _init(extension) {
         print(`this=${typeof this} extension=${extension}`);
         super._init(0.5, 'ACC Model Status');
-        print('acc-model-status: confirmed-close native session routing loaded');
+        log('acc-model-status: confirmed-close native session routing loaded');
         this.track_hover = false;
         // Native panel hover and open-menu styles must not paint every instance.
         this.style = 'background-color: transparent; box-shadow: none;';
@@ -207,7 +208,7 @@ class AccModelStatusButton extends PanelMenu.Button {
      * Returns: undefined.
      */
     _refresh() {
-        print(`this=${Object.prototype.toString.call(this)}`);
+        print(`this=AccModelStatusButton`);
         const published = readPayload(this._file);
         const windows = this._openWindowDescriptors();
         const outline = published
@@ -693,7 +694,7 @@ class AccModelStatusButton extends PanelMenu.Button {
      * Returns: undefined.
      */
     _syncMuteIndicator(muted) {
-        print(`this=${Object.prototype.toString.call(this)} muted=${muted}`);
+        print(`this=AccModelStatusButton muted=${muted}`);
         const iconName = muted
             ? 'notifications-disabled-symbolic' : 'preferences-system-notifications-symbolic';
         if (!this._muteIcon) {

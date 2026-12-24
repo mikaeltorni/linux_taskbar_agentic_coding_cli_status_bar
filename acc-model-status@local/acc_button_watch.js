@@ -24,6 +24,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {AccModelStatusButton} from './acc_button.js';
 import {FALLBACK_ICON, POLL_SECONDS} from './acc_constants.js';
 import {hiddenStartupSessionId} from './acc_payload.js';
+import {print} from './acc_trace.js';
 
     /**
      * Watch the payload file and start the safety-net poll.
@@ -102,7 +103,7 @@ AccModelStatusButton.prototype._trackWindow = function (win) {
      * Returns: live window descriptors for matching agent rows.
      */
 AccModelStatusButton.prototype._openWindowDescriptors = function () {
-        print(`this=${Object.prototype.toString.call(this)}`);
+        print(`this=AccModelStatusButton`);
         const activeWorkspace = global.workspace_manager.get_active_workspace();
         const activeWorkspaceNumber = activeWorkspace.index() + 1;
         const focusedWindow = global.display.focus_window;

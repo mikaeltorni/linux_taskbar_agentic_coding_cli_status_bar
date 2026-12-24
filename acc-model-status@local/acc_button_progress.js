@@ -29,6 +29,7 @@ import {exhaustedCodexAccounts, panelAgentAwaitingAnswer, panelAgentEstimateText
 import {updateTaskProgress} from './acc_task_layer.js';
 import {buildPanelMonitorSeparator, buildPanelWorkspaceSeparator} from './acc_separators.js';
 import {filterAgentEntriesForQuery, groupWorkspaceEntries, monitorSortValue, workspaceSortValue} from './acc_windows.js';
+import {print} from './acc_trace.js';
 
     /**
      * Share one source for animation and completion ages.

@@ -23,6 +23,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {AccModelStatusButton} from './acc_button.js';
 import {completionCommand, completionErrorMessage} from './acc_completion.js';
+import {print} from './acc_trace.js';
 
     /** Arm an above-instance confirmation containing the task's colored details.
      * Parameters: this - status button; cell - selected instance actor; agent - selected task;
@@ -142,18 +143,18 @@ AccModelStatusButton.prototype._completeAgent = function (agent) {
                     const [ok, _output, stderr] = child.communicate_utf8_finish(result);
                     if (!ok || !child.get_successful()) {
                         const message = completionErrorMessage(stderr);
-                        print(`acc-model-status: confirmed-close failed: ${message}`);
+                        log(`acc-model-status: confirmed-close failed: ${message}`);
                         Main.notifyError('Could not mark task Done', message);
                     } else {
                         this._queueRefresh();
                     }
                 } catch (error) {
-                    print(`acc-model-status: confirmed-close failed: ${error.message}`);
+                    log(`acc-model-status: confirmed-close failed: ${error.message}`);
                     Main.notifyError('Could not mark task Done', error.message);
                 }
             });
         } catch (error) {
-            print(`acc-model-status: confirmed-close rejected: ${error.message}`);
+            log(`acc-model-status: confirmed-close rejected: ${error.message}`);
             Main.notifyError('Could not mark task Done', error.message);
         }
 };

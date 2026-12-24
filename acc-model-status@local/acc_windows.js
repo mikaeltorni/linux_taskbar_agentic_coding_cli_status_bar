@@ -22,6 +22,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {ATTENTION_PHASES, RUNNING_PHASES} from './acc_constants.js';
+import {print} from './acc_trace.js';
 
 /**
  * Age of an ISO-8601 timestamp in seconds.

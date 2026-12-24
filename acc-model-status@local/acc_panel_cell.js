@@ -9,6 +9,7 @@ import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 import {buildPanelTaskProgress} from './acc_progress.js';
+import {print} from './acc_trace.js';
 
 /**
  * Construct the clickable cell shell widget.

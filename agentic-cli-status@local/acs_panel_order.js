@@ -7,6 +7,7 @@
 
 import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {print} from './acs_trace.js';
 
 /* Left to right: review queue, rate limits, agents, system usage monitor. */
 const PANEL_ITEM_ORDER = [

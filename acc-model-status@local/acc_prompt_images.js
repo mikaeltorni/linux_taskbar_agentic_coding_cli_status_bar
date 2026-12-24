@@ -8,6 +8,7 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
+import {print} from './acc_trace.js';
 
 const PROMPT_IMAGE_MAX_HEIGHT = 200;
 const PROMPT_IMAGES_PER_ROW = 3;

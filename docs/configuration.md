@@ -57,6 +57,7 @@ installer output before you share it.**
 | `ACS_RUST_IMAGE` | `rust:1-bookworm` | Container image used to build when `cargo` is missing |
 | `ACS_INSTALL_LOG` | `install.log` inside the log directory | Installer log file |
 | `ACS_LOG_DIR` | `.log/` in the checkout | Log directory. The installed poller logs to the system journal unless this is set |
+| `ACS_DEBUG` | unset | Set to `1` in GNOME Shell's environment to print the taskbar extensions' function traces to the system journal |
 
 ### Used by the installed monitor
 

@@ -22,6 +22,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {PANEL_SLOT_PREFIX, PAYLOAD_FILENAME, RATE_WINDOW_MS, STATE_DIR_ENV, STATE_DIR_NAME} from './acc_constants.js';
+import {print} from './acc_trace.js';
 
 /**
  * Resolve the published payload path.
@@ -342,7 +343,7 @@ function readHiddenPanelTasks(file) {
             }
         }
     } catch (error) {
-        print(`acc-model-status: could not read hidden taskbar instances: ${error.message}`);
+        log(`acc-model-status: could not read hidden taskbar instances: ${error.message}`);
     }
     print([...hidden]);
     return hidden;
@@ -362,7 +363,7 @@ function saveHiddenPanelTasks(file, hidden) {
         saved = GLib.file_set_contents_full(file.get_path(), new TextEncoder().encode(contents),
             GLib.FileSetContentsFlags.CONSISTENT | GLib.FileSetContentsFlags.DURABLE, 0o600);
     } catch (error) {
-        print(`acc-model-status: could not save hidden taskbar instances: ${error.message}`);
+        log(`acc-model-status: could not save hidden taskbar instances: ${error.message}`);
     }
     print(saved);
     return saved;

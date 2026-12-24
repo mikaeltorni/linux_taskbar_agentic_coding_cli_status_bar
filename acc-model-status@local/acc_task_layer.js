@@ -11,6 +11,7 @@ import St from 'gi://St';
 import {TASK_CATEGORIES} from './acc_constants.js';
 import {agentPhaseBadgeColor, agentPhaseBadgeText} from './acc_format.js';
 import {taskEstimateText, taskProgressValue} from './acc_progress.js';
+import {print} from './acc_trace.js';
 
 /**
  * Lay out measured phase and action blocks with the terminal overlay's palette.

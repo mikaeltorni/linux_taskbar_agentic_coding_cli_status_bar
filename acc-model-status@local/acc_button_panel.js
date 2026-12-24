@@ -24,6 +24,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {AccModelStatusButton} from './acc_button.js';
 import {findWindowBySequence, hiddenStartupSessionId, isPersistentPanelTaskKey, panelTaskWindowSequence, saveHiddenPanelTasks} from './acc_payload.js';
 import {buildPanelTaskCell} from './acc_panel_cell.js';
+import {print} from './acc_trace.js';
 
     /** Save an explicit taskbar hide or restore and apply it to the terminal.
      * Parameters: this - status button; key - selected task key; hidden - whether the task belongs in recovery.
