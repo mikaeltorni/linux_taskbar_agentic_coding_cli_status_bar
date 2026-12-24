@@ -39,41 +39,54 @@ The sibling `harbor-taskbar` binary observes Harbor job directories:
 
 ## Environment variables
 
-All environment variables owned by this repository use the `ACS_` prefix
-(**A**gentic **C**LI **S**tatus bar); the stack-owned Agent Command Center
-variables it reads are `ACC_*` (renamed from `AGENT_COMMAND_CENTER_*` /
-`CODEX_AGENT_*`). `install.sh` prints a notice on mutating runs when any of
-them is already set in the current environment, a shell rc file,
-`/etc/environment`, or the systemd user environment, and
-`acs_write_openrouter_management_key` prints a notice before overwriting an
-existing `OPENROUTER_MANAGEMENT_API_KEY` in `~/.config/agentic-cli-status/.env`.
+All of these are optional. The installer prints a notice when one is already set
+in your shell, a shell startup file, `/etc/environment` or your systemd user
+session. **That notice includes the value, so remove cookies and keys from
+installer output before you share it.**
 
-| Variable | Meaning | Default | Read / written |
-| --- | --- | --- | --- |
-| `ACS_LOG_DIR` | Rust logger file-sink directory | repo `.log/` | read by `src/logging.rs`; shell side via `lib/logging.sh` (was `AGENTIC_CLI_STATUS_LOG_DIR`) |
-| `ACS_INSTALL_LOG` | Installer log file | `$ACS_LOG_DIR/install.log` | read by `lib/logging.sh` |
-| `ACS_LOGGING_SH_LOADED` | Source guard for `lib/logging.sh` | unset | read by `lib/logging.sh` (was `AGENTIC_CLI_STATUS_LOGGING_SH_LOADED`) |
-| `ACS_FRAMEWORK_LOADED` | Source guard for the installer framework bootstrap | unset | read by `install.sh` |
-| `ACS_BIN` | Prebuilt `agentic-cli-status` binary path | built `dist/agentic-cli-status` | read/exported by `lib/acs_bin.sh` |
-| `ACS_QUERY_BIN` | Override binary for native config queries | `$ACS_BIN` | read by `lib/acs_bin.sh` |
-| `ACS_RUST_IMAGE` | Container image for the build fallback | `rust:1-bookworm` | read by `scripts/build_agentic_cli_status.sh` |
-| `ACS_POLL_INTERVAL_SECONDS` | Poller interval for non-interactive `--select polling_rate` runs (5–3600) | config `poll_interval_seconds` (5) | read by `lib/status_setup_poller.sh` |
-| `ACS_CRS_AUTH_COOKIE` | Cursor `WorkosCursorSessionToken` cookie for the spending scrape | unset | read by `lib/status_setup_cursor.sh`, `scripts/crs`, `src/collectors/cursor/` (was `CRS_AUTH_COOKIE`) |
-| `ACS_CRS_FETCH_INTERVAL_SECONDS` | Cursor spending scrape interval (5–3600 s) | `30` | read by `lib/status_setup_cursor.sh`, `src/collectors/cursor/config.rs`, `src/installer_ops.rs` (was `CRS_FETCH_INTERVAL_SECONDS`) |
-| `ACS_CRS_SPENDING_URL` | Override URL for the Cursor spending page (tests/diagnostics) | dashboard URL | read by `src/collectors/cursor/config.rs` (was `CRS_SPENDING_URL`) |
-| `ACS_OPENCODE_GO_WORKSPACE_ID` | opencode.ai workspace id for the `/go` scrape | from `~/.config/opencode/opencode-go-usage.json` | read by `lib/status_setup_opencode_go.sh`, `src/collectors/opencode_go.rs` (was `OPENCODE_GO_WORKSPACE_ID`) |
-| `ACS_OPENCODE_GO_AUTH_COOKIE` | opencode Go auth cookie | from the config file | read by `lib/status_setup_opencode_go.sh`, `src/collectors/opencode_go.rs` (was `OPENCODE_GO_AUTH_COOKIE`) |
-| `ACC_TRACKER_STATE_DIR` | Codex agent tracker state dir (stack-owned, linux_agent_command_center) | `~/.local/state/codex-agent-tracker` | read by `src/collectors/codex/accounts.rs`, `acc-model-status@local/acc_constants.js`, `agentic-cli-status@local/acs_config.js` (was `CODEX_AGENT_TRACKER_STATE_DIR`) |
-| `ACC_STATE_DIR` | Agent Command Center state dir fallback (stack-owned) | unset | read by `src/collectors/codex/accounts.rs`, `agentic-cli-status@local/acs_config.js` (was `AGENT_COMMAND_CENTER_STATE_DIR`) |
-| `ACC_SKIP_TRACKER` | `1` skips tracker writes when launching idle TUIs (stack-owned) | unset | passed by `src/tmux/runner.rs` (was `CODEX_AGENT_SKIP_TRACKER`) |
-| `ACC_MODEL_STATUS_SEARCH_HOTKEY` | Install-time override for the acc-model-status search accelerator | `super+shift+f` | read by `lib/status_setup_taskbar.sh` |
+### Used when you run the installer
 
-Not owned by this repository (kept as-is): `OPENROUTER_MANAGEMENT_API_KEY`
-(OpenRouter product key, written by the installer into
-`~/.config/agentic-cli-status/.env`), `CLAUDE_CODE_OAUTH_TOKEN_URL` /
-`CLAUDE_CODE_OAUTH_CLIENT_ID` (upstream Claude Code CLI), `CODEX_HOME`,
-`VIBE_HOME`, `ATTS_*` (TTS announcements), and generic system variables
-(`PATH`, `HOME`, `XDG_*`, …).
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `ACS_POLL_INTERVAL_SECONDS` | saved setting, initially `5` | Seconds between checks (5-3600) when `polling_rate` is installed |
+| `ACS_CRS_AUTH_COOKIE` | unset | Cursor `WorkosCursorSessionToken` cookie to save for the spending monitor; also used by `crs setup` |
+| `ACS_CRS_FETCH_INTERVAL_SECONDS` | `30` | Seconds between Cursor spending checks (5-3600); also used by `crs setup` |
+| `ACS_OPENCODE_GO_WORKSPACE_ID` | unset | OpenCode Go workspace ID to use |
+| `ACS_OPENCODE_GO_AUTH_COOKIE` | unset | OpenCode Go `auth` cookie to use |
+| `ACC_MODEL_STATUS_SEARCH_HOTKEY` | `super+shift+f` | Agent search shortcut saved with `model_status_bar` |
+| `ACS_RUST_IMAGE` | `rust:1-bookworm` | Container image used to build when `cargo` is missing |
+| `ACS_INSTALL_LOG` | `install.log` inside the log directory | Installer log file |
+| `ACS_LOG_DIR` | `.log/` in the checkout | Log directory. The installed poller logs to the system journal unless this is set |
+
+### Used by the installed monitor
+
+The poller runs as a background service, so it does not see variables you only
+export in a terminal. Put them in `~/.config/agentic-cli-status/.env`, one
+`NAME=value` per line, then restart the service:
+
+```bash
+systemctl --user restart agentic-cli-status.service
+```
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `OPENROUTER_MANAGEMENT_API_KEY` | unset | OpenRouter management key. A value in the environment wins over the `.env` file |
+| `ACS_CRS_AUTH_COOKIE` | saved Cursor cookie | Replaces the saved Cursor cookie |
+| `ACS_CRS_FETCH_INTERVAL_SECONDS` | saved setting, initially `30` | Replaces the saved Cursor check interval |
+| `ACS_OPENCODE_GO_WORKSPACE_ID` | saved workspace ID | Replaces the saved OpenCode Go workspace ID |
+| `ACS_OPENCODE_GO_AUTH_COOKIE` | saved cookie | Replaces the saved OpenCode Go cookie |
+| `ACC_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | Where Agent Command Center (ACC) stores its data. Set this only if you moved it |
+| `ACC_STATE_DIR` | unset | Second choice when `ACC_TRACKER_STATE_DIR` is not set |
+| `XDG_CONFIG_HOME` | `~/.config` | Base directory for the monitor's settings |
+| `XDG_STATE_HOME` | `~/.local/state` | Base directory for the monitor's saved readings |
+
+The two OpenCode Go variables work only when both are set. Saving an OpenRouter key through the installer replaces the whole `.env` file.
+Add your other lines back afterwards.
+
+The GNOME panel also reads `ACC_TRACKER_STATE_DIR`, `ACC_STATE_DIR`,
+`XDG_CONFIG_HOME` and `XDG_STATE_HOME`, but it does not read the `.env` file. If
+you change one of them, set it for your whole login session, for example in
+`~/.config/environment.d/`, then log out and back in.
 
 ## Configuration reference
 
@@ -100,9 +113,29 @@ shape and these defaults:
 }
 ```
 
-`source` is one of `auto` (headless first, tmux fallback), `headless`, or
-`tmux`. Only `codex`, `antigravity`, and the Codex reset forecast are on by
-default; every other CLI is opt-in via its installer component.
+Codex, OpenCode's free tier, Antigravity and the Codex reset forecast are on by
+default. Turn on the others through their installer components, which also ask
+for any credentials they need.
+
+| Setting | Allowed values | What it does |
+| --- | --- | --- |
+| `poll_interval_seconds` | 5-3600 | Seconds between checks |
+| `tmux.enabled` | `true`, `false` | Allows the background tmux console used when local data is old |
+| `tmux.session` | a tmux session name | Name of that console |
+| `clis.NAME.enabled` | `true`, `false` | Shows or hides one provider |
+| `clis.NAME.source` | `"auto"`, `"headless"`, `"tmux"` | `auto` reads local or account data first and falls back to the console; `headless` never uses the console; `tmux` uses only the console. OpenRouter, Cursor, Vibe and Antigravity always use `headless` |
+| `clis.NAME.stale_after_seconds` | 60 or more | Age at which a reading is marked with `?` |
+| `clis.claude_code.endpoint_min_interval_seconds` | 60-3600 | Shortest time between Claude account checks. Low values can cause HTTP 429 lockouts |
+| `clis.opencode_go.fetch_min_interval_seconds` | 300-3600 | Shortest time between OpenCode Go checks |
+| `clis.openrouter.fetch_min_interval_seconds` | 60-3600 | Shortest time between OpenRouter checks |
+| `clis.openrouter.model_slug` | an OpenRouter model name | Free model whose requests are counted |
+| `clis.openrouter.daily_limit` | 1-100000 | Daily request limit used for the percentage |
+| `clis.cursor.fetch_min_interval_seconds` | 5-3600 | Seconds between Cursor spending checks |
+| `codex_reset_forecast.enabled` | `true`, `false` | Fetches and shows public Codex reset forecasts |
+| `codex_reset_forecast.fetch_min_interval_seconds` | 30-3600 | Shortest time between forecast checks; some sites are checked less often |
+| `codex_reset_forecast.stale_after_seconds` | 60 or more | Age at which a forecast is treated as old |
+| `codex_reset_forecast.horizon` | `"24h"`, `"48h"` | Forecast period used for the panel |
+| `codex_reset_forecast.sites.SITE.enabled` | `true`, `false` | Uses one source: `codex_reset_monitor`, `polymarket` or `whenreset` |
 
 Keys are addressed as dotted paths; `config-get` prints the effective value
 (exit 1 with `missing config key …` when unset) and `config-set` takes a JSON
@@ -141,3 +174,12 @@ whose schema `org.gnome.shell.extensions.acc-model-status` has two keys:
 | --- | --- | --- |
 | `menu-accelerator` | `['<Alt>Above_Tab']` (Alt+§) | Opens the detailed agent status menu; temporarily taken from GNOME's window-group switcher while the extension is enabled. |
 | `search-accelerator` | `['<Super><Shift>f']` | Opens the taskbar agent search bar; override with `ACC_MODEL_STATUS_SEARCH_HOTKEY`. |
+
+After installing `model_status_bar`, change a shortcut with:
+
+```bash
+gsettings --schemadir ~/.local/share/gnome-shell/extensions/acc-model-status@local/schemas \
+  set org.gnome.shell.extensions.acc-model-status search-accelerator "['<Super><Shift>g']"
+```
+
+Use `reset` instead of `set`, without the last value, to restore the default.
