@@ -71,7 +71,7 @@ function setTileMarkup(label, markup) {
 }
 
 /** Smooth 0→peak→0 white-mix for the session flash at a moment in time.
- * Parameters: nowMs - epoch milliseconds; periodMs - full cosine cycle length.
+ * Parameters: nowMs - elapsed milliseconds since this tile became active; periodMs - full cosine cycle length.
  * Returns: mix in [0, SESSION_FLASH_WHITE_MIX], cosine-shaped so the flash fades in and out.
  */
 function sessionFlashMix(nowMs, periodMs = SESSION_FLASH_PERIOD_MS) {
@@ -616,18 +616,19 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     return false;
   }
 
-  /** Paint the session text flash at a pulse level: only active tiles' text lightens.
-   * Parameters: self - button instance; mix - current white-mix level in [0, SESSION_FLASH_WHITE_MIX].
+  /** Paint each active tile from its own pulse start.
+   * Parameters: self - button instance; nowMs - monotonic milliseconds.
    * Returns: None.
    */
-    _applySessionFlash(mix) {
-    print(`self=${this}, mix=${mix}`);
-    const active = this._activeSessions || new Set();
-    const paint = (label, isActive) => {
+    _applySessionFlash(nowMs) {
+    print(`self=${this}, nowMs=${nowMs}`);
+    const paint = (label, key) => {
       const base = label._acsBaseMarkup;
       if (base == null)
         return;
-      const target = Math.round((isActive ? mix : 0) * 1000) / 1000;
+      const start = this._pulseStarts.get(key);
+      const mix = start === undefined ? 0 : sessionFlashMix(nowMs - start);
+      const target = Math.round(mix * 1000) / 1000;
       if (label._acsFlashMix === target)
         return;
       label._acsFlashMix = target;
@@ -635,11 +636,11 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         (target > 0 ? lightenFlashMarkup(base, target) : base));
     };
     for (const [id, label] of this._codexTiles)
-      paint(label, active.has(`codex:${id}`));
+      paint(label, cliActivityKey('codex', id));
     for (const [cliId, label] of this._segments) {
       if (cliId === 'codex')
         continue;
-      paint(label, label.visible && active.has(cliActivityKey(cliId)));
+      paint(label, label.visible ? cliActivityKey(cliId) : null);
     }
     print(null);
   }
@@ -650,13 +651,16 @@ class AgenticCliStatusButton extends PanelMenu.Button {
    */
     _syncSessionFlash() {
     print(`self=${this}`);
+    const now = GLib.get_monotonic_time() / 1000;
+    this._pulseStarts = new Map([...this._activeSessions].map(key =>
+      [key, this._pulseStarts?.get(key) ?? now]));
     const active = this._hasActiveSessionTile();
     if (!active && this._sessionFlashId) {
       GLib.source_remove(this._sessionFlashId);
       this._sessionFlashId = 0;
     } else if (active && !this._sessionFlashId) {
       this._sessionFlashId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SESSION_FLASH_TICK_MS, () => {
-        this._applySessionFlash(sessionFlashMix(Date.now()));
+        this._applySessionFlash(GLib.get_monotonic_time() / 1000);
         if (!this._hasActiveSessionTile()) {
           this._sessionFlashId = 0;
           return GLib.SOURCE_REMOVE;
@@ -664,7 +668,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         return GLib.SOURCE_CONTINUE;
       });
     }
-    this._applySessionFlash(active ? sessionFlashMix(Date.now()) : 0);
+    this._applySessionFlash(now);
     print(null);
   }
 

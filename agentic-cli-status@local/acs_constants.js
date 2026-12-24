@@ -143,15 +143,10 @@ const CODEX_FAILOVER_SUBCOMMAND = 'codex-failover-click';
 // as no longer active (mirrors FORECAST_ACTIVITY_MAX_AGE in src/poller/forecast.rs).
 const ACTIVE_SESSION_MAX_AGE_SECONDS = 30;
 
-// Peak of the active-session flash: how far a tile's text lightens toward
-// white at the wave's crest (0 keeps the color, 1 is pure white); 0.35 keeps
-// the hue while raising the whiteness clearly but not blindingly.
-const SESSION_FLASH_WHITE_MIX = 0.35;
-
-// The flash pulses smoothly: a full 0→peak→0 cosine cycle every 2 s, repainted
-// every 50 ms, so the lighten fades in and out instead of switching instantly.
-const SESSION_FLASH_PERIOD_MS = 2000;
-
+// A higher crest keeps pale yellow labels legible against their base color.
+// The longer cycle reduces the color change per frame even at this peak.
+const SESSION_FLASH_WHITE_MIX = 0.6;
+const SESSION_FLASH_PERIOD_MS = 5000;
 const SESSION_FLASH_TICK_MS = 50;
 
 
