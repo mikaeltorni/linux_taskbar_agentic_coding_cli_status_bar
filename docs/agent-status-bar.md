@@ -56,9 +56,9 @@ with a continuous red-to-green gradient for ordinary and goal runs: red at
 0%, green at 100%, and intermediate colors based on measured completion.
 Active goal bars retain this gradient. Goal identity appears in the purple
 runtime above the bar. A rate-limited agent uses the Notes RATE pink/purple
-(`#f472b6`), also used by its menu badge. A DRAFT agent uses lime green (`#84c32f`),
-matching its menu badge, for both its track and measured fill. At 0% it shows only the faint
-lime track. These state colors preserve fill widths, track/fill alpha,
+(`#f472b6`), also used by its menu badge. A DRAFT agent keeps the ordinary progress colors
+and shows three animated typing dots above its bar; only its menu badge is lime
+green (`#84c32f`). State colors preserve fill widths, track/fill alpha,
 and the existing opacity animation. Confirmed
 finished agents show a full bar; unavailable workflow progress shows an empty
 neutral track. The progress fills contain no percentage text.
@@ -378,8 +378,7 @@ highlighting requires a confirmed finish. The label stays blank if neither
 timestamp is valid.
 
 A DRAFT tile also shows the last-worked age in steady gray while the prompt
-is being edited. Three animated typing dots appear above its progress bar. The
-lime draft bar continues to show workflow progress.
+is being edited. Its bar continues to show workflow progress.
 
 The lower right shows the running agent's remaining estimate in 13.5px
 monospace text. The lower left shows the account number when multiple Codex
