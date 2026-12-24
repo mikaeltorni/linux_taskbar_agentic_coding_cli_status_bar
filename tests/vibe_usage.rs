@@ -15,6 +15,7 @@ fn vibe_recovers_from_missing_billing_metadata() {
     let (_sandbox, home, budget) = vibe_usage_sandbox();
     vibe_usage_run_ticks(&home, &budget);
     vibe_sign_in_expiry_recovers(&home, &budget);
+    vibe_slow_renewal_is_not_interrupted(&home, &budget);
     println!("None");
 }
 
@@ -58,8 +59,10 @@ printf '%s\n' '{"id":2,"result":{"state":{"session":{"id":"test-session"}}}}'
 read -r request
 case "$request" in *'"method":"account/read"'*'"sessionId":"test-session"'*) ;; *) exit 1 ;; esac
 printf '%s\n' fetch >> "$HOME/vibe-requests"
+[ ! -f "$HOME/slow-renewal" ] || { slow=1; sleep 11; }
 printf '{"id":3,"result":{"account":{"budget":%s}}}\n' "$(cat "$HOME/budget.json")"
 while read -r request; do exit 1; done
+[ -z "$slow" ] || { sleep 2; : > "$HOME/renewed-login"; }
 "#,
     )
     .unwrap();
@@ -108,6 +111,31 @@ fn vibe_sign_in_expiry_recovers(home: &std::path::Path, budget: &std::path::Path
     assert_eq!(vibe["available"], true);
     assert_ne!(vibe["authenticated"], false);
     assert_eq!(vibe["windows"][0]["used_percent"], 5.0);
+    println!("None");
+}
+
+/// Let a slow login renewal answer and save before Vibe is stopped.
+///
+/// Parameters: home - sandboxed home directory; budget - budget.json path.
+/// Returns: none.
+fn vibe_slow_renewal_is_not_interrupted(home: &std::path::Path, budget: &std::path::Path) {
+    println!("home={home:?}, budget={budget:?}");
+    fs::write(budget, json!({"usagePercentage": 6.0, "resetAt": 9900}).to_string()).unwrap();
+    fs::write(home.join("slow-renewal"), "").unwrap();
+    let status = poll_once(
+        Some(home),
+        None,
+        Some(6000.0),
+        None,
+        None,
+        &PollHooks::default(),
+    );
+    fs::remove_file(home.join("slow-renewal")).unwrap();
+    assert!(
+        home.join("renewed-login").exists(),
+        "Vibe was stopped before it saved its renewed login"
+    );
+    assert_eq!(status["clis"]["vibe"]["windows"][0]["used_percent"], 6.0);
     println!("None");
 }
 
