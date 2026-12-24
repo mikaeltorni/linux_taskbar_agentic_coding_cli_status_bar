@@ -4,6 +4,14 @@
 
 What the colors, countdowns and markers in the GNOME rate-limit indicator mean, and what clicking a tile does.
 
+## Panel item order
+
+The extension keeps these items at the left end of the right panel box, in this
+order: the Linux Keyboard Workflows review queue, the rate limits, the Agent
+Command Center agents, and Resource Monitor. It sorts them again whenever an item
+is added. Missing items are skipped and other tray icons follow. The order is set
+in `agentic-cli-status@local/acs_panel_order.js`.
+
 ## Panel percentages, colors and reset times
 
 GNOME taskbar indicator that displays the current rate-limit / usage status of

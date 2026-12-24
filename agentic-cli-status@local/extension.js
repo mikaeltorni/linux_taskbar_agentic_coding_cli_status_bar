@@ -8,6 +8,7 @@
 import {AgenticCliStatusButton} from './acs_button.js';
 import {log, readCodexWeeklyRestrictions, statusFilePath} from './acs_config.js';
 import {DEFAULT_REFRESH_SECONDS, MAX_REFRESH_SECONDS, MIN_REFRESH_SECONDS} from './acs_constants.js';
+import {keepPanelOrder} from './acs_panel_order.js';
 
 import St from 'gi://St';
 import Gio from 'gi://Gio';
@@ -28,6 +29,7 @@ export default class AgenticCliStatusExtension extends Extension {
     const mistralIcon = new Gio.FileIcon({file: this.dir.get_child('mistral.svg')});
     this._button = new AgenticCliStatusButton(mistralIcon);
     Main.panel.addToStatusArea('agentic-cli-status', this._button);
+    this._stopPanelOrder = keepPanelOrder();
     // Click routing listens at stage capture level: it fires before the
     // button's own event handler, so right-click opens the details menu and
     // left-click failover cycles never trigger the native left-click menu.
@@ -55,6 +57,8 @@ export default class AgenticCliStatusExtension extends Extension {
    */
   disable() {
     print(`self=${this}`);
+    this._stopPanelOrder?.();
+    this._stopPanelOrder = null;
     log('info', 'disabling');
     this._button?.stopCodexFlash();
     this._button?.stopSessionFlash();

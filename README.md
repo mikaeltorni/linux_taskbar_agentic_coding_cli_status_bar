@@ -22,6 +22,8 @@ It puts the remaining percentage and reset countdown for each account in the top
 - Optional status bar for running agents from Agent Command Center (ACC), plus progress for Harbor benchmark runs.
 
 This is a usage display, not a billing tool or a way to raise provider limits. For fields inside the terminal, use the [Claude Code and Codex status lines](https://github.com/mikaeltorni/linux_coding_agents_status_bar).
+- A fixed left-to-right panel order: review queue, rate limits, agents, system
+  usage monitor. Items keep their places when one reloads or reappears.
 
 ## Requirements
 
