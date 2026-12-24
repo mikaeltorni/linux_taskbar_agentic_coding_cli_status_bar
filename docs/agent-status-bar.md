@@ -409,12 +409,13 @@ Check the question rendering with `gjs tests/workflow_questions.js .`.
 
 Each task with an ACC workflow plan has colored background segments matching
 its terminal workflow bar. Completed Investigate blocks are green, followed by
-blue for Plan, purple for Establish worktree, teal for Write code, and amber
-for Write documentation — in every state, so a coding step stays teal always. The
+blue for Plan, teal for Write code, and amber for Write documentation. Older
+plans with a separate Establish worktree phase show it in purple. Colors stay the
+same in every state, so a coding step stays teal always. The
 active action only flashes toward white on the three-second cycle, and pending
 or skipped work shows the same phase hue dimmed. Wider gaps separate
 phases and Write code features; each feature's teal block splits into its
-steps (3.1 checks, 3.2 code, 3.3 testing, 3.4 commit), each showing its own status.
+steps (3.0 worktree, 3.1 checks, 3.2 code, 3.3 testing, 3.4 commit), each showing its own status.
 A failed test run adds debug, code and testing steps before the commit. ACC publishes the measured
 `workflow.segments` with completed/total actions and fraction
 from that session's `tmp/workflow/<session-id>.md` in
