@@ -101,15 +101,15 @@ a fixed blue-to-violet gradient from W1 (`#60a5fa`) to W8 (`#c084fc`), with each
 intermediate workspace interpolated on the same scale. Higher workspace
 numbers keep the W8 color; unknown workspaces show neutral `W?`. While a turn is actively running,
 pursuing an active goal, or waiting for user input, its progress bar stays steady
-at full opacity while only its background logo smoothly brightens from its base
-opacity to full opacity and back every three seconds, matching the terminal
-indicator. Stale bars and logos still use the usual dimmed appearance. A
-finished, unopened instance keeps full opacity while its green fill, completion
-age timer, and background logo smoothly flash toward white / full brightness and
-back over the same three-second cycle. Ready bars stay at least as bright as
-their original green rather than fading. Other idle bars and logos stay steady,
-and stale snapshots stay dimmed. The instance number and remaining estimate stay
-steady throughout. Each progress
+at full opacity while only its background logo softly pulses above its base
+opacity (staying subdued rather than flashing full white) and back every three
+seconds, matching the terminal indicator. Stale bars and logos still use the
+usual dimmed appearance. A finished, unopened instance keeps full opacity while
+its green fill, completion age timer, and background logo smoothly flash toward
+white / full brightness and back over the same three-second cycle. Ready bars
+stay at least as bright as their original green rather than fading. Other idle
+bars and logos stay steady, and stale snapshots stay dimmed. The instance number
+and remaining estimate stay steady throughout. Each progress
 cell centers a large, subdued harness logo behind its runtime, progress track,
 instance number and remaining estimate. The logo is clearest through the
 unfilled track. At 100%, the solid fill covers the middle of the logo while
