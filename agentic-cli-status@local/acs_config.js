@@ -5,6 +5,8 @@
  * their original form; public names are re-exported at the bottom.
  */
 
+import {cliActivityKey} from './acs_activity.js';
+import {print} from './acs_trace.js';
 import St from 'gi://St';
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
@@ -108,8 +110,8 @@ function readCodexPriority() {
  * Returns: set of active keys — `codex:<instance id>` for Codex rows, otherwise the session kind.
  */
 function readActiveAgentSessions(nowEpoch = GLib.get_real_time() / 1000000) {
-  printerr(`nowEpoch=${nowEpoch}`);
-  let result = new Set();
+  print(`nowEpoch=${nowEpoch}`);
+  const result = new Set();
   try {
     const root = GLib.getenv('ACC_TRACKER_STATE_DIR')?.trim() ||
       GLib.getenv('ACC_STATE_DIR')?.trim() ||
@@ -126,20 +128,15 @@ function readActiveAgentSessions(nowEpoch = GLib.get_real_time() / 1000000) {
       for (const row of payload?.entries || []) {
         if (row?.phase !== 'RUNNING' || row?.run_active !== true)
           continue;
-        const kind = String(row?.kind || '');
-        if (kind === 'codex') {
-          const id = Number(row?.codex_instance);
-          if (Number.isSafeInteger(id) && id > 0)
-            result.add(`codex:${id}`);
-        } else if (kind) {
-          result.add(kind);
-        }
+        const key = cliActivityKey(row.kind, row.codex_instance);
+        if (key)
+          result.add(key);
       }
     }
   } catch (_error) {
     // An Agent Command Center installation is optional.
   }
-  printerr(JSON.stringify([...result]));
+  print(JSON.stringify([...result]));
   return result;
 }
 

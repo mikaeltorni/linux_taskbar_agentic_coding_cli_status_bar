@@ -826,13 +826,13 @@ pub fn session_flash_pulses_active_tiles_smoothly() {
         extract_constant(&source, "CLUTTER_MARKUP_PREFIX"),
         extract_function(&source, "readActiveAgentSessions"),
         extract_function(&source, "cliActivityKey"),
+        extract_function(&source, "activityTiles"),
         extract_function(&source, "setTileMarkup"),
         extract_function(&source, "sessionFlashMix"),
         extract_function(&source, "lightenFlashMarkup"),
     ]
     .join("\n");
     let methods = [
-        extract_method(&source, "_hasActiveSessionTile"),
         extract_method(&source, "_applySessionFlash"),
         extract_method(&source, "_syncSessionFlash"),
         extract_method(&source, "stopSessionFlash"),
