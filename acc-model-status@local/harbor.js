@@ -1,6 +1,7 @@
 /* Independent Harbor status, published by harbor-taskbar.service. */
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import {liveTimer} from './acc_timers.js';
 import {print} from './acc_trace.js';
 
 /** Read the independent watcher's atomically published snapshot.
@@ -97,8 +98,17 @@ export function attachHarborStatus(owner) {
         return GLib.SOURCE_CONTINUE;
     };
     refresh();
-    const timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 2, refresh);
-    const result = () => { GLib.source_remove(timer); owner._harborEntries = []; };
+    let timer = 0;
+    const poll = () => { timer = liveTimer(timer) || GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 2, refresh); };
+    const keepers = owner._timerKeepers ??= [];
+    keepers.push(poll);
+    poll();
+    const result = () => {
+        keepers.splice(keepers.indexOf(poll), 1);
+        if (liveTimer(timer))
+            GLib.source_remove(timer);
+        owner._harborEntries = [];
+    };
     print(result);
     return result;
 }

@@ -235,7 +235,7 @@ const GLib = {mkdir_with_parents: StateGLib.mkdir_with_parents, file_set_content
     source_remove: id => timers.delete(id),
 };
 let snapshot = null;
-const services = {recoverStalledLayout: () => false, readPayload: () => snapshot, scopePayloadToWindows: value => value,
+const services = {recoverStalledLayout: () => false, liveTimer: id => id, readPayload: () => snapshot, scopePayloadToWindows: value => value,
     withWindowDisplayIds: value => value, readWindowDisplayIds: () => new Map(),
     withPermanentWindowIds: value => value, readPermanentWindowIds: () => new Map(),
     ageSeconds: () => 0, STALE_SECONDS: 180, unreadCompletionCount: () => 0,
@@ -251,7 +251,7 @@ ${snippets.join('\n')}
     ${source.match(/^const INSTANCE_TAG_FIRST_RGB = .+;$/m)[0]}
     ${source.match(/^const INSTANCE_TAG_LAST_RGB = .+;$/m)[0]}
     const {harborCountText, formatHarborEstimate} = Harbor;
-    const {recoverStalledLayout, readPayload, scopePayloadToWindows, withWindowDisplayIds, readWindowDisplayIds,
+    const {recoverStalledLayout, liveTimer, readPayload, scopePayloadToWindows, withWindowDisplayIds, readWindowDisplayIds,
         withPermanentWindowIds, readPermanentWindowIds,
         ageSeconds, STALE_SECONDS,
         unreadCompletionCount, saveUnreadStates, log, workspaceAttentionCounts, panelHarnessRateRows,
