@@ -32,11 +32,20 @@ import {print} from './acc_trace.js';
      *
      * The Gio monitor gives near-instant updates; the timer covers monitors
      * that miss events on some filesystems and the not-yet-created case.
+     * Parameters: this - status button that owns the payload monitor and poll.
+     * Returns: undefined.
      */
 AccModelStatusButton.prototype._startWatching = function () {
+        print('this=AccModelStatusButton');
         try {
             this._monitor = this._file.monitor_file(Gio.FileMonitorFlags.NONE, null);
-            this._monitor.connect('changed', () => this._queueRefresh());
+            this._monitor.set_rate_limit(0);
+            this._monitor.connect('changed', () => {
+                // A question can open or close while window changes are still
+                // settling. Reuse the queued redraw, but make it ready now.
+                this._queueRefresh();
+                GLib.MainContext.default().find_source_by_id(this._refreshId)?.set_ready_time(0);
+            });
         } catch (error) {
             logError(error, 'acc-model-status: file monitor unavailable, polling only');
             this._monitor = null;
@@ -49,6 +58,7 @@ AccModelStatusButton.prototype._startWatching = function () {
         };
         this._timerKeepers.push(poll);
         poll();
+        print(undefined);
 };
 
     /** Connect one Shell signal and retain it for deterministic teardown. */
