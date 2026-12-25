@@ -62,11 +62,9 @@ install_agentic_status_core() {
   msg "Deploying agentic-cli-status poller to $dest"
   run_as_target mkdir -p "$(dirname "$dest")"
   run_as_target install -m 0755 "$ACS_BIN" "$dest"
-  if [ -f "$SCRIPT_DIR/scripts/crs" ]; then
-    run_as_target install -m 0755 "$SCRIPT_DIR/scripts/crs" \
-      "$TARGET_HOME/.local/bin/crs"
-    msg "Deploying crs setup shorthand to $TARGET_HOME/.local/bin/crs"
-  fi
+  # The poller answers to the name crs, so the shorthand is a symlink to it.
+  run_as_target ln -sfn "$(basename "$dest")" "$TARGET_HOME/.local/bin/crs"
+  msg "Deploying crs setup shorthand to $TARGET_HOME/.local/bin/crs"
   # Drop leftover Python package/venv so they cannot be mistaken for the poller.
   run_as_target rm -rf "$TARGET_HOME/.local/share/agentic-cli-status/agentic_cli_status"
   run_as_target rm -rf "$TARGET_HOME/.local/share/agentic-cli-status/venv"

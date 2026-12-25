@@ -18,6 +18,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 use agentic_cli_status::config::load_config;
+use agentic_cli_status::crs;
 use agentic_cli_status::installer_ops;
 use agentic_cli_status::logging;
 use agentic_cli_status::poller::{poll_once, run_daemon, status_path, PollHooks};
@@ -96,6 +97,15 @@ enum CrsCommand {
 /// Returns: the process exit status.
 fn main() -> ExitCode {
     eprintln!("parameters=none");
+    let mut arguments = std::env::args_os();
+    if arguments
+        .next()
+        .is_some_and(|program| crs::is_crs(&program))
+    {
+        let command = arguments.next();
+        let status = crs::run(command.as_deref().and_then(|value| value.to_str()));
+        return ExitCode::from(status as u8);
+    }
     let cli = Cli::parse();
     let code = if let Some(command) = cli.command {
         match command {
@@ -143,7 +153,11 @@ fn main() -> ExitCode {
     } else if cli.once {
         logging::info("running one poll tick");
         let skip_console = |_: &str, _: &str, _: &str| false;
-        let refresh = if cli.no_tmux_refresh { Some(&skip_console as &dyn Fn(&str, &str, &str) -> bool) } else { None };
+        let refresh = if cli.no_tmux_refresh {
+            Some(&skip_console as &dyn Fn(&str, &str, &str) -> bool)
+        } else {
+            None
+        };
         let _ = poll_once(None, None, None, refresh, None, &PollHooks::default());
         0
     } else if cli.daemon {

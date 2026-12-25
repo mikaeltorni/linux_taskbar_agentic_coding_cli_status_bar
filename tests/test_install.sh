@@ -238,6 +238,10 @@ assert_eq "$(cfg_get codex_reset_forecast.enabled)" "true" \
   "Codex reset forecasting must be enabled by a default install"
 assert_file_exists "$TARGET_HOME/.local/bin/crs" \
   "Core deploy should install the crs setup shorthand"
+crs_usage_status=0
+HOME="$TARGET_HOME" "$TARGET_HOME/.local/bin/crs" >"$TMP_DIR/crs-usage.out" 2>&1 || crs_usage_status=$?
+assert_eq "$crs_usage_status" "2" "crs without a command should exit 2"
+assert_file_contains "$TMP_DIR/crs-usage.out" "crs setup" "crs should print its usage"
 if "$ACS_BIN_PATH" codex-failover-click bogus >"$TMP_DIR/failover-bogus.out" 2>&1; then
   FAIL=$((FAIL + 1)); echo "FAIL: codex-failover-click should reject an unknown mode"
 else
