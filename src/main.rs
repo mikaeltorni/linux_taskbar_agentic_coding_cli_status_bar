@@ -21,6 +21,7 @@ use agentic_cli_status::config::load_config;
 use agentic_cli_status::crs;
 use agentic_cli_status::installer_ops;
 use agentic_cli_status::logging;
+use agentic_cli_status::setup::{self, SetupCommand};
 use agentic_cli_status::poller::{poll_once, run_daemon, status_path, PollHooks};
 
 #[derive(Parser)]
@@ -68,6 +69,15 @@ enum Command {
     OpencodeCredsValid { path: PathBuf },
     /// Print the stored OpenCode Go workspace ID.
     OpencodeWorkspaceId { path: PathBuf },
+    /// Installer actions, run by `install.sh`.
+    #[command(hide = true)]
+    Setup {
+        /// Checkout to deploy from.
+        #[arg(long)]
+        repo: std::path::PathBuf,
+        #[command(subcommand)]
+        command: SetupCommand,
+    },
     /// Cursor spending-page monitor (not a coding CLI).
     Crs {
         #[command(subcommand)]
@@ -123,6 +133,7 @@ fn main() -> ExitCode {
             } => installer_ops::write_opencode_creds(&path, &workspace, &cookie),
             Command::OpencodeCredsValid { path } => installer_ops::opencode_creds_valid(&path),
             Command::OpencodeWorkspaceId { path } => installer_ops::opencode_workspace_id(&path),
+            Command::Setup { repo, command } => setup::run(repo, command),
             Command::Crs { command } => match command {
                 CrsCommand::Setup => installer_ops::crs_setup(None),
             },

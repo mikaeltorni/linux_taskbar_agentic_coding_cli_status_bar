@@ -7,6 +7,7 @@
 //! - `collectors` — headless rate-limit collectors + tmux pane parser
 //! - `tmux` — background tmux debug console management
 //! - `poller` — aggregating poll loop and status-file writer
+//! - `setup` — installer deploy, prompts and credentials
 //! - `installer_ops` — installer JSON helpers that replaced Python snippets
 
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -20,6 +21,7 @@ pub mod installer_ops;
 pub mod logging;
 pub mod openrouter_client;
 pub mod poller;
+pub mod setup;
 pub mod snapshot;
 pub mod tmux;
 

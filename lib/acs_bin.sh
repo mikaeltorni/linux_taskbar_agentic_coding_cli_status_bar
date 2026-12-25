@@ -32,8 +32,17 @@ ensure_acs_bin() {
 # acs_bin — Run the poller CLI as the target user.
 acs_bin() {
   ensure_acs_bin || return 1
+  local name forwarded=("ACS_INSTALL_LOG=${ACS_INSTALL_LOG:-}")
   if declare -F run_as_target >/dev/null 2>&1; then
-    run_as_target env \
+    # sudo clears the environment, so hand over the settings setup reads.
+    if [ "$(id -un)" != "$TARGET_USER" ]; then
+      for name in ACS_LOG_DIR ACS_POLL_INTERVAL_SECONDS ACS_CRS_AUTH_COOKIE \
+        ACS_CRS_FETCH_INTERVAL_SECONDS ACS_OPENCODE_GO_WORKSPACE_ID \
+        ACS_OPENCODE_GO_AUTH_COOKIE EDITOR VISUAL; do
+        [ -z "${!name:-}" ] || forwarded+=("$name=${!name}")
+      done
+    fi
+    run_as_target env "${forwarded[@]}" \
       HOME="$TARGET_HOME" \
       XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$TARGET_HOME/.config}" \
       XDG_STATE_HOME="${XDG_STATE_HOME:-$TARGET_HOME/.local/state}" \

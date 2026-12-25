@@ -54,7 +54,7 @@ assert_file_contains() {
 # shipped lib/*.sh module (status_setup.sh sources its siblings).
 assert_lib_contains() {
   local needle="$1" message="$2" found=0 f
-  for f in "$REPO_ROOT"/lib/*.sh; do
+  for f in "$REPO_ROOT"/lib/*.sh "$REPO_ROOT"/src/setup/*.rs; do
     if grep -Fq "$needle" "$f" 2>/dev/null; then
       found=1
       break
@@ -325,8 +325,7 @@ OPENCODE_CONFIG="$TARGET_HOME/.config/opencode/opencode.json"
 assert_file_exists "$OPENCODE_CONFIG" "OpenCode Go install should seed opencode.json"
 assert_file_contains "$OPENCODE_CONFIG" '"opencode-go-usage"' \
   "opencode.json should list the opencode-go-usage plugin"
-# The installer functions live in the focused lib/status_setup_*.sh modules
-# sourced by lib/status_setup.sh, so search every shipped lib shell file.
+# The installer actions live in src/setup.
 assert_lib_contains "Application tab" \
   "Installer should document Application → Cookies auth cookie lookup"
 assert_lib_contains "PASTE_YOUR_AUTH_COOKIE_HERE" \
