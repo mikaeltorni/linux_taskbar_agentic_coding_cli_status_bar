@@ -39,7 +39,13 @@ AccModelStatusButton.prototype._startWatching = function () {
         print('this=AccModelStatusButton');
         try {
             this._monitor = this._file.monitor_file(Gio.FileMonitorFlags.NONE, null);
-            this._monitor.connect('changed', () => this._queueRefresh());
+            this._monitor.set_rate_limit(0);
+            this._monitor.connect('changed', () => {
+                // A question can open or close while window changes are still
+                // settling. Reuse the queued redraw, but make it ready now.
+                this._queueRefresh();
+                GLib.MainContext.default().find_source_by_id(this._refreshId)?.set_ready_time(0);
+            });
         } catch (error) {
             logError(error, 'acc-model-status: file monitor unavailable, polling only');
             this._monitor = null;
