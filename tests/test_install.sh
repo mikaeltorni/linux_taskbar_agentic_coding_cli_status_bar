@@ -411,6 +411,10 @@ assert_eq "$(cfg_get clis.cursor.fetch_min_interval_seconds)" "30" \
 ACS_CRS_AUTH_COOKIE="workos-select-cookie" ACS_CRS_FETCH_INTERVAL_SECONDS=12 \
   run_installer --select cursor_monitor >"$TMP_DIR/install-crs.out" 2>&1 || {
     FAIL=$((FAIL + 1)); echo "FAIL: --select cursor_monitor exited non-zero"; }
+assert_file_contains "$TMP_DIR/install-crs.out" "ACS_CRS_AUTH_COOKIE already exists" \
+  "Installer should notice a cookie in the environment"
+assert_not_contains "$TMP_DIR/install-crs.out" "workos-select-cookie" \
+  "Installer notices must not print the cookie"
 assert_eq "$(cfg_get clis.cursor.enabled)" "true" \
   "--select cursor_monitor should enable cursor"
 assert_eq "$(cfg_get clis.cursor.fetch_min_interval_seconds)" "12" \

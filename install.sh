@@ -41,6 +41,16 @@ export TARGET_USER TARGET_UID TARGET_HOME SCRIPT_DIR RUNTIME_DIR USER_BUS \
 # get an already-exists notice on mutating installer runs.
 ACS_ENV_VARS="ACS_LOG_DIR ACS_INSTALL_LOG ACS_LOGGING_SH_LOADED ACS_FRAMEWORK_LOADED ACS_BIN ACS_QUERY_BIN ACS_RUST_IMAGE ACS_POLL_INTERVAL_SECONDS ACS_CRS_AUTH_COOKIE ACS_CRS_FETCH_INTERVAL_SECONDS ACS_CRS_SPENDING_URL ACS_OPENCODE_GO_WORKSPACE_ID ACS_OPENCODE_GO_AUTH_COOKIE ACC_TRACKER_STATE_DIR ACC_STATE_DIR ACC_SKIP_TRACKER OPENROUTER_MANAGEMENT_API_KEY"
 
+# Hide credentials in notices.
+# Parameters: $1 - variable name; $2 - its value.
+# Returns: 0; prints the value, or <redacted> for keys and cookies.
+acs_notice_value() {
+  case "$1" in
+    *KEY|*COOKIE) printf '<redacted>\n' ;;
+    *) printf '%s\n' "$2" ;;
+  esac
+}
+
 # acs_env_notice VAR - Print a notice when a repo-owned (or installer-written)
 # environment variable is already present in the current (exported)
 # environment, a shell rc file, or /etc/environment, so a silent override is
@@ -49,13 +59,13 @@ acs_env_notice() {
   local var="$1" rc value
   value="$(printenv "$var" 2>/dev/null || true)"
   if [ -n "$value" ]; then
-    printf 'Notice: %s already exists in the current environment (%s) - the installer will honor it\n' "$var" "$value" >&2
+    printf 'Notice: %s already exists in the current environment (%s) - the installer will honor it\n' "$var" "$(acs_notice_value "$var" "$value")" >&2
     ACS_ENV_FOUND=1
   fi
   for rc in "$TARGET_HOME/.bashrc" "$TARGET_HOME/.profile" "$TARGET_HOME/.zshrc" /etc/environment; do
     if [ -f "$rc" ] && grep -qE "^[[:space:]]*(export[[:space:]]+)?$var=" "$rc"; then
       value="$(grep -E "^[[:space:]]*(export[[:space:]]+)?$var=" "$rc" | tail -n1 | cut -d= -f2-)"
-      printf 'Notice: %s already exists in %s (%s) - the installer will keep/honor the environment value\n' "$var" "$rc" "$value" >&2
+      printf 'Notice: %s already exists in %s (%s) - the installer will keep/honor the environment value\n' "$var" "$rc" "$(acs_notice_value "$var" "$value")" >&2
       ACS_ENV_FOUND=1
     fi
   done
@@ -76,7 +86,7 @@ acs_env_notice_all() {
     for var in $ACS_ENV_VARS; do
       value="$(printf '%s\n' "$sysenv" | grep -E "^$var=" | tail -n1 | cut -d= -f2- || true)"
       if [ -n "$value" ]; then
-        printf 'Notice: %s already exists in the systemd user environment (%s) - the installer will keep/honor it\n' "$var" "$value" >&2
+        printf 'Notice: %s already exists in the systemd user environment (%s) - the installer will keep/honor it\n' "$var" "$(acs_notice_value "$var" "$value")" >&2
       fi
     done
   fi
