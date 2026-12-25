@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use regex::Regex;
 use serde_json::Value;
 
+use agentic_cli_status::setup::taskbar::EXTENSION_FILES;
+
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -116,22 +118,6 @@ fn segment_add_child_classes(body: &str) -> Vec<String> {
     classes
 }
 
-fn quoted_array(text: &str, name: &str) -> Vec<String> {
-    let pattern = format!(r"(?s){name}=\((.*?)\)");
-    let re = Regex::new(&pattern).unwrap();
-    let block = re
-        .captures(text)
-        .unwrap_or_else(|| panic!("{name} array not found"))
-        .get(1)
-        .unwrap()
-        .as_str();
-    Regex::new(r#""([^"]+)""#)
-        .unwrap()
-        .captures_iter(block)
-        .map(|c| c[1].to_string())
-        .collect()
-}
-
 fn code_only(text: &str) -> String {
     let no_block = Regex::new(r"(?s)/\*.*?\*/").unwrap().replace_all(text, "");
     Regex::new(r"(?m)^\s*//.*$")
@@ -221,9 +207,9 @@ fn installer_deploys_the_rust_binary() {
     println!("parameters=none");
     let setup = read_lib_sources();
     assert!(setup.contains("source \"$SCRIPT_DIR/lib/acs_bin.sh\""));
-    assert!(setup.contains("acs_bin config-set"));
+    assert!(setup.contains("acs_bin setup"));
     assert!(setup.contains("acs_query config-get"));
-    assert!(setup.contains("acs_bin config-init"));
+    assert!(setup.contains("acs_setup core"));
     assert!(setup.contains("ensure_acs_bin"));
     assert!(setup.contains(".local/bin/agentic-cli-status"));
     assert!(!setup.contains("ACS_PACKAGE_FILES"));
@@ -263,8 +249,7 @@ fn master_installer_detects_every_readonly_flag() {
 
 #[test]
 fn model_status_copy_list_matches_extension_files() {
-    let setup = read_lib_sources();
-    let listed = quoted_array(&setup, "ACS_MODEL_STATUS_FILES");
+    let listed: Vec<String> = EXTENSION_FILES.iter().map(|name| name.to_string()).collect();
     let ext = repo_root().join("acc-model-status@local");
     let mut on_disk = Vec::new();
     walk_files(&ext, &mut on_disk);
@@ -289,8 +274,7 @@ fn model_status_copy_list_matches_extension_files() {
 #[test]
 fn model_status_icons_are_symbolic_svgs() {
     println!("parameters=none");
-    let setup = read_lib_sources();
-    let listed = quoted_array(&setup, "ACS_MODEL_STATUS_FILES");
+    let listed: Vec<String> = EXTENSION_FILES.iter().map(|name| name.to_string()).collect();
     let icons: Vec<_> = listed
         .into_iter()
         .filter(|name| name.starts_with("icons/acc-provider-"))
@@ -448,7 +432,6 @@ fn model_status_extension_contract() {
     }
     let install = read("install.sh");
     assert!(install.contains("MODEL_STATUS_UUID=\"acc-model-status@local\""));
-    assert!(install.contains("MODEL_STATUS_SRC=\"$SCRIPT_DIR/acc-model-status@local\""));
     let setup = read_lib_sources();
     let core = Regex::new(r"install_agentic_status_core\(\) \{(?s)(.*?)\n\}")
         .unwrap()
@@ -510,7 +493,7 @@ fn model_status_search_hotkey_is_registered_and_released() {
 
 #[test]
 fn model_status_search_hotkey_is_configurable_during_install() {
-    let setup = read_lib_sources();
+    let setup = read_lib_sources() + &read("src/setup/taskbar.rs");
     assert!(
         setup.contains("ACC_MODEL_STATUS_SEARCH_HOTKEY"),
         "installer must honor the ACC_MODEL_STATUS_SEARCH_HOTKEY override"

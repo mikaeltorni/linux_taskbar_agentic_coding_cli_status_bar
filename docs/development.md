@@ -16,6 +16,8 @@ src/                         Rust poller crate (installed to ~/.local/bin/agenti
   tmux.rs                    Debug console: session/window management, slash-command refresh
   poller.rs                  Aggregating tick loop; writes status.json atomically
   harbor_main.rs             Independent Harbor process/artifact observer, historical ETA and speech claims
+  setup/                     Installer actions: deploy, prompts, credentials, services (`agentic-cli-status setup`)
+  crs.rs                     Entry point when started as `crs`
   installer_ops.rs           Installer config/credential helpers (config-get/set, OpenCode, OpenRouter)
   openrouter_client.rs       OpenRouter analytics query + management-key lookup
 scripts/build_agentic_cli_status.sh  Shared release builder (--bin agentic-cli-status or harbor-taskbar)
@@ -25,7 +27,7 @@ acc-model-status@local/      Optional agent and Harbor taskbar extension
   harbor.js                  Harbor entries for shared workspace cells and workspace handoff
   icons/                     Symbolic provider marks (Claude, Codex, Grok, Qwen, … + generic fallback)
 installer/components.sh      Component manifest (shared installer framework)
-lib/status_setup.sh          Install functions (core deploy, per-CLI config, service, tmux)
+lib/status_setup.sh          Functions the installer framework calls; they hand over to `src/setup`
 systemd/agentic-cli-status.service  Rate-limit user unit (WantedBy=default.target)
 systemd/harbor-taskbar.service      Independent Harbor observer user unit
 tests/                       cargo tests (collectors/config/poller/gjs/deploy) + installer test

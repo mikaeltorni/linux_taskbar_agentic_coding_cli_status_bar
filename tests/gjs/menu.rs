@@ -353,8 +353,6 @@ pub fn model_status_extension_contract() {
     assert_eq!(metadata["uuid"], "acc-model-status@local");
     let install = fs::read_to_string(root.join("install.sh")).unwrap();
     assert!(install.contains("MODEL_STATUS_UUID=\"acc-model-status@local\""));
-    let setup = lib_sources();
-    assert!(setup.contains("ACS_MODEL_STATUS_FILES"));
     let components = fs::read_to_string(root.join("installer").join("components.sh")).unwrap();
     assert!(components.contains("model_status_bar|"));
     assert!(components.contains("|off|acs_install_model_status_bar"));

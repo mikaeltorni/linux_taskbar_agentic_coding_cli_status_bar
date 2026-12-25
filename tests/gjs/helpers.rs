@@ -15,28 +15,6 @@ pub fn repo_root() -> PathBuf {
 /// contracts must search all of them (harbor.js stays separately loadable).
 /// Parameters: uuid_dir - extension directory name, e.g. "acc-model-status@local".
 /// Returns: the joined module sources.
-/// Concatenate every shipped lib/*.sh module: lib/status_setup.sh is a thin
-/// entry sourcing its focused siblings, so installer contracts search them all.
-/// Parameters: none.
-/// Returns: the joined lib module sources.
-pub fn lib_sources() -> String {
-    println!("parameters=none");
-    let lib = repo_root().join("lib");
-    let mut names: Vec<String> = fs::read_dir(&lib)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".sh"))
-        .collect();
-    names.sort();
-    let joined = names
-        .iter()
-        .map(|name| fs::read_to_string(lib.join(name)).unwrap())
-        .collect::<Vec<_>>()
-        .join("\n");
-    println!("{}", joined.len());
-    joined
-}
-
 pub fn extension_source(uuid_dir: &str) -> String {
     println!("uuid_dir={uuid_dir}");
     let dir = repo_root().join(uuid_dir);

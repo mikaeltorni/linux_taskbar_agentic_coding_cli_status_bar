@@ -54,7 +54,7 @@ assert_file_contains() {
 # shipped lib/*.sh module (status_setup.sh sources its siblings).
 assert_lib_contains() {
   local needle="$1" message="$2" found=0 f
-  for f in "$REPO_ROOT"/lib/*.sh; do
+  for f in "$REPO_ROOT"/lib/*.sh "$REPO_ROOT"/src/setup/*.rs; do
     if grep -Fq "$needle" "$f" 2>/dev/null; then
       found=1
       break
@@ -238,6 +238,10 @@ assert_eq "$(cfg_get codex_reset_forecast.enabled)" "true" \
   "Codex reset forecasting must be enabled by a default install"
 assert_file_exists "$TARGET_HOME/.local/bin/crs" \
   "Core deploy should install the crs setup shorthand"
+crs_usage_status=0
+HOME="$TARGET_HOME" "$TARGET_HOME/.local/bin/crs" >"$TMP_DIR/crs-usage.out" 2>&1 || crs_usage_status=$?
+assert_eq "$crs_usage_status" "2" "crs without a command should exit 2"
+assert_file_contains "$TMP_DIR/crs-usage.out" "crs setup" "crs should print its usage"
 if "$ACS_BIN_PATH" codex-failover-click bogus >"$TMP_DIR/failover-bogus.out" 2>&1; then
   FAIL=$((FAIL + 1)); echo "FAIL: codex-failover-click should reject an unknown mode"
 else
@@ -321,8 +325,7 @@ OPENCODE_CONFIG="$TARGET_HOME/.config/opencode/opencode.json"
 assert_file_exists "$OPENCODE_CONFIG" "OpenCode Go install should seed opencode.json"
 assert_file_contains "$OPENCODE_CONFIG" '"opencode-go-usage"' \
   "opencode.json should list the opencode-go-usage plugin"
-# The installer functions live in the focused lib/status_setup_*.sh modules
-# sourced by lib/status_setup.sh, so search every shipped lib shell file.
+# The installer actions live in src/setup.
 assert_lib_contains "Application tab" \
   "Installer should document Application → Cookies auth cookie lookup"
 assert_lib_contains "PASTE_YOUR_AUTH_COOKIE_HERE" \
@@ -408,6 +411,10 @@ assert_eq "$(cfg_get clis.cursor.fetch_min_interval_seconds)" "30" \
 ACS_CRS_AUTH_COOKIE="workos-select-cookie" ACS_CRS_FETCH_INTERVAL_SECONDS=12 \
   run_installer --select cursor_monitor >"$TMP_DIR/install-crs.out" 2>&1 || {
     FAIL=$((FAIL + 1)); echo "FAIL: --select cursor_monitor exited non-zero"; }
+assert_file_contains "$TMP_DIR/install-crs.out" "ACS_CRS_AUTH_COOKIE already exists" \
+  "Installer should notice a cookie in the environment"
+assert_not_contains "$TMP_DIR/install-crs.out" "workos-select-cookie" \
+  "Installer notices must not print the cookie"
 assert_eq "$(cfg_get clis.cursor.enabled)" "true" \
   "--select cursor_monitor should enable cursor"
 assert_eq "$(cfg_get clis.cursor.fetch_min_interval_seconds)" "12" \
