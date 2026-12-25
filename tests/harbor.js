@@ -56,7 +56,8 @@ const files = {new_for_path: path => ({
     load_contents: () => [true, new TextEncoder().encode(JSON.stringify({updated_at: new Date().toISOString(), jobs: nativeJobs}))],
     replace_contents: bytes => { publishedPlacement = JSON.parse(new TextDecoder().decode(bytes)); },
 })};
-const attach = new Function('Gio', 'GLib', 'global', 'print', `${source}; return attachHarborStatus;`)(
+const attach = new Function('Gio', 'GLib', 'global', 'print', `const liveTimer = id => id;
+${source}; return attachHarborStatus;`)(
     {File: files, FileCreateFlags: Gio.FileCreateFlags},
     {get_user_state_dir: () => '/sandbox', build_filenamev: parts => parts.join('/'), PRIORITY_DEFAULT: 0,
      SOURCE_CONTINUE: true, timeout_add_seconds: (_priority, seconds, callback) => { timerCallback = callback; return 7; },

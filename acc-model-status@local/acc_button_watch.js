@@ -24,6 +24,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {AccModelStatusButton} from './acc_button.js';
 import {FALLBACK_ICON, POLL_SECONDS} from './acc_constants.js';
 import {hiddenStartupSessionId} from './acc_payload.js';
+import {liveTimer} from './acc_timers.js';
 import {print} from './acc_trace.js';
 
     /**
@@ -40,10 +41,14 @@ AccModelStatusButton.prototype._startWatching = function () {
             logError(error, 'acc-model-status: file monitor unavailable, polling only');
             this._monitor = null;
         }
-        this._pollId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, POLL_SECONDS, () => {
+        const poll = () => {
+            this._pollId = liveTimer(this._pollId) || GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, POLL_SECONDS, () => {
             this._refresh();
             return GLib.SOURCE_CONTINUE;
         });
+        };
+        this._timerKeepers.push(poll);
+        poll();
 };
 
     /** Connect one Shell signal and retain it for deterministic teardown. */

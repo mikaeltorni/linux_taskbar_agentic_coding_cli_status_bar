@@ -29,6 +29,7 @@ import {exhaustedCodexAccounts, panelAgentAwaitingAnswer, panelAgentEstimateText
 import {updateTaskProgress} from './acc_task_layer.js';
 import {buildPanelMonitorSeparator, buildPanelWorkspaceSeparator} from './acc_separators.js';
 import {filterAgentEntriesForQuery, groupWorkspaceEntries, monitorSortValue, workspaceSortValue} from './acc_windows.js';
+import {liveTimer} from './acc_timers.js';
 import {print} from './acc_trace.js';
 
     /**
@@ -379,6 +380,7 @@ function addPanelGroupEntries(button, group, ctx, recoveryBox, box) {
 
 AccModelStatusButton.prototype._syncPanelPulseTimer = function () {
         print(`this=${this}`);
+        this._panelPulseId = liveTimer(this._panelPulseId);
         const fresh = [...this._panelProgressBars.values()].filter(bar => !bar._amsStale);
         const animated = fresh.some(bar => bar._amsUnderway || bar._amsReady || bar._amsResetCountdown || bar._amsAsking || bar._amsDrafting) ||
             this._liveTaskProgressLayers().some(widgets => (widgets.blocks || []).some(block => block._amsActive));
@@ -415,6 +417,7 @@ AccModelStatusButton.prototype._syncPanelPulseTimer = function () {
      * from that instant so the menu matches ACC's top-right timer.
      */
 AccModelStatusButton.prototype._syncRunClockTimer = function () {
+        this._runClockId = liveTimer(this._runClockId);
         if (this._runClockActors.length === 0) {
             if (this._runClockId) {
                 GLib.source_remove(this._runClockId);

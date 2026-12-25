@@ -27,6 +27,7 @@ import {agentPhaseBadgeColor, agentPhaseBadgeText, codexInstanceLabel, combinedR
 import {payloadFile, rateChipColor, readPayload, readRateHistory, readUnreadStates, recordRateSamples, saveRateHistory, saveUnreadStates} from './acc_payload.js';
 import {panelAgentRuntimeColor, panelAgentRuntimeText, panelLogoFlashOpacity, panelProgressHostOpacity, taskEstimateText, taskSegmentFlashStyle} from './acc_progress.js';
 import {recoverStalledLayout} from './acc_layout.js';
+import {liveTimer} from './acc_timers.js';
 import {buildTaskProgressLayer, updateTaskProgress} from './acc_task_layer.js';
 import {buildMonitorSeparator} from './acc_separators.js';
 import {ageSeconds, groupWorkspaceEntries, monitorSortValue, readPermanentWindowIds, readWindowDisplayIds, scopePayloadToWindows, unreadCompletionCount, withPermanentWindowIds, withWindowDisplayIds, workspaceAttentionCounts} from './acc_windows.js';
@@ -132,6 +133,8 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._rateHistory = readRateHistory(this._rateHistoryFile);
         this._monitor = null;
         this._pollId = 0;
+        // Each keeper restarts one repeating timer that GNOME Shell dropped.
+        this._timerKeepers = [];
         this._refreshId = 0;
         this._runClockId = 0;
         this._panelPulseId = 0;
@@ -495,7 +498,9 @@ class AccModelStatusButton extends PanelMenu.Button {
 
     /** Coalesce monitor event bursts (create/write/close) into one redraw. */
     _queueRefresh() {
-        if (this._refreshId)
+        for (const keep of this._timerKeepers ?? [])
+            keep();
+        if (liveTimer(this._refreshId))
             return;
         this._refreshId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
             this._refreshId = 0;

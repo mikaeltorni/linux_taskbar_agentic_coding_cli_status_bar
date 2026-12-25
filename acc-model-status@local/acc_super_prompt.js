@@ -14,6 +14,7 @@ import {STATE_DIR_ENV} from './acc_constants.js';
 import {guideAgent} from './acc_guide.js';
 import {taskPromptExcerpt} from './acc_task_layer.js';
 import {buildPromptBody} from './acc_prompt_images.js';
+import {liveTimer} from './acc_timers.js';
 import {print} from './acc_trace.js';
 
 // Short delay so quick Super taps and Super+key shortcuts do not flash the card.
@@ -93,10 +94,16 @@ class SuperPromptPreview {
         this._card = null;
         this._shown = null;
         this._lastError = null;
-        this._poll = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SUPER_PROMPT_POLL_MS, () => {
+        this._poll = 0;
+        this._keepPolling = () => {
+            this._poll = liveTimer(this._poll) || GLib.timeout_add(GLib.PRIORITY_DEFAULT, SUPER_PROMPT_POLL_MS, () => {
             this._pollOnce();
             return GLib.SOURCE_CONTINUE;
         });
+        };
+        this._keepers = button._timerKeepers ??= [];
+        this._keepers.push(this._keepPolling);
+        this._keepPolling();
         print(undefined);
     }
 
@@ -227,7 +234,8 @@ class SuperPromptPreview {
      */
     destroy() {
         print('parameters=none');
-        if (this._poll)
+        this._keepers.splice(this._keepers.indexOf(this._keepPolling), 1);
+        if (liveTimer(this._poll))
             GLib.source_remove(this._poll);
         this._poll = 0;
         this._clear();

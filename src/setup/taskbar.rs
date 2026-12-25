@@ -38,6 +38,7 @@ pub const EXTENSION_FILES: &[&str] = &[
     "acc_prompt_images.js",
     "acc_super_prompt.js",
     "acc_task_layer.js",
+    "acc_timers.js",
     "acc_trace.js",
     "acc_windows.js",
     "harbor.js",
