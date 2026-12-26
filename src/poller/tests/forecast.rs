@@ -476,3 +476,164 @@ fn forecast_exhaustion_run(home: &std::path::Path, first_hooks: &PollHooks, seco
         assert!((adaptive_burn_rate(&weekly).0.unwrap() - 1.0 / 900.0).abs() < 1e-4);
         println!("None");
     }
+
+    /// Scope Antigravity forecasts to the running model pool so Gemini runs never activate Claude/GPT windows and vice versa.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    pub fn public_poll_scopes_antigravity_forecast_by_model_pool() {
+        println!("parameters=none");
+        use std::os::unix::fs::PermissionsExt;
+        let sandbox = Sandbox::new();
+        configure(false);
+        let path = sandbox.home.join(".local/share/linux_codex_claude_code_setup/antigravity/agy");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let write_usage = |g5: f64, gw: f64, c5: f64, cw: f64| {
+            let payload = json!({
+                "status": "SUCCESS",
+                "command": {
+                    "name": "usage",
+                    "data": {
+                        "groups": [{
+                            "buckets": [
+                                {"id": "gemini-5h", "remaining_fraction": g5, "reset_time": "2026-12-09T03:24:06Z"},
+                                {"id": "gemini-weekly", "remaining_fraction": gw, "reset_time": "2026-12-15T03:24:06Z"},
+                                {"id": "3p-5h", "remaining_fraction": c5, "reset_time": "2026-12-09T03:24:06Z"},
+                                {"id": "3p-weekly", "remaining_fraction": cw, "reset_time": "2026-12-15T03:24:06Z"}
+                            ]
+                        }]
+                    }
+                }
+            });
+            fs::write(&path, format!("#!/bin/sh\n[ \"$*\" = \"usage --json\" ] || exit 1\nprintf '%s\\n' '{payload}'\n")).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let window_by_label = |status: &Value, label: &str| {
+            status["clis"]["antigravity"]["windows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["label"] == label)
+                .unwrap()
+                .clone()
+        };
+        let started = chrono::DateTime::from_timestamp(NOW as i64 - 10, 0).unwrap().to_rfc3339();
+
+        // Running Gemini session via task_time_estimate.model only forecasts Gemini windows.
+        let gemini_running = json!([{
+            "kind": "antigravity",
+            "phase": "RUNNING",
+            "run_active": true,
+            "run_started_at": started,
+            "task_time_estimate": {"model": "gemini-4-neon-high"}
+        }]);
+        write_usage(0.90, 0.95, 0.90, 0.95);
+        write_forecast_activity(&sandbox.home, NOW, gemini_running.clone());
+        let first_gemini = poll_once(Some(&sandbox.home), None, Some(NOW), None, None, &PollHooks::default());
+        write_usage(0.80, 0.90, 0.80, 0.90);
+        write_forecast_activity(&sandbox.home, NOW + 60.0, gemini_running);
+        let second_gemini = poll_once(Some(&sandbox.home), Some(&first_gemini), Some(NOW + 60.0), None, None, &PollHooks::default());
+
+        assert_eq!(window_by_label(&second_gemini, "5h")["exhaustion_state"], "active");
+        assert_eq!(window_by_label(&second_gemini, "week")["exhaustion_state"], "active");
+        assert_eq!(window_by_label(&second_gemini, "Claude/GPT 5h")["exhaustion_state"], "idle");
+        assert!(window_by_label(&second_gemini, "Claude/GPT 5h")["exhaustion_at"].is_null());
+        assert_eq!(window_by_label(&second_gemini, "Claude/GPT week")["exhaustion_state"], "idle");
+        assert!(window_by_label(&second_gemini, "Claude/GPT week")["exhaustion_at"].is_null());
+
+        // Running Claude/GPT session via top-level model only forecasts Claude/GPT windows.
+        let claude_running = json!([{
+            "kind": "antigravity",
+            "phase": "RUNNING",
+            "run_active": true,
+            "run_started_at": started,
+            "model": "claude-sonnet-5-5"
+        }]);
+        write_usage(0.90, 0.95, 0.90, 0.95);
+        write_forecast_activity(&sandbox.home, NOW, claude_running.clone());
+        let first_claude = poll_once(Some(&sandbox.home), None, Some(NOW), None, None, &PollHooks::default());
+        write_usage(0.80, 0.90, 0.80, 0.90);
+        write_forecast_activity(&sandbox.home, NOW + 60.0, claude_running);
+        let second_claude = poll_once(Some(&sandbox.home), Some(&first_claude), Some(NOW + 60.0), None, None, &PollHooks::default());
+
+        assert_eq!(window_by_label(&second_claude, "Claude/GPT 5h")["exhaustion_state"], "active");
+        assert_eq!(window_by_label(&second_claude, "Claude/GPT week")["exhaustion_state"], "active");
+        assert_eq!(window_by_label(&second_claude, "5h")["exhaustion_state"], "idle");
+        assert!(window_by_label(&second_claude, "5h")["exhaustion_at"].is_null());
+        assert_eq!(window_by_label(&second_claude, "week")["exhaustion_state"], "idle");
+        assert!(window_by_label(&second_claude, "week")["exhaustion_at"].is_null());
+        println!("None");
+    }
+
+    /// Ignore sub-noise fractional percentage jitter so flat readings do not produce multi-decade deadlines.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    pub fn public_forecast_ignores_sub_noise_fractional_jitter() {
+        println!("parameters=none");
+        let first_account = json!({
+            "observed_at": NOW,
+            "stale": false,
+            "windows": [{
+                "label": "Claude/GPT 5h",
+                "used_percent": 0.3168165683746449,
+                "resets_at": NOW + 18_000.0
+            }]
+        });
+        let second_account = json!({
+            "observed_at": NOW + 13_275.0,
+            "stale": false,
+            "windows": [{
+                "label": "Claude/GPT 5h",
+                "used_percent": 0.31721591949464,
+                "resets_at": NOW + 18_000.0
+            }]
+        });
+        let first = forecast_account_limits(first_account, None, Some(NOW - 10.0), NOW + 120.0, NOW, 20_000.0);
+        let second = forecast_account_limits(second_account, Some(&first), Some(NOW - 10.0), NOW + 13_395.0, NOW + 13_275.0, 20_000.0);
+        let window = &second["windows"][0];
+        assert_eq!(window["exhaustion_state"], "flat");
+        assert_eq!(window["usage_rate"], json!(0.0));
+        assert!(window["exhaustion_at"].is_null());
+        assert!(window["exhaustion_seconds"].is_null());
+        println!("None");
+    }
+
+    /// Cap projected exhaustion at a 365-day horizon so tiny rates report flat instead of century-scale dates.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    pub fn public_forecast_caps_exhaustion_horizon_at_one_year() {
+        println!("parameters=none");
+        let over_horizon_rate = 100.0 / (366.0 * 86_400.0);
+        let within_horizon_rate = 100.0 / (365.0 * 86_400.0);
+        assert!(crate::poller::forecast::project_exhaustion((NOW, 0.0), Some(over_horizon_rate), None, NOW).is_none());
+        assert!(crate::poller::forecast::project_exhaustion((NOW, 0.0), Some(within_horizon_rate), None, NOW).is_some());
+
+        // A real measurable rise (>= 0.01%) over 3 hours implies ~625 days to exhaustion -> flat.
+        let first_account = json!({
+            "observed_at": NOW,
+            "stale": false,
+            "windows": [{
+                "label": "Claude/GPT 5h",
+                "used_percent": 0.0,
+                "resets_at": NOW + 18_000.0
+            }]
+        });
+        let second_account = json!({
+            "observed_at": NOW + 10_800.0,
+            "stale": false,
+            "windows": [{
+                "label": "Claude/GPT 5h",
+                "used_percent": 0.02,
+                "resets_at": NOW + 18_000.0
+            }]
+        });
+        let first = forecast_account_limits(first_account, None, Some(NOW - 10.0), NOW + 120.0, NOW, 20_000.0);
+        let second = forecast_account_limits(second_account, Some(&first), Some(NOW - 10.0), NOW + 10_920.0, NOW + 10_800.0, 20_000.0);
+        let window = &second["windows"][0];
+        assert_eq!(window["exhaustion_state"], "flat");
+        assert!(window["exhaustion_at"].is_null());
+        assert!(window["exhaustion_seconds"].is_null());
+        println!("None");
+    }

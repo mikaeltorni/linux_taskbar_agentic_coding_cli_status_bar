@@ -56,9 +56,62 @@ pub const FORECAST_EWMA_ALPHA_CALM: f64 = 0.3;
 /// EWMA weight on the newest interval rate right after a detected sudden change.
 pub const FORECAST_EWMA_ALPHA_CHANGE: f64 = 0.85;
 
+/// Minimum percentage-point rise counted as real quota consumption rather than floating-point jitter.
+pub const FORECAST_MIN_MEASURABLE_RISE: f64 = 0.01;
+
+/// Maximum meaningful exhaustion projection horizon (365 days in seconds).
+pub const FORECAST_MAX_HORIZON_SECONDS: f64 = 365.0 * 86_400.0;
+
+const ANTIGRAVITY_POOL_GEMINI: &str = "gemini";
+const ANTIGRAVITY_POOL_CLAUDE_GPT: &str = "claude_gpt";
+
+/// Map a running Antigravity tracker entry to the quota pools its model consumes.
+/// Parameters: row - tracker snapshot entry for a running Antigravity session.
+/// Returns: pool keys activated by the entry's model, or both pools when the model is absent.
+fn antigravity_entry_pools(row: &Value) -> &'static [&'static str] {
+    println!("row={row}");
+    let model = row["model"]
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .or_else(|| {
+            row["task_time_estimate"]["model"]
+                .as_str()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+        });
+    let result: &'static [&'static str] = match model {
+        Some(text) => {
+            let lower = text.to_ascii_lowercase();
+            if lower.starts_with("claude") || lower.starts_with("gpt") {
+                &[ANTIGRAVITY_POOL_CLAUDE_GPT]
+            } else {
+                &[ANTIGRAVITY_POOL_GEMINI]
+            }
+        }
+        None => &[ANTIGRAVITY_POOL_GEMINI, ANTIGRAVITY_POOL_CLAUDE_GPT],
+    };
+    println!("{result:?}");
+    result
+}
+
+/// Map an Antigravity quota window label to its owning model pool.
+/// Parameters: label - Antigravity quota window label.
+/// Returns: "claude_gpt" for Claude/GPT windows and "gemini" for Gemini windows.
+fn antigravity_window_pool(label: &str) -> &'static str {
+    println!("label={label}");
+    let result = if label.starts_with("Claude/GPT ") {
+        ANTIGRAVITY_POOL_CLAUDE_GPT
+    } else {
+        ANTIGRAVITY_POOL_GEMINI
+    };
+    println!("{result}");
+    result
+}
+
 /// Load the earliest current run for each tracked session of one harness kind.
 /// Parameters: home - user home for resolving tracker state; now - current epoch seconds; kind - session kind to match.
-/// Returns: per-key earliest start epochs (Codex keys are instance ids, other kinds key on the kind itself), with the publication expiry epoch.
+/// Returns: per-key earliest start epochs (Codex keys are instance ids, Antigravity keys are pool names, other kinds key on the kind itself), with the publication expiry epoch.
 pub fn forecast_activity(home: &Path, now: f64, kind: &str) -> (HashMap<String, f64>, f64) {
     println!("home={home:?}, now={now}, kind={kind}");
     let path = crate::collectors::codex::tracker_state_dir(home).join("agent_status_snapshot.json");
@@ -77,6 +130,18 @@ pub fn forecast_activity(home: &Path, now: f64, kind: &str) -> (HashMap<String, 
             if row["kind"] != kind || row["phase"] != "RUNNING" || row["run_active"] != true {
                 continue;
             }
+            let started = timestamp(&row["run_started_at"]).filter(|time| *time <= now.min(updated));
+            let Some(started) = started else {
+                continue;
+            };
+            if kind == "antigravity" {
+                for pool in antigravity_entry_pools(row) {
+                    running.entry((*pool).to_string())
+                        .and_modify(|first| *first = first.min(started))
+                        .or_insert(started);
+                }
+                continue;
+            }
             let key = if kind == "codex" {
                 row["codex_instance"].as_i64()
                     .filter(|id| *id > 0)
@@ -88,8 +153,7 @@ pub fn forecast_activity(home: &Path, now: f64, kind: &str) -> (HashMap<String, 
             } else {
                 Some(kind.to_string())
             };
-            let started = timestamp(&row["run_started_at"]).filter(|time| *time <= now.min(updated));
-            if let (Some(key), Some(started)) = (key, started) {
+            if let Some(key) = key {
                 running.entry(key).and_modify(|first| *first = first.min(started)).or_insert(started);
             }
         }
@@ -124,13 +188,12 @@ pub fn vibe_forecast_activity(home: &Path, now: f64) -> (Option<f64>, f64) {
     result
 }
 
-/// Load the earliest current run for Antigravity sessions.
+/// Load the earliest current run for each Antigravity quota pool.
 /// Parameters: home - user home for resolving tracker state; now - current epoch seconds.
-/// Returns: the earliest Antigravity run start, with the publication expiry epoch.
-pub fn antigravity_forecast_activity(home: &Path, now: f64) -> (Option<f64>, f64) {
+/// Returns: per-pool earliest Antigravity run starts, with the publication expiry epoch.
+pub fn antigravity_forecast_activity(home: &Path, now: f64) -> (HashMap<String, f64>, f64) {
     println!("home={home:?}, now={now}");
-    let (running, expires) = forecast_activity(home, now, "antigravity");
-    let result = (running.get("antigravity").copied(), expires);
+    let result = forecast_activity(home, now, "antigravity");
     println!("{result:?}");
     result
 }
@@ -146,15 +209,15 @@ pub fn claude_forecast_activity(home: &Path, now: f64) -> (Option<f64>, f64) {
     result
 }
 
-/// Burn rates between measured rises, so whole-percent steps count over the time they took.
+/// Burn rates between measured rises at or above FORECAST_MIN_MEASURABLE_RISE, so sub-noise jitter is ignored.
 /// Parameters: history - retained samples in time order.
-/// Returns: (end epoch, percentage points per second) for each rise since the previous rise or the first sample.
+/// Returns: (end epoch, percentage points per second) for each measurable rise since the previous rise or the first sample.
 pub fn interval_rates(history: &[(f64, f64)]) -> Vec<(f64, f64)> {
     println!("history={history:?}");
     let mut result = Vec::new();
     let mut base = history.first().copied();
     for (at, used) in history.iter().copied() {
-        if let Some((from, before)) = base.filter(|(from, before)| at > *from && used > *before) {
+        if let Some((from, before)) = base.filter(|(from, before)| at > *from && used - *before >= FORECAST_MIN_MEASURABLE_RISE) {
             result.push((at, (used - before) / (at - from)));
             base = Some((at, used));
         }
@@ -182,10 +245,15 @@ pub fn span_rate(history: &[(f64, f64)], since: f64) -> Option<f64> {
 
 /// Estimate the current burn rate and spread measured consumption over trailing flat time.
 /// Parameters: history - retained samples in time order.
-/// Returns: adaptive percentage points per second (None without a usable interval) and whether the rate shifted sharply.
+/// Returns: adaptive percentage points per second (Some(0.0) when no rise reached FORECAST_MIN_MEASURABLE_RISE, None without a usable interval) and whether the rate shifted sharply.
 pub fn adaptive_burn_rate(history: &[(f64, f64)]) -> (Option<f64>, bool) {
     println!("history={history:?}");
     let moving_intervals = interval_rates(history);
+    if moving_intervals.is_empty() {
+        let result = (span_rate(history, f64::NEG_INFINITY).map(|_| 0.0), false);
+        println!("{result:?}");
+        return result;
+    }
     let plateau = history.last().zip(moving_intervals.last())
         .filter(|((last, _), (last_rise, _))| last > last_rise);
     let measured_history = plateau.map_or(history, |(_, (last_rise, _))| {
@@ -236,37 +304,42 @@ pub fn same_reset_window(prior: &Value, label: &Value, reset: f64) -> bool {
     result
 }
 
-/// Project when a running account exhausts one window at its retained rate.
+/// Project when a running account exhausts one window at its retained rate within FORECAST_MAX_HORIZON_SECONDS.
 /// Parameters: reading - latest (observed_at, used_percent); rate - percentage points per second; reset - known reset epoch; now - current epoch seconds.
-/// Returns: exhaustion epoch, or None without a positive rate; a reset since the reading starts from an empty window.
+/// Returns: exhaustion epoch, or None without a positive rate or when exhaustion exceeds FORECAST_MAX_HORIZON_SECONDS; a reset since the reading starts from an empty window.
 pub fn project_exhaustion(reading: (f64, f64), rate: Option<f64>, reset: Option<f64>, now: f64) -> Option<f64> {
     println!("reading={reading:?}, rate={rate:?}, reset={reset:?}, now={now}");
     let (from, used) = reset.filter(|reset| *reset > reading.0 && *reset <= now)
         .map_or(reading, |reset| (reset, 0.0));
     let result = rate.filter(|value| *value > 0.0)
-        .map(|value| from + (100.0 - used) / value)
+        .and_then(|value| {
+            let remaining_seconds = (100.0 - used) / value;
+            (remaining_seconds.is_finite() && remaining_seconds <= FORECAST_MAX_HORIZON_SECONDS)
+                .then_some(from + remaining_seconds)
+        })
         .filter(|at| at.is_finite());
     println!("{result:?}");
     result
 }
 
-/// Track usage and estimate exhaustion independently for each account window.
-/// Parameters: account - current account snapshot; previous - previous account with the same identity; active_since - earliest currently running turn for this account; activity_expires - tracker publication expiry; now - current epoch seconds; sample_max_age - maximum normal gap between usage observations for this CLI.
-/// Returns: account snapshot whose windows keep the measured rate, with a projection while a turn runs.
-pub fn forecast_account_limits(
+/// Track usage and estimate exhaustion independently for each account window using a per-window activity selector.
+/// Parameters: account - current account snapshot; previous - previous account with the same identity; active_for_window - closure returning earliest running turn epoch for a window label; activity_expires - tracker publication expiry; now - current epoch seconds; sample_max_age - maximum normal gap between usage observations for this CLI.
+/// Returns: account snapshot whose windows keep the measured rate, with a projection while a matching turn runs.
+fn forecast_account_limits_with_activity(
     mut account: Value,
     previous: Option<&Value>,
-    active_since: Option<f64>,
+    active_for_window: impl Fn(&str) -> Option<f64>,
     activity_expires: f64,
     now: f64,
     sample_max_age: f64,
 ) -> Value {
-    println!("account={account}, previous={previous:?}, active_since={active_since:?}, activity_expires={activity_expires}, now={now}, sample_max_age={sample_max_age}");
+    println!("account={account}, previous={previous:?}, active_for_window=<fn>, activity_expires={activity_expires}, now={now}, sample_max_age={sample_max_age}");
     let observed = account["observed_at"].as_f64().filter(|at| *at <= now);
     let stale = account["stale"] == true;
     let prior_windows = previous.and_then(|row| row["windows"].as_array());
     if let Some(windows) = account.get_mut("windows").and_then(Value::as_array_mut) {
         for window in windows {
+            let active_since = window["label"].as_str().and_then(&active_for_window);
             let reset = window["resets_at"].as_f64();
             let reading = observed.zip(window["used_percent"].as_f64())
                 .filter(|(_, used)| (0.0..100.0).contains(used));
@@ -285,7 +358,7 @@ pub fn forecast_account_limits(
             let (rate, changed) = adaptive_burn_rate(&history);
             let running_reading = reading.filter(|_| active_since.is_some() && !stale);
             let deadline = running_reading.and_then(|reading| project_exhaustion(reading, rate, reset, now));
-            let flat = running_reading.is_some() && rate == Some(0.0);
+            let flat = running_reading.is_some() && rate.is_some() && deadline.is_none();
             let state = match deadline {
                 Some(at) if reset.is_some_and(|reset| reset > now && at > reset) => "after_reset",
                 Some(_) => "active",
@@ -309,6 +382,30 @@ pub fn forecast_account_limits(
     }
     println!("{account}");
     account
+}
+
+/// Track usage and estimate exhaustion independently for each account window.
+/// Parameters: account - current account snapshot; previous - previous account with the same identity; active_since - earliest currently running turn for this account; activity_expires - tracker publication expiry; now - current epoch seconds; sample_max_age - maximum normal gap between usage observations for this CLI.
+/// Returns: account snapshot whose windows keep the measured rate, with a projection while a turn runs.
+pub fn forecast_account_limits(
+    account: Value,
+    previous: Option<&Value>,
+    active_since: Option<f64>,
+    activity_expires: f64,
+    now: f64,
+    sample_max_age: f64,
+) -> Value {
+    println!("account={account}, previous={previous:?}, active_since={active_since:?}, activity_expires={activity_expires}, now={now}, sample_max_age={sample_max_age}");
+    let result = forecast_account_limits_with_activity(
+        account,
+        previous,
+        |_| active_since,
+        activity_expires,
+        now,
+        sample_max_age,
+    );
+    println!("{result}");
+    result
 }
 
 /// Attach account-scoped usage forecasts to the Codex snapshot.
@@ -348,15 +445,22 @@ pub fn forecast_vibe_limits(snapshot: Value, previous: Option<&Value>, home: &Pa
     result
 }
 
-/// Attach usage forecasts to the Antigravity snapshot.
+/// Attach pool-scoped usage forecasts to the Antigravity snapshot.
 /// Parameters: snapshot - current Antigravity snapshot; previous - previous Antigravity snapshot; home - user home for resolving tracker state; now - current epoch seconds.
 /// Returns: snapshot with per-window forecast data.
 pub fn forecast_antigravity_limits(snapshot: Value, previous: Option<&Value>, home: &Path, now: f64) -> Value {
     println!("snapshot={snapshot}, previous={previous:?}, home={home:?}, now={now}");
-    let (active_since, expires) = antigravity_forecast_activity(home, now);
+    let (running, expires) = antigravity_forecast_activity(home, now);
     // The managed agy CLI is read at most once per minute, so the Codex
     // 120-second sample window covers every fresh observation.
-    let result = forecast_account_limits(snapshot, previous, active_since, expires, now, FORECAST_SAMPLE_MAX_AGE);
+    let result = forecast_account_limits_with_activity(
+        snapshot,
+        previous,
+        |label| running.get(antigravity_window_pool(label)).copied(),
+        expires,
+        now,
+        FORECAST_SAMPLE_MAX_AGE,
+    );
     println!("{result}");
     result
 }
