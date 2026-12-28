@@ -21,6 +21,41 @@ const runtimeCells = runtimeRow.children;
 check(runtimeCells.every(cell => cell.children.length === 6), 'each cell contains a logo, bar, lower forecast, upper runtime, draft indicator and selection outline');
 const liveRuntime = runtimeCells[0]._amsBar._amsRuntimeLabel;
 const doneRuntime = runtimeCells[1]._amsBar._amsRuntimeLabel;
+const ownerBar = runtimeCells[0]._amsBar;
+const ownerItem = new Actor();
+ownerItem.actor = ownerItem;
+const ownerLayer = owners.buildTaskProgressLayer(ownerItem, new Actor(), new Actor(), runtimeAgents[0]);
+Object.assign(ownerLayer.track, {get_stage: () => ({}), get_width: () => 120, get_height: () => 38});
+
+const ownedStep = owner => ({owner, phase: 'Write code', feature: owner, status: 'in_progress',
+    steps: {'3.0': 'complete', '3.2': 'pending', '3.1': 'in_progress'}});
+for (const [segments, expected] of [
+    [[{phase: 'Plan', status: 'in_progress', owner: 'A1'}], ['A1']],
+    [[ownedStep('S1'), ownedStep('S10')], ['S1', 'S10']],
+    [[{phase: 'Plan', status: 'complete', owner: 'A1'}, ownedStep('invalid')], []],
+]) {
+    runtimeAgents[0].workflow.segments = segments;
+    ownerBar.draws = [];
+    button._updatePanelProgress(runtimePayload, false);
+    const labels = ownerBar.draws.filter(draw => draw.text);
+    check(labels.map(draw => draw.text).join() === expected.join(), 'panel owners ' + expected);
+    check(labels.every(({x, text}, i) => x >= 0 && x + text.length * 5 <= (labels[i+1]?.x ?? 52)), 'panel owner bounds');
+    owners.updateTaskProgress(ownerLayer, runtimeAgents[0]);
+    const marked = ownerLayer.blocks.filter(block => block._amsOwner);
+    check(marked.map(block => block._amsOwner.text).join() === expected.join(), 'detail owners ' + expected);
+    check(marked.every(block => block._amsActive && block._amsOwner.x >= 0 &&
+        block._amsOwner.x + block._amsOwner.width <= block.width), 'detail owner bounds');
+    if (expected.length) {
+        const colors = [0, 1500].map(now => {
+            ownerBar.draws = [];
+            button._applyPanelProgressPulse(now);
+            return ownerBar.draws.find(draw => draw.text)?.color?.[0];
+        });
+        check(colors[0] < colors[1], 'owner flashes with current step');
+    }
+}
+delete runtimeAgents[0].workflow.segments;
+button._updatePanelProgress(runtimePayload, false);
 check(liveRuntime.text === '01:01' && doneRuntime.text === '1h ago' && doneRuntime.visible, 'live timer formats hours:minutes and finish age comes from the confirmed timestamp');
 for (const cell of runtimeCells) {
     const runtime = cell._amsBar._amsRuntimeLabel;

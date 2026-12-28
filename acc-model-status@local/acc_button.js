@@ -25,7 +25,7 @@ import {setStatusMenuActionMode} from './acc_completion.js';
 import {CHIP_TOTAL_COLOR, RATE_HISTORY_FILENAME, STALE_SECONDS, UNREAD_FILENAME} from './acc_constants.js';
 import {agentPhaseBadgeColor, agentPhaseBadgeText, codexInstanceLabel, combinedRateSamples, formatUnifiedPanelRateText, panelHarnessRateRows, unifiedPanelRateTotals} from './acc_format.js';
 import {payloadFile, rateChipColor, readPayload, readRateHistory, readUnreadStates, recordRateSamples, saveRateHistory, saveUnreadStates} from './acc_payload.js';
-import {panelAgentRuntimeColor, panelAgentRuntimeText, panelLogoFlashOpacity, panelProgressHostOpacity, taskEstimateText, taskSegmentFlashStyle} from './acc_progress.js';
+import {panelAgentRuntimeColor, panelAgentRuntimeText, panelLogoFlashOpacity, panelProgressHostOpacity, panelProgressWave, taskEstimateText, taskSegmentFlashStyle} from './acc_progress.js';
 import {recoverStalledLayout} from './acc_layout.js';
 import {liveTimer} from './acc_timers.js';
 import {buildTaskProgressLayer, updateTaskProgress} from './acc_task_layer.js';
@@ -600,7 +600,7 @@ class AccModelStatusButton extends PanelMenu.Button {
                 bar.opacity = panelProgressHostOpacity(bar._amsAgent, now, false, bar._amsReady);
                 bar._amsLogo.opacity = panelLogoFlashOpacity(bar._amsAgent,
                     bar._amsLogoBaseOpacity ?? 62, now, false, bar._amsReady);
-                if (bar._amsReady) {
+                if (bar._amsReady || bar._amsOwned) {
                     bar._amsPulseAt = now;
                     bar.queue_repaint();
                 }
@@ -611,6 +611,8 @@ class AccModelStatusButton extends PanelMenu.Button {
             for (const block of widgets.blocks || []) {
                 if (block._amsActive) {
                     block._amsFlashing = true;
+                    if (block._amsOwner)
+                        block._amsOwner.opacity = Math.round(178 + 77 * panelProgressWave(now));
                     block.set_style(taskSegmentFlashStyle(block._amsColor, block._amsAlpha, now));
                 } else if (block._amsFlashing) {
                     block._amsFlashing = false;

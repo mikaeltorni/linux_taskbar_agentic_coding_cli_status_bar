@@ -74,6 +74,7 @@ class Actor {
         },
     };
     get_stage = () => null;
+    set_size = (width, height) => { this.width = width; this.height = height; };
     set_style = style => { this.style = style; };
     add_child = child => { child._parent = this; this.children.push(child); };
     remove_child = child => {
@@ -126,6 +127,9 @@ class Actor {
     queue_repaint = () => { this.repaints++; this.repaint?.(this); };
     get_surface_size = () => [this.width, this.height];
     get_context = () => ({
+        selectFontFace: () => {}, setFontSize: () => {},
+        textExtents: text => ({width: text.length * 5, xBearing: 0}),
+        showText: text => this.draws.push({text, x: this.start[0], color: this.color}),
         setSourceRGBA: (...rgb) => { this.color = rgb; },
         rectangle: (...rect) => this.draws.push({rect, color: this.color}),
         arc: (...arc) => this.draws.push({arc, color: this.color}),
@@ -193,7 +197,7 @@ const Clutter = {ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8},
     ActorAlign: {CENTER: 0, FILL: 1, END: 2, START: 3}, BinLayout: class {}, FixedLayout: class {},
     GrabState: {KEYBOARD: 1}, EventType: {KEY_PRESS: 1, BUTTON_PRESS: 2},
     KEY_Escape: 27, KEY_Return: 13, KEY_Up: 38, KEY_Down: 40, EVENT_STOP: 1, EVENT_PROPAGATE: 0};
-const snippets = ['phaseColor', 'formatRunTimer', 'modelCapacityElapsed', 'agentPhaseBadgeText', 'sessionContextPresentation', 'buildTaskProgressLayer',
+const snippets = ['taskProgressRectangles', 'phaseColor', 'formatRunTimer', 'modelCapacityElapsed', 'agentPhaseBadgeText', 'sessionContextPresentation', 'buildTaskProgressLayer',
     'updateTaskProgress', 'completionCommand', 'instanceTagColor', 'codexInstanceLabel', 'agentPhaseBadgeColor', 'taskProgressValue', 'panelTaskProgressValue', 'panelAgentAwaitingAnswer', 'panelAgentHasDraft', 'draftTypingDots', 'paintPanelDraftIndicator', 'buildPanelDraftIndicator', 'panelProgressColor', 'panelProgressStateColor', 'panelProgressWave', 'taskSegmentFlashStyle', 'panelProgressUnderway', 'panelProgressGoalActive', 'panelProgressOpacity', 'panelProgressHostOpacity', 'panelLogoFlashOpacity', 'paintPanelTaskProgress', 'buildPanelTaskProgress',
     ...(source.includes('function taskCategoryColor(') ? ['taskCategoryColor', 'taskCategoryModelMarkup'] : []),
     'workspaceSortValue', 'windowDisplaySortValue', 'monitorSortValue', 'compareWorkspaceEntries', 'groupWorkspaceEntries',
@@ -257,7 +261,7 @@ ${snippets.join('\n')}
         unreadCompletionCount, saveUnreadStates, log, workspaceAttentionCounts, panelHarnessRateRows,
         recordRateSamples, saveRateHistory} = services;
     class Destroyer extends St.BoxLayout { _closeSearch = () => {}; _hideTaskConfirmation = () => {}; ${declaration('_hideTaskHover', true)} ${declaration('destroy', true)} }
-    return {updateTaskProgress, agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, panelLogoFlashOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
+    return {buildTaskProgressLayer, updateTaskProgress, agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, panelLogoFlashOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
         Destroyer, paintPanelWorkspaceSeparator, focus: {${declaration('_focusAgent', true)}},
         confirmation: {${['_showTaskConfirmation', '_hideTaskConfirmation', '_confirmTaskCompletion', '_queueRefresh']
             .map(name => declaration(name, true)).join(',')}},

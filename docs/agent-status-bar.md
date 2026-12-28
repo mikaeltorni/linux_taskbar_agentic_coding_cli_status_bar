@@ -63,6 +63,12 @@ and the existing opacity animation. Confirmed
 finished agents show a full bar; unavailable workflow progress shows an empty
 neutral track. The progress fills contain no percentage text.
 
+When ACC identifies the agent working on a step, its ID flashes inside that
+step in the panel, hover card, workspace menu and hidden-task list. `A1` is the
+main agent. Subagents such as `S1` and `S2` appear together when they work in
+parallel. Each active ID brightens toward white and back every three seconds
+and disappears when its step finishes.
+
 Hover an agent’s progress tile to see its model and reasoning effort when ACC
 has those values. The workspace menu and hidden-task recovery rows show the same
 details. Hover cards and hidden-task previews append the category when known,
@@ -101,7 +107,7 @@ a fixed blue-to-violet gradient from W1 (`#60a5fa`) to W8 (`#c084fc`), with each
 intermediate workspace interpolated on the same scale. Higher workspace
 numbers keep the W8 color; unknown workspaces show neutral `W?`. While a turn is actively running,
 pursuing an active goal, or waiting for user input, its progress bar stays steady
-at full opacity while only its background logo softly pulses above its base
+at full opacity while its background logo softly pulses above its base
 opacity (staying subdued rather than flashing full white) and back every three
 seconds, matching the terminal indicator. Stale bars and logos still use the
 usual dimmed appearance. A finished, unopened instance keeps full opacity while
