@@ -13,62 +13,7 @@ import {agentPhaseBadgeColor, agentPhaseBadgeText} from './acc_format.js';
 import {taskEstimateText, taskProgressValue} from './acc_progress.js';
 import {print} from './acc_trace.js';
 
-/**
- * Lay out measured phase and action blocks with the terminal overlay's palette.
- * Parameters: agent - published agent status; width - available progress pixels.
- * Returns: positioned and colored rectangles for the workflow track.
- */
-function taskProgressRectangles(agent, width) {
-    print(`agent=${agent} width=${width}`);
-    const phases = ['Investigate', 'Plan', 'Establish worktree', 'Write code', 'Write documentation'];
-    const palette = ['151, 196, 111', '92, 168, 255', '174, 129, 255', '55, 211, 190', '238, 171, 87'];
-    const statuses = ['complete', 'in_progress', 'pending', 'skipped'];
-    const segments = agent?.workflow?.segments;
-    if (!Array.isArray(segments) || !segments.length || !Number.isFinite(width) || width <= 0 ||
-        segments.some(s => !s || !phases.includes(s.phase) ||
-            !statuses.includes(s.status))) {
-        print([]);
-        return [];
-    }
-    width = Math.floor(width);
-    let gaps = segments.slice(1).map((s, i) =>
-        s.phase === segments[i].phase && s.feature === segments[i].feature ? 2 : 7);
-    const count = segments.length;
-    if (width < count * 3 + gaps.reduce((a, b) => a + b, 0))
-        gaps = gaps.map(gap => Math.min(1, gap));
-    if (width < count + gaps.reduce((a, b) => a + b, 0))
-        gaps = gaps.map(() => 0);
-    const usable = width - gaps.reduce((a, b) => a + b, 0);
-    let inset = 0;
-    const rects = [];
-    segments.forEach((segment, i) => {
-        const x = Math.floor(usable * i / count) + inset;
-        const right = Math.floor(usable * (i + 1) / count) + inset;
-        // Every step keeps its phase color in every status; only the active
-        // step flashes toward white, never to another hue.
-        const color = palette[phases.indexOf(segment.phase)];
-        const size = right - x;
-        // ACC publishes a feature's steps in one block; a debug loop can pass 3.9.
-        const steps = Object.keys(segment.steps || {})
-            .sort((a, b) => Number(a.split('.')[1]) - Number(b.split('.')[1])).map(key => segment.steps[key]);
-        const split = steps.length > 1 && size >= steps.length && steps.every(s => statuses.includes(s));
-        const parts = split ? steps : [segment.status];
-        const gap = split ? Math.min(2, Math.floor((size - parts.length) / (parts.length - 1))) : 0;
-        const fill = size - gap * (parts.length - 1);
-        parts.forEach((status, part) => {
-            const start = Math.floor(fill * part / parts.length);
-            const end = Math.floor(fill * (part + 1) / parts.length);
-            const active = status === 'in_progress';
-            const alpha = active || status === 'complete' ? 0.24 : 0.12;
-            if (end > start)
-                rects.push({x: x + start + gap * part, width: end - start, color, alpha, active});
-        });
-        inset += gaps[i] || 0;
-    });
-    print(JSON.stringify(rects));
-    return rects;
-}
-
+import {taskProgressRectangles} from './acc_workflow.js';
 
 /** Format the active session's goal or latest prompt for the menu or hover.
  * Parameters: agent - published session row; compact - whether this is a hover preview.
@@ -207,6 +152,7 @@ function updateTaskProgress(widgets, agent) {
  * Returns: retained progress widgets whose geometry updates only while attached to the stage.
  */
 function buildTaskProgressLayer(item, row, badge, agent) {
+    print(`item=${item} row=${row} badge=${badge} agent=<session>`);
     const stack = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true});
     const track = new St.Widget({style_class: 'ams-task-progress',
         layout_manager: new Clutter.FixedLayout(), x_expand: true, y_expand: true,
@@ -223,10 +169,18 @@ function buildTaskProgressLayer(item, row, badge, agent) {
      * Returns: undefined.
      */
     resize() {
-        if (!track.get_stage())
+        print(`this=${this}`);
+
+        if (!track.get_stage()) {
+            print(undefined);
             return;
+        }
         const width = track.get_width(), height = track.get_height();
         const rects = taskProgressRectangles(this.agent, width);
+        const owned = rects.some(rect => rect.owner);
+        if (this.owned !== owned && (owned || this.owned))
+            row.set_style(owned ? 'padding-bottom: 15px;' : '');
+        this.owned = owned;
         fill.visible = track.visible && this.fraction > 0 && !rects.length;
         fill.set_position(0, 0);
         fill.set_size(Math.floor(width * this.fraction), height);
@@ -234,22 +188,40 @@ function buildTaskProgressLayer(item, row, badge, agent) {
             this.blocks.pop().destroy();
         rects.forEach((rect, i) => {
             if (!this.blocks[i]) {
-                const block = new St.Widget({style_class: 'ams-task-progress-block', reactive: false});
+                const block = new St.Widget({style_class: 'ams-task-progress-block', reactive: false,
+                    layout_manager: new Clutter.FixedLayout()});
                 track.add_child(block);
                 this.blocks.push(block);
             }
             const block = this.blocks[i];
             block.set_position(rect.x, 0);
             block.set_size(rect.width, height);
+            if (rect.owner) {
+                if (!block._amsOwner) {
+                    block._amsOwner = new St.Label({reactive: false,
+                        style: 'font-size: 10px; font-family: monospace; font-weight: bold; color: white; background-color: #19212c;'});
+                    block.add_child(block._amsOwner);
+                }
+                const label = block._amsOwner;
+                label.text = rect.owner;
+                const span = Math.min(rect.width, rect.owner.length * 7 + 2);
+                label.set_size(span, 14);
+                label.set_position(Math.floor((rect.width - span) / 2), Math.max(0, height - 14));
+            } else if (block._amsOwner) {
+                block._amsOwner.destroy();
+                block._amsOwner = null;
+            }
             block._amsColor = rect.color;
             block._amsAlpha = rect.alpha;
             block._amsActive = rect.active === true;
             block._amsFlashing = false;
             block.set_style(`background-color: rgba(${rect.color}, ${rect.alpha});`);
         });
+        print(undefined);
     }};
     track.connect('notify::allocation', () => widgets.resize());
     updateTaskProgress(widgets, agent);
+    print(widgets);
     return widgets;
 }
 
