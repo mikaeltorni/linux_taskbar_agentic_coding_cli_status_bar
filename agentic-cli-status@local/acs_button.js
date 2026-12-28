@@ -480,6 +480,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
     const maxAge = Math.max(300, Number(status?.poll_interval_seconds || 5) * 3);
     updateCodexWindowTracking(this._codexTracking, codex, now, maxAge);
     this.menu.removeAll();
+    this._menuWindowItems = [];
     if (!status) {
       // Without a reading no provider has been verified yet.
       hideAllSegments(this);
@@ -550,6 +551,19 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         [...active].some(key => !this._activeSessions.has(key))) {
       this._activeSessions = active;
       this._syncSessionFlash();
+    }
+    if (this.menu?.isOpen && Array.isArray(this._menuWindowItems) && this._menuWindowItems.length > 0) {
+      const nowEpoch = GLib.get_real_time() / 1000000;
+      for (const entry of this._menuWindowItems) {
+        const left = percentLeft(entry.window, nowEpoch);
+        const reset = resetPassed(entry.window, nowEpoch)
+          ? '' : resetsText(entry.window.resets_at, entry.monthLike ? 'month' : entry.window.label, nowEpoch);
+        const estimateMark = entry.window.estimated === true ? '~' : '';
+        entry.item.label.clutter_text.set_markup(
+          `   ${GLib.markup_escape_text(entry.title, -1)}: ` +
+          `<span foreground="${percentColor(left)}">${estimateMark}${left}% left</span>` +
+          GLib.markup_escape_text(reset, -1));
+      }
     }
     print(null);
   }
@@ -682,7 +696,7 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       const monthLike = window.label === 'month' ||
         window.label === 'cursor_models' || window.label === 'other_models';
       const reset = resetPassed(window, nowEpoch)
-        ? '' : resetsText(window.resets_at, monthLike ? 'month' : window.label);
+        ? '' : resetsText(window.resets_at, monthLike ? 'month' : window.label, nowEpoch);
       const title = name === 'Cursor'
         ? cursorWindowLabel(window.label)
         : codexWindowTitle(window);
@@ -695,6 +709,8 @@ class AgenticCliStatusButton extends PanelMenu.Button {
         `<span foreground="${percentColor(left)}">${estimateMark}${left}% left</span>` +
         GLib.markup_escape_text(reset, -1));
       this.menu.addMenuItem(item);
+      if (Array.isArray(this._menuWindowItems))
+        this._menuWindowItems.push({ item, title, window, monthLike });
     }
     // Closer stats for windows that declare their kind: the OpenCode free
     // tier is a 24h daily window, while the 5h rolling window belongs to the

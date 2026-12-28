@@ -276,6 +276,25 @@ fn assert_reset_detail_strings(js: &Value) {
     assert!(grok_reset.starts_with(" — resets "));
     assert_eq!(js["rounded_reset_clock"], "Sun 14:00");
     assert_eq!(js["rounded_details_reset"], " — resets Sun 14:00");
+    let sub_hour = js["details_reset_sub_hour"].as_str().unwrap();
+    assert!(
+        sub_hour.starts_with(" — 29:45 · resets "),
+        "sub-hour details reset should use MM:SS countdown: {sub_hour}"
+    );
+    let hours = js["details_reset_hours"].as_str().unwrap();
+    assert!(
+        hours.starts_with(" — 4h25m · resets "),
+        "hour-scale details reset should use HhMm countdown: {hours}"
+    );
+    let days = js["details_reset_days"].as_str().unwrap();
+    assert!(
+        days.starts_with(" — 2d5h · resets "),
+        "multi-day details reset should use NdMh countdown: {days}"
+    );
+    assert_eq!(
+        js["details_reset_month_countdown"],
+        " — 29d23h · resets 3 Aug"
+    );
     assert_eq!(js["one_reset_available"], " — 1 reset available");
     assert_eq!(js["multiple_resets_available"], " — 2 resets available");
     assert_eq!(js["missing_resets_available"], "");
