@@ -8,7 +8,6 @@
 import {harborCountText, formatHarborEstimate} from './harbor.js';
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
-import {taskProgressRectangles} from './acc_workflow.js';
 import {PHASE_COLORS} from './acc_constants.js';
 import {displayedPhase, modelCapacityElapsed, phaseColor} from './acc_format.js';
 import {print} from './acc_trace.js';
@@ -305,25 +304,6 @@ function paintPanelTaskProgress(area) {
         context.setSourceRGBA(...color, fraction === 1 ? 1 : 0.72);
         context.rectangle(1, 1, fillWidth * fraction, fillHeight);
         context.fill();
-    }
-    const steps = fraction === null || ready ? [] : taskProgressRectangles(area._amsAgent, fillWidth);
-    area._amsOwned = steps.some(step => step.owner);
-    for (const step of steps) {
-        if (!step.owner || step.width < 1)
-            continue;
-        const wave = area._amsStale ? 0 : panelProgressWave(area._amsPulseAt ?? Date.now());
-        const x = step.x + 1;
-        context.setSourceRGBA(0.06, 0.09, 0.14, 0.95);
-        const span = Math.min(step.width, step.owner.length * 5 + 2);
-        context.rectangle(x + (step.width - span) / 2, 1, span, fillHeight);
-        context.fill();
-        context.selectFontFace('monospace', 0, 1);
-        context.setFontSize(Math.min(fillHeight, step.width / (0.7 * step.owner.length)));
-        const bounds = context.textExtents(step.owner);
-        const rgb = step.color.split(',').map(channel => Number(channel) / 255);
-        context.setSourceRGBA(...rgb.map(channel => channel + (1 - channel) * wave), 1);
-        context.moveTo(x + (step.width - bounds.width) / 2 - bounds.xBearing, fillHeight);
-        context.showText(step.owner);
     }
     context.$dispose();
     print(undefined);

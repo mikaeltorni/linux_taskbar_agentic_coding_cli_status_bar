@@ -38,21 +38,12 @@ for (const [segments, expected] of [
     ownerBar.draws = [];
     button._updatePanelProgress(runtimePayload, false);
     const labels = ownerBar.draws.filter(draw => draw.text);
-    check(labels.map(draw => draw.text).join() === expected.join(), 'panel owners ' + expected);
-    check(labels.every(({x, text}, i) => x >= 0 && x + text.length * 5 <= (labels[i+1]?.x ?? 52)), 'panel owner bounds');
+    check(labels.length === 0, 'compact panel icons omit owner labels ' + expected);
     owners.updateTaskProgress(ownerLayer, runtimeAgents[0]);
     const marked = ownerLayer.blocks.filter(block => block._amsOwner);
     check(marked.map(block => block._amsOwner.text).join() === expected.join(), 'detail owners ' + expected);
     check(marked.every(block => block._amsActive && block._amsOwner.x >= 0 &&
         block._amsOwner.x + block._amsOwner.width <= block.width), 'detail owner bounds');
-    if (expected.length) {
-        const colors = [0, 1500].map(now => {
-            ownerBar.draws = [];
-            button._applyPanelProgressPulse(now);
-            return ownerBar.draws.find(draw => draw.text)?.color?.[0];
-        });
-        check(colors[0] < colors[1], 'owner flashes with current step');
-    }
 }
 delete runtimeAgents[0].workflow.segments;
 button._updatePanelProgress(runtimePayload, false);
