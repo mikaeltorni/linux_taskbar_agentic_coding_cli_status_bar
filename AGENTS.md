@@ -34,6 +34,17 @@ tmux comes from `linux_installations_setup`; do not install it here. Verify the
 clean-install path with `cargo test` and `bash tests/test_install.sh` before
 committing.
 
+## GNOME Shell extension reload
+
+Editing `agentic-cli-status@local` or `acc-model-status@local` extension files
+requires deploying them and reloading GNOME Shell before finishing so the live
+panel loads the new code. Follow the `linux-configuration` skill: on X11, always
+run `"$HOME/.local/bin/gnome-shell-reload"` (plays the audible warning beeps
+before requesting an in-place restart; pre-approved without asking first) and
+verify the Shell D-Bus owner change and `ACTIVE` extension state; on Wayland,
+report that logout/login is required. Never skip the reload after deploying
+extension edits and never bypass the warning script.
+
 ## Isolated GNOME Shell tests
 
 Run Xvfb-based GNOME Shell checks through
