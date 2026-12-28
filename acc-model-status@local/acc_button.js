@@ -600,7 +600,7 @@ class AccModelStatusButton extends PanelMenu.Button {
                 bar.opacity = panelProgressHostOpacity(bar._amsAgent, now, false, bar._amsReady);
                 bar._amsLogo.opacity = panelLogoFlashOpacity(bar._amsAgent,
                     bar._amsLogoBaseOpacity ?? 62, now, false, bar._amsReady);
-                if (bar._amsReady || bar._amsOwned) {
+                if (bar._amsReady) {
                     bar._amsPulseAt = now;
                     bar.queue_repaint();
                 }

@@ -64,7 +64,7 @@ finished agents show a full bar; unavailable workflow progress shows an empty
 neutral track. The progress fills contain no percentage text.
 
 When ACC identifies the agent working on a step, its ID flashes inside that
-step in the panel, hover card, workspace menu and hidden-task list. `A1` is the
+step in the hover card, workspace menu and hidden-task list. `A1` is the
 main agent. Subagents such as `S1` and `S2` appear together when they work in
 parallel. Each active ID brightens toward white and back every three seconds
 and disappears when its step finishes.
