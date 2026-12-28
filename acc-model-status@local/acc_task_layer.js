@@ -207,6 +207,7 @@ function updateTaskProgress(widgets, agent) {
  * Returns: retained progress widgets whose geometry updates only while attached to the stage.
  */
 function buildTaskProgressLayer(item, row, badge, agent) {
+    print(`item=${item} row=${row} badge=${badge} agent=<session>`);
     const stack = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true});
     const track = new St.Widget({style_class: 'ams-task-progress',
         layout_manager: new Clutter.FixedLayout(), x_expand: true, y_expand: true,
@@ -223,8 +224,12 @@ function buildTaskProgressLayer(item, row, badge, agent) {
      * Returns: undefined.
      */
     resize() {
-        if (!track.get_stage())
+        print(`this=${this}`);
+
+        if (!track.get_stage()) {
+            print(undefined);
             return;
+        }
         const width = track.get_width(), height = track.get_height();
         const rects = taskProgressRectangles(this.agent, width);
         fill.visible = track.visible && this.fraction > 0 && !rects.length;
@@ -247,9 +252,11 @@ function buildTaskProgressLayer(item, row, badge, agent) {
             block._amsFlashing = false;
             block.set_style(`background-color: rgba(${rect.color}, ${rect.alpha});`);
         });
+        print(undefined);
     }};
     track.connect('notify::allocation', () => widgets.resize());
     updateTaskProgress(widgets, agent);
+    print(widgets);
     return widgets;
 }
 
