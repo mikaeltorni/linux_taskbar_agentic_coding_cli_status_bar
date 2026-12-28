@@ -595,16 +595,31 @@ function codexInstanceTitle(instance) {
 
 
 /**
- * Format an epoch reset time for the details menu in the local timezone.
- * Parameters: epoch - reset Unix time; label - window label.
- * Returns: localized reset suffix, or an empty string when no reset is known.
+ * Format an epoch reset time and optional AFK-style countdown for the details menu.
+ * Parameters: epoch - reset Unix time; label - window label; nowEpoch - optional current Unix time.
+ * Returns: localized reset suffix with countdown when nowEpoch is before epoch, or empty string.
  */
-function resetsText(epoch, label) {
-  print(`epoch=${epoch}, label=${label}`);
+function resetsText(epoch, label, nowEpoch) {
+  print(`epoch=${epoch}, label=${label}, nowEpoch=${nowEpoch}`);
   let result = '';
   if (epoch) {
     const reset = label === 'month' ? resetDate(epoch) : resetClock(epoch);
-    result = ` — resets ${reset}`;
+    const remaining = Number.isFinite(nowEpoch) ? Number(epoch) - nowEpoch : NaN;
+    if (remaining > 0) {
+      const hours = Math.floor(remaining / 3600);
+      let countdown;
+      if (hours >= 36) {
+        countdown = `${Math.floor(hours / 24)}d${hours % 24}h`;
+      } else if (hours >= 1) {
+        countdown = `${hours}h${Math.floor((remaining % 3600) / 60)}m`;
+      } else {
+        const total = Math.min(3599, Math.ceil(remaining));
+        countdown = `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+      }
+      result = ` — ${countdown} · resets ${reset}`;
+    } else {
+      result = ` — resets ${reset}`;
+    }
   }
   print(result);
   return result;

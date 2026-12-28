@@ -708,6 +708,22 @@ pub fn antigravity_menu_matches_codex_limit_format() {
     let codex_week = result["codex"][1].as_str().unwrap();
     let ag_5h = result["antigravity"][0].as_str().unwrap();
     let ag_week = result["antigravity"][1].as_str().unwrap();
+    assert!(
+        codex_5h.contains(" — 2h0m · resets "),
+        "5h menu row should include AFK-style countdown: {codex_5h}"
+    );
+    assert!(
+        codex_week.contains(" — 7d2h · resets "),
+        "week menu row should include AFK-style countdown: {codex_week}"
+    );
+    assert!(
+        ag_5h.contains(" — 2h0m · resets "),
+        "Antigravity 5h menu row should include AFK-style countdown: {ag_5h}"
+    );
+    assert!(
+        ag_week.contains(" — 7d2h · resets "),
+        "Antigravity week menu row should include AFK-style countdown: {ag_week}"
+    );
     let ag_3p_5h = result["antigravity"][2].as_str().unwrap();
     let ag_3p_week = result["antigravity"][3].as_str().unwrap();
     assert_eq!(ag_5h, codex_5h);
@@ -715,7 +731,7 @@ pub fn antigravity_menu_matches_codex_limit_format() {
     assert_eq!(ag_3p_5h, codex_5h.replacen("5h:", "Claude/GPT 5h:", 1));
     assert_eq!(ag_3p_week, codex_week.replacen("week:", "Claude/GPT week:", 1));
     for line in [codex_5h, codex_week, ag_5h, ag_week, ag_3p_5h, ag_3p_week] {
-        assert!(line.contains(" — resets "), "expected reset clock in {line}");
+        assert!(line.contains(" · resets "), "expected reset clock in {line}");
         assert!(!line.contains("resets in"), "unexpected live countdown in {line}");
         assert!(!line.contains("limit in"), "unexpected limit projection in {line}");
         assert!(!line.contains("not expected before reset"), "unexpected projection text in {line}");
