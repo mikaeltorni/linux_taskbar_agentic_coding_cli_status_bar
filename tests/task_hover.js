@@ -77,8 +77,36 @@ class Stack {
     destroy = () => { this.destroyed = true; if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); };
 }
 class Scroll {
-    set_child = child => { this.child = child; };
-    destroy = () => { this.destroyed = true; this.parent.children = this.parent.children.filter(child => child !== this); };
+    /** Construct a simulated scrollable prompt card.
+     * Parameters: this - scroll actor; options - initial actor properties.
+     * Returns: undefined.
+     */
+    constructor(options = {}) {
+        print(`this=${this} options=${JSON.stringify(options)}`);
+        Object.assign(this, options);
+        this.hover = false;
+        this.signals = {};
+        print(undefined);
+    }
+    set_child = child => { this.child = child; child.parent = this; };
+    connect = (signal, callback) => { this.signals[signal] = callback; return signal; };
+    emit = signal => this.signals[signal]?.();
+    get_preferred_height = () => [0, 720];
+    set_position = (x, y) => { this.position = [x, y]; };
+    contains = other => {
+        let actor = other;
+        while (actor) {
+            if (actor === this)
+                return true;
+            actor = actor.parent;
+        }
+        return false;
+    };
+    destroy = () => {
+        this.destroyed = true;
+        if (this.parent)
+            this.parent.children = this.parent.children.filter(child => child !== this);
+    };
 }
 class Label {
     /** Represent a Shell label with style and wrapping settings.
@@ -130,15 +158,24 @@ class Entry {
     get_text = () => this.text;
     destroy = () => { this.destroyed = true; };
 }
+const topChrome = [];
 const main = {
-    layoutManager: {addChrome: actor => { actor.chrome = true; },
-        findMonitorForActor: () => ({index: 0}), getWorkAreaForMonitor: () => ({width: 1200, height: 800})},
+    layoutManager: {
+        addChrome: actor => { actor.chrome = true; },
+        addTopChrome: (actor, options) => { actor.topChrome = options ?? true; topChrome.push(actor); },
+        primaryIndex: 1,
+        primaryMonitor: {x: 100, y: 50, width: 2000, height: 1000},
+        findMonitorForActor: () => ({index: 0}),
+        getWorkAreaForMonitor: index => index === 1
+            ? {x: 100, y: 80, width: 2000, height: 970}
+            : {x: 0, y: 0, width: 1200, height: 800},
+    },
     wm: {allowKeybinding: () => {}},
     pushModal: () => { const grab = {get_seat_state: () => 2}; grabs.add(grab); return grab; },
     popModal: grab => grabs.delete(grab),
     notifyError: (title, error) => errors.push([title, error]),
 };
-const clutter = {ModifierType: {SHIFT_MASK: 1, MOD4_MASK: 64, SUPER_MASK: 1 << 26, MOD1_MASK: 8}, ActorAlign: {CENTER: 0}, GrabState: {KEYBOARD: 2},
+const clutter = {ModifierType: {SHIFT_MASK: 1, CONTROL_MASK: 4, MOD4_MASK: 64, SUPER_MASK: 1 << 26, MOD1_MASK: 8}, ActorAlign: {CENTER: 0}, GrabState: {KEYBOARD: 2},
     EventType: {KEY_PRESS: 1, BUTTON_PRESS: 2}, KEY_Escape: 27, KEY_Return: 13,
     KEY_KP_Enter: 14, KEY_1: 49, KEY_2: 50, KEY_3: 51, KEY_4: 52, KEY_5: 53,
     KEY_6: 54, KEY_7: 55, KEY_8: 56, KEY_9: 57, EVENT_STOP: true, EVENT_PROPAGATE: false};
@@ -163,8 +200,8 @@ const spawn = {SubprocessFlags: {STDOUT_PIPE: 4, STDOUT_SILENCE: 8, STDERR_PIPE:
         }, {})};
     };
 }};
-const [Button, scopePayloadToWindows, readWindowDisplayIds, shortcutGuide, Guide] = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'print',
-    'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', 'Pango', `${source}\nreturn [AccModelStatusButton, scopePayloadToWindows, readWindowDisplayIds, shortcutGuide, AccModelStatusExtension];`)(
+const [Button, scopePayloadToWindows, readWindowDisplayIds, shortcutGuide, Guide, SuperPrompt] = new Function('GObject', 'PanelMenu', 'Extension', 'BoxPointer', 'St', 'Main', 'print',
+    'global', 'Meta', 'Shell', 'Clutter', 'Gio', 'GLib', 'Pango', `${source}\nreturn [AccModelStatusButton, scopePayloadToWindows, readWindowDisplayIds, shortcutGuide, AccModelStatusExtension, SuperPromptPreview];`)(
     {registerClass: value => value}, {Button: class {}}, class {},
     {BoxPointer: Pointer, PopupAnimation: {NONE: 0}}, {Side: {BOTTOM: 3}, Entry, BoxLayout: Stack, ScrollView: Scroll, Label, Button: ImageButton,
         ThemeContext: {get_for_stage: () => ({scale_factor: 1})}, PolicyType: {NEVER: 0, AUTOMATIC: 1}}, main, print,
@@ -543,6 +580,36 @@ check(imageRows.length === 6 && imageRows[1].children.length === 1 && imageRows[
 imageRows[3].children[0].signals.clicked();
 imageRows[5].children[0].signals.clicked();
 check(openedImages.join() === 'file:///middle.png,file:///b.png', 'clicking a tile preview image opens it');
+// Holding Ctrl with Super expands the tile preview to ~90% of the primary monitor without re-fetching history.
+const historyBeforeCtrl = history.length;
+topChrome.length = 0;
+modifiers = clutter.ModifierType.MOD4_MASK | clutter.ModifierType.CONTROL_MASK;
+tick();
+check(history.length === historyBeforeCtrl, 'adding Ctrl while Super is held reuses the loaded prompt excerpt');
+const expandedCard = topChrome.at(-1);
+check(Boolean(expandedCard && !expandedCard.destroyed && expandedCard.width === 1800),
+    'Ctrl+Super expands the tile preview to 90% of the primary monitor width');
+check(expandedCard.style === 'max-height: 900px;',
+    'Ctrl+Super caps the tile preview height at 90% of the primary monitor');
+const expandedImage = expandedCard.child.children[1].children[0];
+check(expandedImage.height > 200 && expandedImage.width === Math.round(expandedImage.height * 2),
+    `Ctrl+Super scales prompt images past the 200px thumbnail cap while keeping aspect ratio (${expandedImage.width}x${expandedImage.height})`);
+check(expandedCard.position[0] === 200 && expandedCard.position[1] >= 80,
+    `Ctrl+Super centers the overlay on the primary monitor work area (${JSON.stringify(expandedCard.position)})`);
+// Clicking inside the expanded overlay keeps hover open and opens the image.
+const stageHandler = stageSignals.get('captured-event');
+check(stageHandler(stage, {type: () => clutter.EventType.BUTTON_PRESS, actor: expandedImage}) === clutter.EVENT_PROPAGATE &&
+    !expandedCard.destroyed, 'clicking an image in the expanded Ctrl+Super overlay keeps it open');
+// Releasing Ctrl while keeping Super held returns to the compact tile preview.
+modifiers = clutter.ModifierType.MOD4_MASK;
+tick();
+check(expandedCard.destroyed && !button._taskPromptPreview.expanded,
+    'releasing Ctrl while Super stays held collapses back to the compact tile preview');
+// Ctrl+Super+Shift hides the preview completely.
+modifiers = clutter.ModifierType.MOD4_MASK | clutter.ModifierType.CONTROL_MASK | clutter.ModifierType.SHIFT_MASK;
+tick();
+check(!button._taskPromptPreview.held && !button._taskPromptPreview.overlay,
+    'Ctrl+Super+Shift suppresses the expanded preview');
 button._hideTaskHover();
 check(timers.size === 0, 'leaving the tile removes its modifier poll');
 modifiers = 0;
@@ -835,4 +902,85 @@ check(JSON.stringify(inputMessages) === JSON.stringify([
     }, {});
     check(label.destroyed && !guide._shortcutLabel, 'releasing Right Ctrl ignores stale kitty-guide callbacks');
     display.focus_window = null;
+}
+
+// Focused CLI window SuperPromptPreview: Super compact card vs Ctrl+Super 90% primary-monitor expansion.
+{
+    let monotonicUs = 1_000_000;
+    const prevMonotonic = glib.get_monotonic_time;
+    glib.get_monotonic_time = () => monotonicUs;
+    main.overview = {visible: false};
+    const prevAddTopChrome = main.layoutManager.addTopChrome;
+    const superCards = [];
+    main.layoutManager.addTopChrome = (actor, options) => {
+        actor.topChrome = options ?? true;
+        superCards.push(actor);
+    };
+    const prevGetWorkArea = main.layoutManager.getWorkAreaForMonitor;
+    main.layoutManager.getWorkAreaForMonitor = index => index === 1
+        ? {x: 100, y: 80, width: 2000, height: 970}
+        : {x: 0, y: 0, width: 1200, height: 800};
+    const focusedWin = {
+        get_stable_sequence: () => 7,
+        get_monitor: () => 0,
+        get_frame_rect: () => ({x: 50, y: 40, width: 900, height: 600}),
+    };
+    const focusedActor = {mapped: true, meta_window: focusedWin};
+    stage.windows = [focusedActor];
+    display.focus_window = focusedWin;
+    button._panelProgressPayload = {providers: [{agents: [
+        {title: 'Tracked', windowSequence: 7, session_id: 'focused-cli', tmux_name: 'acc-f'},
+    ]}]};
+    const preview = new SuperPrompt(button);
+    const runPreviewPoll = () => timers.get(preview._poll)();
+    // Initial poll loads history on focus.
+    runPreviewPoll();
+    const focusedHistory = history.at(-1);
+    check(focusedHistory.argv.includes('focused-cli'), 'SuperPromptPreview loads focused CLI prompt history');
+    reply(focusedHistory, ['Look at image'], [['/focused.png']]);
+
+    // Hold Super alone past 150ms -> compact card over focused window on monitor 0.
+    modifiers = clutter.ModifierType.MOD4_MASK;
+    runPreviewPoll();
+    monotonicUs += 200_000;
+    runPreviewPoll();
+    const compactCard = superCards.at(-1);
+    check(Boolean(compactCard && !compactCard.destroyed && compactCard.width === 780),
+        'Super alone shows compact card (780px) over focused CLI window');
+    const compactImage = compactCard.child.children[1].children[0];
+    check(compactImage.height === 200, `Super alone caps image height at 200px (${compactImage.width}x${compactImage.height})`);
+
+    // Add Ctrl while Super stays held -> 90% primary monitor card with expanded image.
+    modifiers = clutter.ModifierType.MOD4_MASK | clutter.ModifierType.CONTROL_MASK;
+    runPreviewPoll();
+    const fullCard = superCards.at(-1);
+    check(compactCard.destroyed && fullCard && !fullCard.destroyed && fullCard.width === 1800,
+        'Ctrl+Super on focused CLI window expands card to 90% of primary monitor width');
+    check(fullCard.style === 'max-height: 900px;',
+        'Ctrl+Super on focused CLI window caps card height at 90% of primary monitor');
+    const fullImage = fullCard.child.children[1].children[0];
+    check(fullImage.height > 200 && fullImage.width === Math.round(fullImage.height * 2),
+        `Ctrl+Super on focused CLI window scales image past 200px while keeping aspect ratio (${fullImage.width}x${fullImage.height})`);
+    check(fullCard.position[0] === 200 && fullCard.position[1] >= 80,
+        `Ctrl+Super on focused CLI window centers card on primary monitor (${JSON.stringify(fullCard.position)})`);
+
+    // Release Ctrl while Super stays held -> collapses back to compact card.
+    modifiers = clutter.ModifierType.MOD4_MASK;
+    runPreviewPoll();
+    check(fullCard.destroyed && superCards.at(-1).width === 780,
+        'releasing Ctrl on focused CLI window restores compact card');
+
+    // Ctrl+Super+Shift hides the card.
+    modifiers = clutter.ModifierType.MOD4_MASK | clutter.ModifierType.CONTROL_MASK | clutter.ModifierType.SHIFT_MASK;
+    runPreviewPoll();
+    check(superCards.at(-1).destroyed, 'Ctrl+Super+Shift hides focused CLI preview');
+
+    // Cleanup.
+    modifiers = 0;
+    preview.destroy();
+    display.focus_window = null;
+    glib.get_monotonic_time = prevMonotonic;
+    main.layoutManager.addTopChrome = prevAddTopChrome;
+    main.layoutManager.getWorkAreaForMonitor = prevGetWorkArea;
+    print('PASS: focused CLI SuperPromptPreview Ctrl+Super 90% expansion and collapse.');
 }

@@ -20,6 +20,8 @@ import {print} from './acc_trace.js';
 // Short delay so quick Super taps and Super+key shortcuts do not flash the card.
 const SUPER_PROMPT_DELAY_MS = 150;
 const SUPER_PROMPT_POLL_MS = 40;
+const PROMPT_EXPANDED_RATIO = 0.9;
+const PROMPT_EXPANDED_IMAGE_INSET = 80;
 
 
 /** Decide whether the modifiers ask for prompt history: Super down, Shift up.
@@ -30,6 +32,39 @@ const SUPER_PROMPT_POLL_MS = 40;
 function promptPreviewHeld(modifiers) {
     const {MOD4_MASK, SUPER_MASK, SHIFT_MASK} = Clutter.ModifierType;
     return (modifiers & (MOD4_MASK | SUPER_MASK)) !== 0 && (modifiers & SHIFT_MASK) === 0;
+}
+
+
+/** Decide whether Ctrl+Super asks for the expanded ~90% primary-monitor preview.
+ * Quiet because both prompt views poll it several times per second.
+ * Parameters: modifiers - Clutter modifier mask from the pointer state.
+ * Returns: true when Super and Ctrl are held without Shift.
+ */
+function promptPreviewExpanded(modifiers) {
+    const controlMask = Clutter.ModifierType.CONTROL_MASK ?? 4;
+    return promptPreviewHeld(modifiers) && (modifiers & controlMask) !== 0;
+}
+
+
+/** Compute the 90% preview dimensions and work area on the primary monitor.
+ * Parameters: fallbackArea - monitor geometry used when primaryMonitor is unavailable.
+ * Returns: object with area, width and maxHeight.
+ */
+function primaryPreviewBounds(fallbackArea) {
+    print(`fallbackArea=${JSON.stringify(fallbackArea)}`);
+    const monitor = Main.layoutManager.primaryMonitor ?? fallbackArea;
+    const primaryIndex = Number.isInteger(Main.layoutManager.primaryIndex)
+        ? Main.layoutManager.primaryIndex
+        : monitor?.index;
+    const workArea = Number.isInteger(primaryIndex)
+        ? Main.layoutManager.getWorkAreaForMonitor(primaryIndex)
+        : monitor;
+    const area = workArea ?? monitor;
+    const width = Math.min(area.width, Math.floor(monitor.width * PROMPT_EXPANDED_RATIO));
+    const maxHeight = Math.min(area.height, Math.floor(monitor.height * PROMPT_EXPANDED_RATIO));
+    const result = {area, width, maxHeight};
+    print(`width=${width} maxHeight=${maxHeight}`);
+    return result;
 }
 
 /** Find the mapped actor of the focused window.
@@ -57,21 +92,54 @@ function excerptHasImages(excerpt) {
 
 
 /** Build the scrollable prompt card.
- * Parameters: excerpt - first/latest prompts and skipped count; area - monitor work area.
+ * Parameters: excerpt - first/latest prompts and skipped count; area - monitor work area; options - optional {expanded, reactive, trackHover}.
  * Returns: St.ScrollView card.
  */
-function buildPromptCard(excerpt, area) {
-    const width = Math.min(780, Math.floor(area.width * 0.8));
-    const card = new St.ScrollView({
+function buildPromptCard(excerpt, area, options = {}) {
+    print(`excerpt=[redacted] area=${JSON.stringify(area)} expanded=${Boolean(options?.expanded)}`);
+    const expanded = Boolean(options?.expanded);
+    const bounds = expanded ? primaryPreviewBounds(area) : null;
+    const width = expanded ? bounds.width : Math.min(780, Math.floor(area.width * 0.8));
+    const maxHeight = expanded ? bounds.maxHeight : Math.floor(area.height * 0.6);
+    const reactive = options?.reactive ?? excerptHasImages(excerpt);
+    const props = {
         style_class: 'ams-task-hover-content ams-task-hover-prompt',
         hscrollbar_policy: St.PolicyType.NEVER,
         vscrollbar_policy: St.PolicyType.AUTOMATIC,
         width,
-        style: `max-height: ${Math.floor(area.height * 0.6)}px;`,
-        reactive: excerptHasImages(excerpt),
-    });
-    card.set_child(buildPromptBody(excerpt, width));
+        style: `max-height: ${maxHeight}px;`,
+        reactive,
+    };
+    if (options?.trackHover)
+        props.track_hover = true;
+    const card = new St.ScrollView(props);
+    const bodyOptions = expanded
+        ? {expanded: true, maxHeight: Math.max(200, maxHeight - PROMPT_EXPANDED_IMAGE_INSET)}
+        : {};
+    card.set_child(buildPromptBody(excerpt, width, bodyOptions));
+    print(`card=${card}`);
     return card;
+}
+
+
+/** Position a prompt card either centered on the primary monitor (expanded) or over a window frame.
+ * Parameters: card - St.ScrollView card; area - clamping work area; frame - optional window rect; maxHeight - card height cap; expanded - whether to center on area.
+ * Returns: undefined.
+ */
+function positionPromptCard(card, area, frame, maxHeight, expanded) {
+    print(`card=${card} maxHeight=${maxHeight} expanded=${expanded}`);
+    const [, natHeight] = card.get_preferred_height(card.width);
+    const height = Math.min(natHeight, maxHeight);
+    const x = expanded || !frame
+        ? Math.round(area.x + (area.width - card.width) / 2)
+        : Math.round(frame.x + (frame.width - card.width) / 2);
+    const y = expanded || !frame
+        ? Math.round(area.y + (area.height - height) / 2)
+        : Math.round(frame.y + Math.max(24, (frame.height - height) / 4));
+    card.set_position(
+        Math.max(area.x, Math.min(x, area.x + area.width - card.width)),
+        Math.max(area.y, Math.min(y, area.y + area.height - height)));
+    print(undefined);
 }
 
 
@@ -93,6 +161,7 @@ class SuperPromptPreview {
         this._loading = new Set();
         this._card = null;
         this._shown = null;
+        this._shownExpanded = false;
         this._lastError = null;
         this._poll = 0;
         this._keepPolling = () => {
@@ -143,13 +212,15 @@ class SuperPromptPreview {
             this._load(String(sessionId));
 
         const due = held && now - this._heldSince >= SUPER_PROMPT_DELAY_MS * 1000;
-        const excerpt = due && !Main.overview.visible && sessionId
+        const expanded = promptPreviewExpanded(mods);
+        const tileHoverActive = Boolean(this._button._taskHoverPointerActive?.());
+        const excerpt = due && !Main.overview.visible && !tileHoverActive && sessionId
             ? this._excerpts.get(String(sessionId)) ?? null : null;
-        if (excerpt === this._shown && !(focusChanged && excerpt))
+        if (excerpt === this._shown && expanded === this._shownExpanded && !(focusChanged && excerpt))
             return;
         this._clear();
         if (excerpt)
-            this._show(actor, excerpt);
+            this._show(actor, excerpt, expanded);
     }
 
     /** Refresh one session's cached excerpt; the next poll displays it if still wanted.
@@ -192,27 +263,24 @@ class SuperPromptPreview {
         print(undefined);
     }
 
-    /** Place the card centered near the top of the focused window.
-     * Parameters: actor - window actor; excerpt - prompt excerpt.
+    /** Place the card centered on the primary monitor (expanded) or near the top of the focused window.
+     * Parameters: actor - window actor; excerpt - prompt excerpt; expanded - whether Ctrl+Super 90% mode is active.
      * Returns: undefined.
      */
-    _show(actor, excerpt) {
-        print(`actor=${actor} excerpt=[redacted]`);
+    _show(actor, excerpt, expanded = false) {
+        print(`actor=${actor} excerpt=[redacted] expanded=${expanded}`);
         const win = actor.meta_window;
-        const area = Main.layoutManager.getWorkAreaForMonitor(win.get_monitor());
-        const card = buildPromptCard(excerpt, area);
+        const winArea = Main.layoutManager.getWorkAreaForMonitor(win.get_monitor());
+        const bounds = expanded ? primaryPreviewBounds(winArea) : null;
+        const area = expanded ? bounds.area : winArea;
+        const maxHeight = expanded ? bounds.maxHeight : Math.floor(winArea.height * 0.6);
+        const card = buildPromptCard(excerpt, winArea, {expanded});
         this._card = card;
         this._shown = excerpt;
+        this._shownExpanded = expanded;
         // Text-only cards let clicks through; image cards must receive them.
         Main.layoutManager.addTopChrome(card, {affectsInputRegion: excerptHasImages(excerpt)});
-        const frame = win.get_frame_rect();
-        const [, natHeight] = card.get_preferred_height(card.width);
-        const height = Math.min(natHeight, Math.floor(area.height * 0.6));
-        const x = Math.round(frame.x + (frame.width - card.width) / 2);
-        const y = Math.round(frame.y + Math.max(24, (frame.height - height) / 4));
-        card.set_position(
-            Math.max(area.x, Math.min(x, area.x + area.width - card.width)),
-            Math.max(area.y, Math.min(y, area.y + area.height - height)));
+        positionPromptCard(card, area, win.get_frame_rect(), maxHeight, expanded);
         print(undefined);
     }
 
@@ -225,6 +293,7 @@ class SuperPromptPreview {
         this._card?.destroy();
         this._card = null;
         this._shown = null;
+        this._shownExpanded = false;
         print(undefined);
     }
 
@@ -243,4 +312,4 @@ class SuperPromptPreview {
     }
 }
 
-export {SuperPromptPreview, focusedWindowActor, buildPromptCard, promptPreviewHeld};
+export {SuperPromptPreview, focusedWindowActor, buildPromptCard, positionPromptCard, primaryPreviewBounds, promptPreviewHeld, promptPreviewExpanded};

@@ -70,17 +70,21 @@ function paintPromptImage(button, file, width, height) {
 }
 
 
-/** Build one clickable thumbnail.
- * Parameters: path - image file; maxWidth - logical pixel limit.
+/** Build one clickable thumbnail or expanded preview image.
+ * Parameters: path - image file; maxWidth - pixel width limit; options - optional {maxHeight, expanded}.
  * Returns: St.Button, or null when the file is missing or not an image.
  */
-function buildPromptImage(path, maxWidth) {
-    print(`path=[redacted] maxWidth=${maxWidth}`);
+function buildPromptImage(path, maxWidth, options = {}) {
+    print(`path=[redacted] maxWidth=${maxWidth} expanded=${Boolean(options?.expanded)} maxHeight=${options?.maxHeight ?? PROMPT_IMAGE_MAX_HEIGHT}`);
     let button = null;
     const [format, width, height] = GdkPixbuf.Pixbuf.get_file_info(path);
     if (format && width > 0 && height > 0) {
+        const expanded = Boolean(options?.expanded);
+        const maxHeight = options?.maxHeight ?? PROMPT_IMAGE_MAX_HEIGHT;
         const factor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        const scale = Math.min(1, maxWidth / width, PROMPT_IMAGE_MAX_HEIGHT / height) * factor;
+        const scale = expanded
+            ? Math.min(maxWidth / width, maxHeight / height)
+            : Math.min(1, maxWidth / width, maxHeight / height) * factor;
         const shownWidth = Math.max(1, Math.round(width * scale));
         const shownHeight = Math.max(1, Math.round(height * scale));
         const file = Gio.File.new_for_path(path);
@@ -97,17 +101,18 @@ function buildPromptImage(path, maxWidth) {
 
 
 /** Lay out one prompt's thumbnails in rows.
- * Parameters: body - prompt container; paths - image files; width - card width.
+ * Parameters: body - prompt container; paths - image files; width - card width; options - optional {maxHeight, expanded}.
  * Returns: undefined.
  */
-function addPromptImages(body, paths, width) {
-    print(`body=${body} paths=${paths.length} width=${width}`);
-    const perRow = Math.min(paths.length, PROMPT_IMAGES_PER_ROW);
-    const maxWidth = Math.floor((width - PROMPT_CARD_INSET - PROMPT_IMAGE_GAP * (perRow - 1)) / perRow);
-    const images = paths.map(path => buildPromptImage(path, maxWidth)).filter(Boolean);
-    for (let start = 0; start < images.length; start += PROMPT_IMAGES_PER_ROW) {
+function addPromptImages(body, paths, width, options = {}) {
+    print(`body=${body} paths=${paths.length} width=${width} expanded=${Boolean(options?.expanded)}`);
+    const expanded = Boolean(options?.expanded);
+    const perRow = expanded ? 1 : Math.min(paths.length, PROMPT_IMAGES_PER_ROW);
+    const maxWidth = Math.max(1, Math.floor((width - PROMPT_CARD_INSET - PROMPT_IMAGE_GAP * (perRow - 1)) / perRow));
+    const images = paths.map(path => buildPromptImage(path, maxWidth, options)).filter(Boolean);
+    for (let start = 0; start < images.length; start += perRow) {
         const row = new St.BoxLayout({style_class: 'ams-prompt-image-row'});
-        for (const image of images.slice(start, start + PROMPT_IMAGES_PER_ROW))
+        for (const image of images.slice(start, start + perRow))
             row.add_child(image);
         body.add_child(row);
     }
@@ -116,11 +121,11 @@ function addPromptImages(body, paths, width) {
 
 
 /** Build the first and latest prompts with their images, and skipped prompts' images between them.
- * Parameters: excerpt - prompts, images and skipped count; width - card width.
+ * Parameters: excerpt - prompts, images and skipped count; width - card width; options - optional {maxHeight, expanded}.
  * Returns: St.BoxLayout content.
  */
-function buildPromptBody(excerpt, width) {
-    print(`excerpt=[redacted] width=${width}`);
+function buildPromptBody(excerpt, width, options = {}) {
+    print(`excerpt=[redacted] width=${width} expanded=${Boolean(options?.expanded)}`);
     const body = new St.BoxLayout({vertical: true});
     const addPrompt = (text, images) => {
         print(`text=[redacted] images=${images.length}`);
@@ -130,7 +135,7 @@ function buildPromptBody(excerpt, width) {
         label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         body.add_child(label);
         if (images.length)
-            addPromptImages(body, images, width);
+            addPromptImages(body, images, width, options);
         print(undefined);
     };
     addPrompt(excerpt.first, excerpt.firstImages);
@@ -140,7 +145,7 @@ function buildPromptBody(excerpt, width) {
             style_class: 'ams-task-hover-prompt-separator',
         }));
         if (excerpt.skippedImages.length)
-            addPromptImages(body, excerpt.skippedImages, width);
+            addPromptImages(body, excerpt.skippedImages, width, options);
         addPrompt(excerpt.latest, excerpt.latestImages);
     }
     print(`body=${body}`);

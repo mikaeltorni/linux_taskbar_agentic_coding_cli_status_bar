@@ -26,7 +26,7 @@ import {STATE_DIR_ENV, TASK_HOVER_LEAVE_DELAY_MS, TASK_HOVER_TARGET_REFRESH_US} 
 import {failedJobs, queuedReview} from './acc_guide.js';
 import {taskPromptExcerpt} from './acc_task_layer.js';
 import {buildPromptBody} from './acc_prompt_images.js';
-import {promptPreviewHeld} from './acc_super_prompt.js';
+import {buildPromptCard, positionPromptCard, primaryPreviewBounds, promptPreviewHeld, promptPreviewExpanded} from './acc_super_prompt.js';
 import {print} from './acc_trace.js';
 
 /** Load a tracker document without blocking the Shell on disk access.
@@ -209,10 +209,12 @@ AccModelStatusButton.prototype._onTaskHoverStageEvent = function (stage, event) 
         let result = Clutter.EVENT_PROPAGATE;
         if (event.type() === Clutter.EventType.BUTTON_PRESS && !this._taskRename) {
             const popup = this._taskHoverPopup || this._taskPromptPreview?.popup;
-            if (popup) {
+            const overlay = this._taskPromptPreview?.overlay;
+            if (popup || overlay) {
                 const target = stage.get_event_actor(event);
                 const cell = this._taskHoverCell;
-                const inside = target && (target === popup || popup.contains(target) ||
+                const inside = target && (target === popup || Boolean(popup?.contains?.(target)) ||
+                    target === overlay || Boolean(overlay?.contains?.(target)) ||
                     target === cell || Boolean(cell?.contains?.(target)));
                 if (!inside)
                     this._hideTaskHover();
@@ -228,7 +230,7 @@ AccModelStatusButton.prototype._onTaskHoverStageEvent = function (stage, event) 
      */
 AccModelStatusButton.prototype._taskHoverPointerActive = function () {
         const result = Boolean(this._taskHoverCell?.hover || this._taskHoverPopup?.hover ||
-            this._taskPromptPreview?.popup?.hover);
+            this._taskPromptPreview?.popup?.hover || this._taskPromptPreview?.overlay?.hover);
         print(`this=${this} result=${result}`);
         return result;
 };
@@ -243,7 +245,7 @@ AccModelStatusButton.prototype._scheduleTaskHoverLeave = function () {
             GLib.source_remove(this._taskHoverLeaveId);
         this._taskHoverLeaveId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TASK_HOVER_LEAVE_DELAY_MS, () => {
             this._taskHoverLeaveId = null;
-            if (!this._taskHoverCell?.hover && !this._taskHoverPopup?.hover && !this.menu.isOpen)
+            if (!this._taskHoverPointerActive() && !this.menu.isOpen)
                 this._hideTaskHover();
             return GLib.SOURCE_REMOVE;
         });
@@ -269,7 +271,7 @@ AccModelStatusButton.prototype._cancelTaskHoverLeave = function () {
      */
 AccModelStatusButton.prototype._watchTaskPrompt = function (cell, sessionId) {
         print(`this=${this} cell=${cell} sessionId=${sessionId}`);
-        const preview = {cell, sessionId, held: false};
+        const preview = {cell, sessionId, held: false, expanded: false, excerpt: null};
         this._taskPromptPreview = preview;
         const tick = () => {
             const now = GLib.get_monotonic_time();
@@ -279,8 +281,9 @@ AccModelStatusButton.prototype._watchTaskPrompt = function (cell, sessionId) {
             }
             const [, , modifiers] = global.get_pointer();
             const held = this._taskHoverPointerActive() && !this.menu.isOpen && promptPreviewHeld(modifiers);
-            if (preview.held !== held)
-                this._syncTaskPrompt(preview, held);
+            const expanded = held && promptPreviewExpanded(modifiers);
+            if (preview.held !== held || preview.expanded !== expanded)
+                this._syncTaskPrompt(preview, held, expanded);
             return GLib.SOURCE_CONTINUE;
         };
         tick();
@@ -290,16 +293,25 @@ AccModelStatusButton.prototype._watchTaskPrompt = function (cell, sessionId) {
         print(undefined);
 };
 
-    /** Update the prompt preview when Super or Shift changes.
-     * Parameters: this - status button; preview - current hover's prompt state; held - whether Super is down without Shift.
+    /** Update the prompt preview when Super, Ctrl or Shift changes.
+     * Parameters: this - status button; preview - current hover's prompt state; held - whether Super is down without Shift; expanded - whether Ctrl is also down.
      * Returns: undefined.
      */
-AccModelStatusButton.prototype._syncTaskPrompt = function (preview, held) {
-        print(`this=${this} preview=${preview} held=${held}`);
+AccModelStatusButton.prototype._syncTaskPrompt = function (preview, held, expanded = false) {
+        print(`this=${this} preview=${preview} held=${held} expanded=${expanded}`);
+        const wasHeld = preview.held;
         preview.held = held;
-        this._clearTaskPrompt(preview);
-        if (held)
+        preview.expanded = expanded;
+        if (!held) {
+            preview.excerpt = null;
+            this._clearTaskPrompt(preview);
+        } else if (!wasHeld) {
+            this._clearTaskPrompt(preview);
             this._loadTaskPrompt(preview);
+        } else if (preview.excerpt) {
+            this._clearTaskPromptView(preview);
+            this._showTaskPrompt(preview, preview.excerpt);
+        }
         print(undefined);
 };
 
@@ -325,8 +337,10 @@ AccModelStatusButton.prototype._loadTaskPrompt = function (preview) {
                         preview.request === request && this._taskHoverPointerActive()) {
                         const history = JSON.parse(stdout);
                         const excerpt = taskPromptExcerpt(history.prompts, history.prompt_images);
-                        if (excerpt)
+                        if (excerpt) {
+                            preview.excerpt = excerpt;
                             this._showTaskPrompt(preview, excerpt);
+                        }
                     }
                 } catch {
                     // History can be missing or an older ACC installation can lack this command.
@@ -344,9 +358,25 @@ AccModelStatusButton.prototype._loadTaskPrompt = function (preview) {
      */
 AccModelStatusButton.prototype._showTaskPrompt = function (preview, excerpt) {
         // Prompt content is private history. Keep it out of the Shell journal.
-        print(`this=${this} preview=${preview} skipped=${excerpt.skipped}`);
+        print(`this=${this} preview=${preview} skipped=${excerpt.skipped} expanded=${Boolean(preview.expanded)}`);
         const monitor = Main.layoutManager.findMonitorForActor(preview.cell) || Main.layoutManager.primaryMonitor;
         const area = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
+        if (preview.expanded) {
+            const bounds = primaryPreviewBounds(area);
+            const overlay = buildPromptCard(excerpt, area, {expanded: true, reactive: true, trackHover: true});
+            Main.layoutManager.addTopChrome(overlay, {affectsInputRegion: true});
+            positionPromptCard(overlay, bounds.area, null, bounds.maxHeight, true);
+            overlay.connect('notify::hover', () => {
+                if (overlay.hover)
+                    this._cancelTaskHoverLeave();
+                else
+                    this._scheduleTaskHoverLeave();
+            });
+            preview.overlay = overlay;
+            preview.scroll = overlay;
+            print(undefined);
+            return;
+        }
         const width = Math.min(780, Math.floor(area.width * 0.8));
         const scroll = new St.ScrollView({
             style_class: 'ams-task-hover-content ams-task-hover-prompt',
@@ -385,6 +415,24 @@ AccModelStatusButton.prototype._scrollTaskPrompt = function (preview, event) {
         return result;
 };
 
+    /** Destroy only the rendered prompt actors while keeping any cached excerpt or pending request.
+     * Parameters: this - status button; preview - hover prompt state to clear visually.
+     * Returns: undefined.
+     */
+AccModelStatusButton.prototype._clearTaskPromptView = function (preview) {
+        print(`this=${this} preview=${preview}`);
+        if (preview.overlay)
+            preview.overlay.destroy();
+        if (preview.popup)
+            preview.popup.destroy();
+        else if (preview.scroll && preview.scroll !== preview.overlay)
+            preview.scroll.destroy();
+        preview.overlay = null;
+        preview.popup = null;
+        preview.scroll = null;
+        print(undefined);
+};
+
     /** Discard displayed prompt text and invalidate any pending history response.
      * Parameters: this - status button; preview - hover prompt state to clear.
      * Returns: undefined.
@@ -392,12 +440,7 @@ AccModelStatusButton.prototype._scrollTaskPrompt = function (preview, event) {
 AccModelStatusButton.prototype._clearTaskPrompt = function (preview) {
         print(`this=${this} preview=${preview}`);
         preview.request = null;
-        if (preview.popup)
-            preview.popup.destroy();
-        else
-            preview.scroll?.destroy();
-        preview.popup = null;
-        preview.scroll = null;
+        this._clearTaskPromptView(preview);
         print(undefined);
 };
 

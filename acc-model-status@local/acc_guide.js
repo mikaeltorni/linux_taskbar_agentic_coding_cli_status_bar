@@ -48,7 +48,7 @@ const taskShortcuts = (cell, agent, searchKey) => {
     if (registered)
         lines.push('Alt+Click   Review & finish');
     if (registered && Number.isInteger(agent.windowSequence)) {
-        lines.push('Hovered session', 'Super   Preview prompts  ·  Wheel   Scroll',
+        lines.push('Hovered session', 'Super / Ctrl+Super   Preview prompts  ·  Wheel   Scroll',
             'F2   Rename  ·  Shift+F2   Blank title');
         if (agent.note_id || agent.tmux_name)
             lines.push('F3   Review commits');
