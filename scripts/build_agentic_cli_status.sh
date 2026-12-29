@@ -173,7 +173,11 @@ build_with_container() {
   [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'None\n' >&2
 }
 
+# Select the release build provider and report the published binary.
+# Parameters: none.
+# Returns: success after publishing an executable.
 main() {
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'parameters=none\n' >&2
   if ensure_cargo_on_path; then
     # Always let cargo decide freshness, then refresh dist/ from target/release.
     build_with_cargo
@@ -209,6 +213,7 @@ main() {
   else
     log "Ready: $DIST_BIN"
   fi
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'None\n' >&2
 }
 
 main "$@"
