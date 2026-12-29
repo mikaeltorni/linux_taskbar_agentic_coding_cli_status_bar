@@ -3,7 +3,7 @@
 #
 # Preference order:
 #   1. Local cargo/rustc (PATH or ~/.cargo/bin) — always run incremental
-#      `cargo build --release` then install into dist/agentic-cli-status. Cargo's own
+#      `cargo build --release --locked` then install into dist/agentic-cli-status. Cargo's own
 #      fingerprinting decides whether work is needed; never reuse a dist binary
 #      that can be older-by-content than sources.
 #   2. Existing fresh dist/agentic-cli-status only when cargo is unavailable and sources
@@ -145,7 +145,7 @@ build_with_cargo() {
   log "Building with local cargo…"
   (
     cd "$REPO_ROOT"
-    cargo build --release --bin "$BUILD_NAME"
+    cargo build --release --locked --bin "$BUILD_NAME"
     publish_binary "$target_dir/release/$BUILD_NAME"
   )
   [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'None\n' >&2
@@ -178,7 +178,7 @@ build_with_container() {
     -v "$REPO_ROOT:/src:rw" \
     -w /src \
     "$RUST_IMAGE" \
-    cargo build --release --bin "$BUILD_NAME" || return 1
+    cargo build --release --locked --bin "$BUILD_NAME" || return 1
   publish_binary "$TARGET_BIN" || return 1
   [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'None\n' >&2
 }

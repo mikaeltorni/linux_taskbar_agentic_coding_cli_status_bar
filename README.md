@@ -41,6 +41,8 @@ This is a usage display, not a billing tool or a way to raise provider limits. F
 | Other tools | Bash and Python 3 for the installer; `tmux` for the background debug console |
 | Accounts | A signed-in CLI for each provider you monitor. OpenRouter needs a management key; Cursor and OpenCode Go need a browser session cookie. |
 
+Local and container builds use the dependency versions in `Cargo.lock`. If Cargo reports an outdated lockfile, restore `Cargo.toml` and `Cargo.lock` from the same revision.
+
 If a container build fails, the installer stops and keeps the previous binary. Repair Docker or Podman and rerun the installer.
 
 ## Inspect the installer components

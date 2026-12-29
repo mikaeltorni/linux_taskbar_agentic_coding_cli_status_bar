@@ -9,12 +9,12 @@ mkdir -p "$fixture/home" "$fixture/bin" "$fixture/caller"
 cat > "$fixture/bin/cargo" <<'CARGO'
 #!/usr/bin/env bash
 set -euo pipefail
-test "$#" = 4
-test "$1 $2 $3" = 'build --release --bin'
+test "$#" = 5
+test "$1 $2 $3 $4" = 'build --release --locked --bin'
 target="${CARGO_TARGET_DIR:-target}/release"
 mkdir -p "$target"
-printf '%s\n' "$4" > "$target/$4"
-chmod +x "$target/$4"
+printf '%s\n' "$5" > "$target/$5"
+chmod +x "$target/$5"
 CARGO
 chmod +x "$fixture/bin/cargo"
 

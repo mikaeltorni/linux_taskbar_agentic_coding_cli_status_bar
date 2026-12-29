@@ -14,6 +14,7 @@ cat >"$fixture/bin/docker" <<'ENGINE'
 set -eu
 touch_marker="$HOME/ran"
 echo ran >"$touch_marker"
+[[ " $* " == *" cargo build --release --locked --bin agentic-cli-status " ]] || exit 25
 [[ $CASE != failed-* ]] || exit 23
 echo rebuilt >"$TARGET"
 ENGINE
