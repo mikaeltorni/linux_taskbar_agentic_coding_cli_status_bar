@@ -2,6 +2,11 @@
 
 This repository is part of [Mt_stack](https://github.com/mikaeltorni/mt_stack), a collection of independent Linux setup projects.
 
+Mt_stack checks the prerequisites for each selected component. On a clean system it installs and verifies only the required tools. It reuses tools already installed. For a standalone install, provide these tools first.
+
+- [Linux CLI Setup](https://github.com/mikaeltorni/linux_codex_claude_code_setup) provides Codex (`codex_cli` for `codex_monitor`), Claude Code (`claude_code` for `claude_code_monitor`), Grok (`grok_cli` for `grok_monitor`), OpenCode (`opencode_cli` for `opencode_go_monitor`) and Mistral Vibe (`vibe_cli` for `vibe_monitor`).
+- [Linux Installations Setup](https://github.com/mikaeltorni/linux_installations_setup) provides `tmux` for the debug console (`tmux_console`).
+
 Linux Taskbar Agentic Coding CLI Status Bar is a GNOME panel rate-limit monitor that shows usage and reset times for developers running Codex, Claude Code, and Grok CLI.
 
 It puts the remaining percentage and reset countdown for each account in the top bar, so you can see which coding agent still has quota before you start a task. It is for Ubuntu GNOME users who work with one or more coding CLIs. The monitors read local session data and account usage endpoints; they do not send coding prompts, so checking usage does not consume plan limits.
@@ -35,8 +40,6 @@ This is a usage display, not a billing tool or a way to raise provider limits. F
 | Build tools | Rust with `cargo`, or Docker/Podman as a fallback |
 | Other tools | Bash and Python 3 for the installer; `tmux` for the background debug console |
 | Accounts | A signed-in CLI for each provider you monitor. OpenRouter needs a management key; Cursor and OpenCode Go need a browser session cookie. |
-
-Codex, Claude Code, Grok, OpenCode Go, and Mistral Vibe monitors use their matching CLI. Mt_stack reuses an existing CLI or installs the missing provider through [Linux CLI Setup](https://github.com/mikaeltorni/linux_codex_claude_code_setup). Mt_stack applies the same rule to the debug console and tmux from [Linux Installations Setup](https://github.com/mikaeltorni/linux_installations_setup). Live usage also needs the applicable account data.
 
 ## Inspect the installer components
 
@@ -79,7 +82,7 @@ Run `bash install.sh` without options for an interactive menu, or select exact c
 bash install.sh --select codex_monitor,claude_code_monitor,startup_service
 ```
 
-Log out and back in to load the new panel indicator. On X11 you can instead press `Alt+F2`, type `r` and press Enter. No other restart is needed.
+Log out and back in to load the new panel indicator. On X11, if the managed reload helper is installed, you can instead run `"$HOME/.local/bin/gnome-shell-reload"`. It sounds two short beeps and one long beep before restarting GNOME Shell in place.
 
 The first install builds a small program with Rust, so it needs a network connection. The [installer reference](docs/installer.md#what-the-installer-changes) lists every file it adds to your home directory.
 

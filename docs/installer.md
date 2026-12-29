@@ -86,9 +86,10 @@ Everything is installed for your user. No step needs `sudo`.
 | `~/.local/share/gnome-shell/extensions/acc-model-status@local/`, `~/.local/bin/harbor-taskbar`, `~/.config/systemd/user/harbor-taskbar.service` | Agent status bar and Harbor observer (`model_status_bar`) |
 | `~/.local/state/agentic-cli-status/`, `~/.local/state/harbor-taskbar/` | Current readings and Harbor history |
 
-The poller applies a settings change on its next check. New or updated panel
-code needs GNOME Shell to restart: log out and back in, or on X11 press
-`Alt+F2`, type `r` and press Enter.
+The poller applies a settings change on its next check. Log out and back in
+to load new or updated panel code. On X11, you can also use the managed
+[reload helper](../README.md#installation) if installed. It beeps before
+restarting GNOME Shell in place.
 
 ## Remove everything
 

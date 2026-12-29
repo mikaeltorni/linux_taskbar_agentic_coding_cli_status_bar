@@ -522,8 +522,9 @@ the mark belongs to OpenAI.
 
 Keep comments above the `<svg` tag short in every bundled mark: the image loader
 checks only the start of the file, and a long preamble leaves the logo blank.
-`cargo test --test deploy` enforces this. Run `gnome-shell-reload` after replacing
-an icon that was already loaded.
+`cargo test --test deploy` enforces this. After replacing an icon that was already
+loaded, log out and back in. On X11, the managed [reload helper](../README.md#installation)
+can also load the change if installed.
 
 ## Agent data source and state colors
 
