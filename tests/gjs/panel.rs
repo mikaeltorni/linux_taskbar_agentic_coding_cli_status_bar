@@ -808,7 +808,7 @@ fn opencode_free_probe_setup(source: &str) -> (Vec<String>, String) {
         };
         const now = 2000;
         const healthy = opencodeFreeBarMarkup('OC', {
-          windows: [{ label: '24h', used_percent: 25, resets_at: now + 3600, estimated: true, window_kind: 'daily-24h' }],
+          windows: [{ label: '24h', used_percent: 25, resets_at: now + 3600, estimated: true }],
           free_tier: true,
         }, now);
         const exhausted = opencodeFreeBarMarkup('OC', {
@@ -858,11 +858,11 @@ fn assert_opencode_free_results(result: &serde_json::Value) {
 }
 
 
-/// The details menu lists the window kind and extra detail lines for OpenCode Free.
+/// The OpenCode Free menu shows only the compact daily rate-limit window.
 /// Parameters: none.
 /// Returns: None after the gjs probe assertions pass.
 #[test]
-pub fn opencode_free_menu_lists_window_kind_and_detail_lines() {
+pub fn opencode_free_menu_shows_only_the_rate_window() {
     println!("parameters=none");
     if !gjs_available() {
         eprintln!("gjs not installed; skipping");
@@ -898,10 +898,10 @@ pub fn opencode_free_menu_lists_window_kind_and_detail_lines() {
     .replace("METHOD_PLACEHOLDER", &method);
     let result = run_gjs(&[], &probe);
     let lines: Vec<&str> = result.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-    assert_eq!(lines[0], "   24h: <span foreground=\"green\">~75% left</span> — resets 24h");
-    assert_eq!(lines[1], "   window: daily-24h");
-    assert_eq!(lines[2], "   window: 24h daily (free tier) — the 5h rolling window belongs to paid OpenCode Go");
-    assert_eq!(lines[3], "   requests: 150/200 used in the current window");
-    assert_eq!(lines[4], "   ~520k tokens left (estimated from yesterday: 1.3M tokens / 173 requests)");
-    println!("None");
+    assert_eq!(
+        lines,
+        vec!["   24h: <span foreground=\"green\">~75% left</span> — resets 24h"],
+        "OpenCode Free must show one compact rate window without duplicate window or detail lines"
+    );
+    println!("()");
 }

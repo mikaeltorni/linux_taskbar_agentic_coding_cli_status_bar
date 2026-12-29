@@ -712,22 +712,6 @@ class AgenticCliStatusButton extends PanelMenu.Button {
       if (Array.isArray(this._menuWindowItems))
         this._menuWindowItems.push({ item, title, window, monthLike });
     }
-    // Closer stats for windows that declare their kind: the OpenCode free
-    // tier is a 24h daily window, while the 5h rolling window belongs to the
-    // paid OpenCode Go plan — the menu says which one applies.
-    if (typeof snapshot.window_kind === 'string' && snapshot.window_kind) {
-      const item = new PopupMenu.PopupMenuItem('', { reactive: false });
-      item.label.clutter_text.set_markup(
-        `   ${GLib.markup_escape_text(`window: ${snapshot.window_kind}`, -1)}`);
-      this.menu.addMenuItem(item);
-    }
-    for (const line of Array.isArray(snapshot.detail_lines) ? snapshot.detail_lines : []) {
-      if (typeof line !== 'string' || !line)
-        continue;
-      const item = new PopupMenu.PopupMenuItem('', { reactive: false });
-      item.label.clutter_text.set_markup(`   ${GLib.markup_escape_text(line, -1)}`);
-      this.menu.addMenuItem(item);
-    }
     if (name === 'Cursor') {
       for (const line of cursorExtraDetailTexts(snapshot)) {
         this.menu.addMenuItem(new PopupMenu.PopupMenuItem(
