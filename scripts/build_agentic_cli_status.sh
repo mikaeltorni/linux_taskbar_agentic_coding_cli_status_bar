@@ -3,7 +3,7 @@
 #
 # Preference order:
 #   1. Local cargo/rustc (PATH or ~/.cargo/bin) — always run incremental
-#      `cargo build --release` then install into dist/agentic-cli-status. Cargo's own
+#      `cargo build --release --locked` then install into dist/agentic-cli-status. Cargo's own
 #      fingerprinting decides whether work is needed; never reuse a dist binary
 #      that can be older-by-content than sources.
 #   2. Existing fresh dist/agentic-cli-status only when cargo is unavailable and sources
@@ -120,6 +120,21 @@ ensure_cargo_on_path() {
   command -v cargo >/dev/null 2>&1
 }
 
+# Replace the published binary only after the complete copy succeeds.
+# Parameters: $1 - executable supplied by the selected provider.
+# Returns: success after the atomic rename, failure without replacing dist.
+publish_binary() {
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'source=%s\n' "$1" >&2
+  local staged
+  mkdir -p "$DIST_DIR" || return 1
+  staged="$(mktemp "$DIST_DIR/.$BUILD_NAME.XXXXXXXX")" || return 1
+  if ! install -m 0755 "$1" "$staged" || ! mv -fT -- "$staged" "$DIST_BIN"; then
+    rm -f -- "$staged"
+    return 1
+  fi
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'None\n' >&2
+}
+
 # build_with_cargo — Compile the release binary with the local toolchain and
 # install it into dist/. Cargo skips work when fingerprints are current.
 # Parameters: none.
@@ -130,9 +145,8 @@ build_with_cargo() {
   log "Building with local cargo…"
   (
     cd "$REPO_ROOT"
-    cargo build --release --bin "$BUILD_NAME"
-    mkdir -p "$DIST_DIR"
-    install -m 0755 "$target_dir/release/$BUILD_NAME" "$DIST_BIN"
+    cargo build --release --locked --bin "$BUILD_NAME"
+    publish_binary "$target_dir/release/$BUILD_NAME"
   )
   [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'None\n' >&2
 }
@@ -149,17 +163,13 @@ container_engine() {
 }
 
 # build_with_container — Compile inside an official Rust container image.
-# Parameters: none.
-# Returns: successful build status.
+# Parameters: $1 - available Docker or Podman command.
+# Returns: success after the container build and publication both succeed.
 build_with_container() {
-  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'parameters=none\n' >&2
-  local engine
-  engine="$(container_engine)" || {
-    log "Neither docker nor podman is available for containerized build."
-    return 1
-  }
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'engine=%s\n' "$1" >&2
+  local engine="$1"
   log "Building with $engine ($RUST_IMAGE)…"
-  mkdir -p "$DIST_DIR" "$REPO_ROOT/target"
+  mkdir -p "$REPO_ROOT/target" || return 1
   # Mount the repo read-write so cargo can write target/; copy the binary out to dist/.
   "$engine" run --rm \
     --user "$(id -u):$(id -g)" \
@@ -168,19 +178,24 @@ build_with_container() {
     -v "$REPO_ROOT:/src:rw" \
     -w /src \
     "$RUST_IMAGE" \
-    cargo build --release --bin "$BUILD_NAME"
-  install -m 0755 "$TARGET_BIN" "$DIST_BIN"
+    cargo build --release --locked --bin "$BUILD_NAME" || return 1
+  publish_binary "$TARGET_BIN" || return 1
   [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'None\n' >&2
 }
 
+# Select the release build provider and report the published binary.
+# Parameters: none.
+# Returns: success after publishing an executable.
 main() {
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'parameters=none\n' >&2
+  local engine
   if ensure_cargo_on_path; then
     # Always let cargo decide freshness, then refresh dist/ from target/release.
     build_with_cargo
   elif dist_is_fresh; then
     log "Using existing $DIST_BIN (cargo unavailable; sources not newer)"
-  elif build_with_container; then
-    :
+  elif engine="$(container_engine)"; then
+    build_with_container "$engine" || exit 1
   elif have_binary "$TARGET_BIN"; then
     # Only promote target/ when it is at least as new as sources (same freshness
     # rule as the no-cargo dist fallback).
@@ -190,8 +205,7 @@ main() {
       exit 1
     fi
     log "WARNING: promoting existing $TARGET_BIN without rebuild (no cargo/container)"
-    mkdir -p "$DIST_DIR"
-    install -m 0755 "$TARGET_BIN" "$DIST_BIN"
+    publish_binary "$TARGET_BIN" || exit 1
   else
     log "Cannot build agentic-cli-status: install cargo (rustup or apt install cargo) or docker/podman."
     exit 1
@@ -209,6 +223,7 @@ main() {
   else
     log "Ready: $DIST_BIN"
   fi
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'None\n' >&2
 }
 
 main "$@"
