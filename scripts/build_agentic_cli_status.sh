@@ -32,7 +32,7 @@ log() { printf '[build_agentic_cli_status] %s\n' "$*" >&2; }
 # Parameters: none.
 # Returns: successful help output status.
 usage() {
-  printf 'parameters=none\n' >&2
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'parameters=none\n' >&2
   cat >&2 <<'EOF'
 Usage: bash scripts/build_agentic_cli_status.sh [--print] [--bin agentic-cli-status|harbor-taskbar|acc-popup-clicks]
 
@@ -40,7 +40,7 @@ Build the agentic-cli-status release binary into dist/agentic-cli-status.
 With --print, also write the absolute binary path to stdout.
 --bin selects the native binary; default agentic-cli-status.
 EOF
-  printf 'None\n' >&2
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'None\n' >&2
 }
 
 while [ $# -gt 0 ]; do
@@ -125,7 +125,7 @@ ensure_cargo_on_path() {
 # Parameters: none.
 # Returns: successful build status.
 build_with_cargo() {
-  printf 'parameters=none\n' >&2
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'parameters=none\n' >&2
   local target_dir="${CARGO_TARGET_DIR:-target}"
   log "Building with local cargo…"
   (
@@ -134,7 +134,7 @@ build_with_cargo() {
     mkdir -p "$DIST_DIR"
     install -m 0755 "$target_dir/release/$BUILD_NAME" "$DIST_BIN"
   )
-  printf 'None\n' >&2
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'None\n' >&2
 }
 
 # container_engine — Prefer docker, then podman.
@@ -152,7 +152,7 @@ container_engine() {
 # Parameters: none.
 # Returns: successful build status.
 build_with_container() {
-  printf 'parameters=none\n' >&2
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'parameters=none\n' >&2
   local engine
   engine="$(container_engine)" || {
     log "Neither docker nor podman is available for containerized build."
@@ -170,7 +170,7 @@ build_with_container() {
     "$RUST_IMAGE" \
     cargo build --release --bin "$BUILD_NAME"
   install -m 0755 "$TARGET_BIN" "$DIST_BIN"
-  printf 'None\n' >&2
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'None\n' >&2
 }
 
 main() {

@@ -109,9 +109,9 @@ msg() {
 # Returns: zero after activation; a failing command aborts setup.
 load_component_framework() {
   # Load licensed, generated support without requiring a private checkout.
-  printf 'parameters=none\n' >&2
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'parameters=none\n' >&2
   if [[ -n "${ACS_FRAMEWORK_LOADED:-}" ]]; then
-    printf '0\n' >&2
+    [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf '0\n' >&2
     return 0
   fi
   ACS_FRAMEWORK_LOADED=1
@@ -124,26 +124,26 @@ load_component_framework() {
   # Parameters: positional arguments - message words.
   # Returns: zero after the message is displayed.
   msg() {
-    printf 'parameters=%s\n' "$*" >&2
+    [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'parameters=%s\n' "$*" >&2
     printf "\n==> %s\n" "$*"
     acs_log INFO "$*"
-    printf '0\n' >&2
+    [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf '0\n' >&2
   }
-  printf '0\n' >&2
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf '0\n' >&2
 }
 
 # Apply a prepared selection after acceptance, preserving core failure propagation.
 # Parameters: $@ - already parsed installer arguments. Returns: zero on completion.
 main() {
-  printf 'arguments=%s\n' "$*" >&2
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'arguments=%s\n' "$*" >&2
   isc_plan_install
-  if [[ "$ISC_PLAN_ACTION" == cancel ]]; then printf '0\n' >&2; return 0; fi
+  if [[ "$ISC_PLAN_ACTION" == cancel ]]; then [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf '0\n' >&2; return 0; fi
   if [[ "$ISC_PLAN_ACTION" == install ]]; then
     msg "=== Agentic Coding CLI Status Bar Setup ==="
     install_agentic_status_core
   fi
   _isc_apply_plan "$ISC_ARGUMENT_ORIGIN"
-  printf '0\n' >&2
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf '0\n' >&2
   return 0
 }
 

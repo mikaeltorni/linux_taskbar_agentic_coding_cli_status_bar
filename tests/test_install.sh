@@ -484,11 +484,52 @@ fi
 exec /usr/bin/getent "\$@"
 EOF
 chmod +x "$BIN_DIR/getent"
-PATH="$BIN_DIR:$PATH" SUDO_USER="$TEST_USER" DISPLAY=:99 HOME="$LIST_HOME" \
+MT_STACK_VERBOSE=0 PATH="$BIN_DIR:$PATH" SUDO_USER="$TEST_USER" DISPLAY=:99 HOME="$LIST_HOME" \
   XDG_CONFIG_HOME="$LIST_HOME/.config" XDG_STATE_HOME="$LIST_HOME/.local/state" \
   ISC_FUNCTIONS_DIR="$ISC_FUNCTIONS_DIR_RESOLVED" \
-  bash "$REPO_ROOT/install.sh" --list-components >"$TMP_DIR/list.out" 2>/dev/null || {
+  bash "$REPO_ROOT/install.sh" --list-components >"$TMP_DIR/list.out" 2>"$TMP_DIR/list.err" || {
     FAIL=$((FAIL + 1)); echo "FAIL: --list-components exited non-zero"; }
+if [ -s "$TMP_DIR/list.err" ]; then
+  FAIL=$((FAIL + 1)); echo "FAIL: quiet --list-components wrote diagnostic stderr"
+else
+  PASS=$((PASS + 1))
+fi
+MT_STACK_VERBOSE=1 PATH="$BIN_DIR:$PATH" SUDO_USER="$TEST_USER" DISPLAY=:99 HOME="$LIST_HOME" \
+  XDG_CONFIG_HOME="$LIST_HOME/.config" XDG_STATE_HOME="$LIST_HOME/.local/state" \
+  ISC_FUNCTIONS_DIR="$ISC_FUNCTIONS_DIR_RESOLVED" \
+  bash "$REPO_ROOT/install.sh" --list-components >"$TMP_DIR/list-verbose.out" 2>"$TMP_DIR/list-verbose.err" || {
+    FAIL=$((FAIL + 1)); echo "FAIL: verbose --list-components exited non-zero"; }
+if ! cmp -s "$TMP_DIR/list.out" "$TMP_DIR/list-verbose.out"; then
+  FAIL=$((FAIL + 1)); echo "FAIL: verbose --list-components changed stdout"
+else
+  PASS=$((PASS + 1))
+fi
+if ! grep -q '^parameters=none$' "$TMP_DIR/list-verbose.err"; then
+  FAIL=$((FAIL + 1)); echo "FAIL: verbose --list-components omitted diagnostics"
+else
+  PASS=$((PASS + 1))
+fi
+if MT_STACK_VERBOSE=0 PATH="$BIN_DIR:$PATH" SUDO_USER="$TEST_USER" DISPLAY=:99 HOME="$LIST_HOME" \
+  XDG_CONFIG_HOME="$LIST_HOME/.config" XDG_STATE_HOME="$LIST_HOME/.local/state" \
+  ISC_FUNCTIONS_DIR="$ISC_FUNCTIONS_DIR_RESOLVED" \
+  bash "$REPO_ROOT/install.sh" --not-a-real-option >"$TMP_DIR/invalid-quiet.out" 2>"$TMP_DIR/invalid-quiet.err"; then
+  INVALID_QUIET_RC=0
+else
+  INVALID_QUIET_RC=$?
+fi
+if MT_STACK_VERBOSE=1 PATH="$BIN_DIR:$PATH" SUDO_USER="$TEST_USER" DISPLAY=:99 HOME="$LIST_HOME" \
+  XDG_CONFIG_HOME="$LIST_HOME/.config" XDG_STATE_HOME="$LIST_HOME/.local/state" \
+  ISC_FUNCTIONS_DIR="$ISC_FUNCTIONS_DIR_RESOLVED" \
+  bash "$REPO_ROOT/install.sh" --not-a-real-option >"$TMP_DIR/invalid-verbose.out" 2>"$TMP_DIR/invalid-verbose.err"; then
+  INVALID_VERBOSE_RC=0
+else
+  INVALID_VERBOSE_RC=$?
+fi
+if [ "$INVALID_QUIET_RC" -eq 0 ] || [ "$INVALID_VERBOSE_RC" -ne "$INVALID_QUIET_RC" ]; then
+  FAIL=$((FAIL + 1)); echo "FAIL: verbosity changed invalid-argument failure status"
+else
+  PASS=$((PASS + 1))
+fi
 for ID in codex_monitor claude_code_monitor grok_monitor opencode_go_monitor openrouter_monitor cursor_monitor vibe_monitor polling_rate tmux_console startup_service; do
   assert_file_contains "$TMP_DIR/list.out" "$ID" "--list-components should list $ID"
 done

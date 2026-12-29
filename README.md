@@ -158,6 +158,7 @@ These environment variables are optional. Set installer variables in front of th
 | `ACC_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | Where ACC stores its state |
 | `ACS_LOG_DIR` | `.log/` in the checkout | Directory for log files |
 | `ACS_RUST_IMAGE` | `rust:1-bookworm` | Container image used when `cargo` is missing |
+| `MT_STACK_VERBOSE` | `0` | Set to `1` to print installer diagnostic traces to stderr |
 
 Cookies and keys are secrets. They stay in local files; never commit or share them. The installer prints the values of variables that are already set, so check its output before sharing it. The [configuration reference](docs/configuration.md) lists all settings and variables, and the [monitor setup guide](docs/monitors.md) explains credentials for each provider.
 
