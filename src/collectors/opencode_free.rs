@@ -52,8 +52,8 @@ fn used_percent(used: f64, cap: f64, fallback: Option<f64>) -> f64 {
 
 /// Build the poller snapshot from one ACC reading document.
 /// Parameters: reading - parsed `opencode_free.json`; now - current epoch seconds.
-/// Returns: snapshot with the daily window and its estimate fields, or an empty
-///     window set when the account is not on the free tier.
+/// Returns: snapshot with one compact daily window, or an empty window set when
+///     the account is not on the free tier.
 fn snapshot_from_reading(reading: &Value, now: f64) -> Value {
     println!("reading={reading}, now={now}");
     let free_tier = reading.get("free_tier").and_then(Value::as_bool).unwrap_or(false);
@@ -68,11 +68,6 @@ fn snapshot_from_reading(reading: &Value, now: f64) -> Value {
             .and_then(Value::as_str)
             .filter(|text| !text.is_empty())
             .unwrap_or(OPENCODE_FREE_WINDOW_LABEL)
-            .to_string();
-        let window_kind = reading
-            .get("window_kind")
-            .and_then(Value::as_str)
-            .unwrap_or("daily-24h")
             .to_string();
         let requests_used = reading
             .get("requests_used")
@@ -92,21 +87,12 @@ fn snapshot_from_reading(reading: &Value, now: f64) -> Value {
         let resets_at = reading
             .get("resets_at")
             .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)));
-        let mut window = json!({
+        let window = json!({
             "label": label,
             "used_percent": used,
             "resets_at": resets_at,
             "estimated": true,
-            "window_kind": window_kind,
-            "requests_used": requests_used,
-            "requests_cap": requests_cap,
-            "tokens_today": reading.get("tokens_today").cloned().unwrap_or(Value::Null),
-            "tokens_yesterday": reading.get("tokens_yesterday").cloned().unwrap_or(Value::Null),
-            "tokens_left_estimate": reading.get("tokens_left_estimate").cloned().unwrap_or(Value::Null),
         });
-        if let Some(models) = reading.get("models") {
-            window["models"] = models.clone();
-        }
         let mut snap = crate::snapshot::snapshot(
             OPENCODE_FREE_SOURCE,
             Some(observed_at),
@@ -116,10 +102,6 @@ fn snapshot_from_reading(reading: &Value, now: f64) -> Value {
         );
         snap["windows"] = json!([window]);
         snap["free_tier"] = json!(true);
-        snap["window_kind"] = json!(window_kind);
-        if let Some(lines) = reading.get("detail_lines") {
-            snap["detail_lines"] = lines.clone();
-        }
         snap
     } else {
         let mut snap = crate::snapshot::snapshot(OPENCODE_FREE_SOURCE, Some(observed_at), None, Vec::new(), None);
@@ -212,8 +194,12 @@ mod tests {
         path
     }
 
+    /// Build the compact free-tier snapshot from over-detailed publisher JSON.
+    /// Parameters: none.
+    /// Returns: none after asserting only standard window fields remain.
     #[test]
-    fn builds_free_window_with_estimate_fields() {
+    fn builds_compact_free_window_from_publisher_reading() {
+        println!("parameters=none");
         let sandbox = Sandbox::new();
         write_reading(
             &sandbox,
@@ -228,6 +214,7 @@ mod tests {
                 "tokens_today": 2_800_000,
                 "tokens_yesterday": 1_300_000,
                 "tokens_left_estimate": 520_000,
+                "models": ["deepseek-v4.1-flash-free"],
                 "resets_at": 2000 + 3600,
                 "detail_lines": ["window: 24h daily (free tier), not the 5h rolling Go window"]
             }),
@@ -236,16 +223,29 @@ mod tests {
         assert!(result.get("error").unwrap().is_null());
         assert_eq!(result["free_tier"], json!(true));
         assert_eq!(result["plan"], json!("free"));
-        assert_eq!(result["window_kind"], json!("daily-24h"));
+        assert!(
+            result.get("window_kind").is_none(),
+            "snapshot must omit window_kind: {result}"
+        );
+        assert!(
+            result.get("detail_lines").is_none(),
+            "snapshot must omit detail_lines: {result}"
+        );
         let window = &result["windows"][0];
         assert_eq!(window["label"], json!("24h"));
         assert_eq!(window["used_percent"], json!(75.0));
         assert_eq!(window["resets_at"], json!(5600));
         assert_eq!(window["estimated"], json!(true));
-        assert_eq!(window["requests_used"], json!(150.0));
-        assert_eq!(window["tokens_left_estimate"], json!(520_000));
-        assert_eq!(result["detail_lines"][0], json!("window: 24h daily (free tier), not the 5h rolling Go window"));
+        let mut keys: Vec<&str> = window
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["estimated", "label", "resets_at", "used_percent"]);
         assert_eq!(result["observed_at"], json!(2000.0));
+        println!("()");
     }
 
     #[test]

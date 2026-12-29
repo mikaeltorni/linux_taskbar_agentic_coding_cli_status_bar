@@ -86,7 +86,7 @@ const snapshot = {generated_at: 2000, poll_interval_seconds: 5, clis: {
     claude_code: {...verified},
     grok: {...verified},
     opencode_go: {...verified},
-    opencode_free: {enabled: true, available: true, free_tier: true, window_kind: 'daily-24h',
+    opencode_free: {enabled: true, available: true, free_tier: true,
         windows: [{label: '24h', used_percent: 25, resets_at: 2003600, estimated: true}]},
     openrouter: {...verified},
     cursor: verified,

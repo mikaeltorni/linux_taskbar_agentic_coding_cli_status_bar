@@ -67,6 +67,7 @@ printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{
                 "tokens_today": 2_800_000,
                 "tokens_yesterday": 1_300_000,
                 "tokens_left_estimate": 520_000,
+                "models": ["deepseek-v4.1-flash-free"],
                 "detail_lines": ["window: 24h daily (free tier), not the 5h rolling Go window"]
             })
             .to_string(),
@@ -81,6 +82,27 @@ printf '%s\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{
         assert_eq!(free["windows"][0]["used_percent"], json!(75.0));
         assert_eq!(free["windows"][0]["estimated"], json!(true));
         assert_eq!(free["windows"][0]["resets_at"], json!((NOW + 3600.0) as i64));
+        assert!(
+            free.get("window_kind").is_none(),
+            "status must omit window_kind: {free}"
+        );
+        assert!(
+            free.get("detail_lines").is_none(),
+            "status must omit detail_lines: {free}"
+        );
+        for key in [
+            "requests_used",
+            "requests_cap",
+            "tokens_today",
+            "tokens_yesterday",
+            "tokens_left_estimate",
+            "models",
+        ] {
+            assert!(
+                free["windows"][0].get(key).is_none(),
+                "status window must omit {key}: {free}"
+            );
+        }
         assert_eq!(
             status["clis"]["opencode_go"]["available"],
             json!(false)
