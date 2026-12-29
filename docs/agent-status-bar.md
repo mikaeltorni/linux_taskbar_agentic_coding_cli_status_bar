@@ -169,8 +169,10 @@ Holding **Shift** as well hides the prompts, here and over a tile, so
 `Super+Shift` shortcuts do not open them.
 
 Images attached to those prompts appear as thumbnails under their prompt, in both
-the focused-terminal card and the tile preview. Keep **Super** held and click a
-thumbnail to open it in the default image viewer. This needs an Agent Command
+the focused-terminal card and the tile preview. Hold **Ctrl+Super** instead of
+**Super** alone to expand the preview card and its images to ~90% of the primary
+monitor, centered on screen. Keep **Super** (or **Ctrl+Super**) held and click an
+image to open it in the default image viewer. This needs an Agent Command
 Center version whose `prompt-history --json` includes `prompt_images`.
 
 Hover an ACC terminal tile to see its Git and review totals, for example

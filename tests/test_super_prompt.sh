@@ -75,6 +75,10 @@ export default class SuperTest {
             const [imageX, imageY] = image?.get_transformed_position() ?? [0, 0];
             GLib.file_set_contents(`${GLib.getenv('TMPDIR')}/image`, image
                 ? `${Math.round(imageX + image.width / 2)} ${Math.round(imageY + image.height / 2)} ${image.width}x${image.height}` : '');
+            const primary = Main.layoutManager.primaryMonitor;
+            const firstCard = cards[0] ?? null;
+            GLib.file_set_contents(`${GLib.getenv('TMPDIR')}/card_geom`, firstCard && primary
+                ? `${firstCard.width}x${firstCard.height} ${primary.width}x${primary.height}` : '');
             GLib.file_set_contents(`${GLib.getenv('TMPDIR')}/focus`, global.display.focus_window?.title ?? '');
             return GLib.SOURCE_CONTINUE;
         });
@@ -225,6 +229,53 @@ else
   echo "FAIL: clicking the image did not open it"; failures=$((failures + 1))
 fi
 expect_card "the image card hides on release" ''
+
+# Holding Ctrl with Super expands the focused-window card and image to ~90% of the primary monitor.
+rm -f "$TMPDIR/opened"
+xdotool keydown Super_L; sleep 1
+read -r _ _ normal_image_size < "$TMPDIR/image" || true
+xdotool keydown Control_L; sleep .5
+read -r exp_image_x exp_image_y exp_image_size < "$TMPDIR/image" || true
+read -r card_dims mon_dims < "$TMPDIR/card_geom" || true
+if [[ ${card_dims:-} =~ ^[0-9]+x[0-9]+$ && ${mon_dims:-} =~ ^[0-9]+x[0-9]+$ ]]; then
+  card_w="${card_dims%x*}"
+  mon_w="${mon_dims%x*}"
+  expected_w=$(( mon_w * 9 / 10 ))
+  if (( card_w >= expected_w - 4 && card_w <= expected_w + 4 )); then
+    echo "ok: Ctrl+Super expands card width to 90% of primary monitor ($card_dims on $mon_dims)"
+  else
+    echo "FAIL: Ctrl+Super card width $card_w did not match 90% of $mon_w"; failures=$((failures + 1))
+  fi
+else
+  echo "FAIL: Ctrl+Super card geometry missing: ${card_dims:-none} / ${mon_dims:-none}"; failures=$((failures + 1))
+fi
+if [[ ${exp_image_size:-} =~ ^([0-9]+)x([0-9]+)$ && ${normal_image_size:-} =~ ^([0-9]+)x([0-9]+)$ ]]; then
+  exp_w="${exp_image_size%x*}"
+  exp_h="${exp_image_size#*x}"
+  norm_h="${normal_image_size#*x}"
+  if (( exp_h > norm_h && exp_h > 200 && exp_w - 2 * exp_h <= 2 && 2 * exp_h - exp_w <= 2 )); then
+    echo "ok: Ctrl+Super scales image larger than normal ($normal_image_size -> $exp_image_size)"
+  else
+    echo "FAIL: Ctrl+Super image did not expand cleanly ($normal_image_size -> $exp_image_size)"; failures=$((failures + 1))
+  fi
+else
+  echo "FAIL: Ctrl+Super image size missing ($normal_image_size -> ${exp_image_size:-none})"; failures=$((failures + 1))
+fi
+xdotool mousemove "${exp_image_x:-0}" "${exp_image_y:-0}"; sleep .2; xdotool click 1; sleep 1
+if [[ $(cat "$TMPDIR/opened" 2>/dev/null) == "$TMPDIR/shot.png" ]]; then
+  echo "ok: clicking the expanded Ctrl+Super image opens it"
+else
+  echo "FAIL: clicking the expanded Ctrl+Super image did not open it"; failures=$((failures + 1))
+fi
+xdotool keyup Control_L; sleep .4
+read -r _ _ restored_image_size < "$TMPDIR/image" || true
+if [[ $restored_image_size == "$normal_image_size" ]]; then
+  echo "ok: releasing Ctrl restores normal image size ($restored_image_size)"
+else
+  echo "FAIL: releasing Ctrl did not restore normal image size ($restored_image_size vs $normal_image_size)"; failures=$((failures + 1))
+fi
+xdotool keyup Super_L; sleep .3
+expect_card "the expanded image card hides on Super release" ''
 
 # An image on a prompt between the first and latest one is still drawn and clickable.
 rm -f "$TMPDIR/opened"
