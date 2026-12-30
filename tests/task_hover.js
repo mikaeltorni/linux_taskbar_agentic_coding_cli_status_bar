@@ -292,10 +292,12 @@ button._file = {get_parent: () => ({get_child: name => ({
 cell.hover = true;
 for (const [summary, expected, unpushed = 7] of [
     [null, undefined, 0],
-    [{paths: ['/task'], commits: 1}, '1 unreviewed commit', 0],
-    [{paths: ['/task'], commits: 3, additions: 42, deletions: 8}, '↑7 · 3 unreviewed commits · +42 -8'],
-    [{paths: ['/task'], commits: 1}, '↑7 · 1 unreviewed commit'],
-    [{paths: ['/task'], commits: 0, additions: 0, deletions: 0}, '↑7 · 0 unreviewed commits · +0 -0'],
+    [{paths: ['/task'], commits: 1, additions: 2, deletions: 0}, '+2 -0', 0],
+    [{paths: ['/task'], commits: 3, additions: 42, deletions: 8}, '↑7 · +42 -8'],
+    [{paths: ['/task'], commits: 1}, '↑7'],
+    [{paths: ['/task'], commits: 0, additions: 0, deletions: 0}, '↑7'],
+    [{paths: ['/task'], commits: 0, additions: 0, deletions: 0}, undefined, 0],
+    [{paths: ['/task'], commits: 0, additions: -1, deletions: 2}, '↑7'],
     [{paths: ['/previous'], commits: 5, additions: 9, deletions: 1}, '↑7'],
 ]) {
     documents['agent_status_snapshot.json'].by_tmux['acc-exact'] = {
@@ -304,22 +306,24 @@ for (const [summary, expected, unpushed = 7] of [
     documents['session_review_stats.json']['acc-exact'] = summary;
     button._syncTaskHover(cell, registered, provider, 3);
     const detailRows = button._taskHoverItem._amsTitle.get_parent().get_parent().children;
-    check(detailRows.at(-1).text === expected, `window review with ${unpushed} outgoing should show ${expected}`);
+    const statsLabel = detailRows.at(-1);
+    const shown = statsLabel.visible === false ? (statsLabel.text || undefined) : statsLabel.text;
+    check(shown === expected, `window review with ${unpushed} outgoing should show ${expected}`);
 }
 deferReads = true;
 const hoverStats = () => button._taskHoverItem._amsTitle.get_parent().get_parent().children.at(-1).text;
-documents['session_review_stats.json']['acc-exact'] = {paths: ['/task'], commits: 2};
+documents['session_review_stats.json']['acc-exact'] = {paths: ['/task'], additions: 42, deletions: 8};
 button._syncTaskHover(cell, registered, provider, 3);
 pendingReads.shift()();
 pendingReads.shift()();
-check(hoverStats() === '↑7 · 2 unreviewed commits', 'complete delayed hover');
-documents['session_review_stats.json']['acc-exact'].commits = 0;
+check(hoverStats() === '↑7 · +42 -8', 'complete delayed hover');
+documents['session_review_stats.json']['acc-exact'] = {paths: ['/task'], additions: 0, deletions: 0};
 button._syncTaskHover(cell, registered, provider, 3);
-check(hoverStats() === '↑7 · 2 unreviewed commits', 'refresh must not collapse the stats row');
+check(hoverStats() === '↑7 · +42 -8', 'refresh must not collapse the stats row');
 pendingReads.shift()();
-check(hoverStats() === '↑7 · 2 unreviewed commits', 'refresh must not flash an arrow alone');
+check(hoverStats() === '↑7 · +42 -8', 'refresh must not flash an arrow alone');
 pendingReads.shift()();
-check(hoverStats() === '↑7 · 0 unreviewed commits', 'replace totals together after review');
+check(hoverStats() === '↑7', 'replace totals together after review');
 button._syncTaskHover(cell, registered, provider, 3);
 pendingReads.shift()();
 button._syncTaskHover(cell, {...registered, tmux_name: 'acc-other'}, provider, 3);

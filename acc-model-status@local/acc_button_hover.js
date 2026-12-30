@@ -50,7 +50,7 @@ function readHoverDocument(file, consume) {
     print(undefined);
 }
 
-/** Show positive outgoing counts, pending reviews and their line totals for the exact terminal while its detail row is current.
+/** Show positive outgoing counts and line totals for the exact terminal while its detail row is current.
  * Parameters: button - hover owner; item - displayed row; name - ACC tmux name.
  * Returns: undefined.
  */
@@ -94,12 +94,12 @@ function showHoverStats(button, item, name) {
         }
         readHoverDocument(directory.get_child('session_review_stats.json'), summaries => {
             const stats = summaries?.[name];
-            if (Number.isSafeInteger(stats?.commits) && Array.isArray(stats.paths) &&
-                paths.length === stats.paths.length && paths.every((path, index) => path === stats.paths[index])) {
-                parts.push(`${stats.commits} unreviewed commit${stats.commits === 1 ? '' : 's'}`);
-                if (Number.isSafeInteger(stats.additions) && Number.isSafeInteger(stats.deletions))
-                    parts.push(`+${stats.additions} -${stats.deletions}`);
-            }
+            if (Array.isArray(stats?.paths) &&
+                paths.length === stats.paths.length && paths.every((path, index) => path === stats.paths[index]) &&
+                Number.isSafeInteger(stats.additions) && stats.additions >= 0 &&
+                Number.isSafeInteger(stats.deletions) && stats.deletions >= 0 &&
+                (stats.additions > 0 || stats.deletions > 0))
+                parts.push(`+${stats.additions} -${stats.deletions}`);
             publish();
         });
     });
