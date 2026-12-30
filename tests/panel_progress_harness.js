@@ -193,7 +193,7 @@ class SearchEntry extends Actor {
 }
 const St = {Side: {BOTTOM: 3}, Icon: Actor, BoxLayout: Actor, DrawingArea: Actor, Label: Actor,
     Widget: Actor, Button: Actor, Entry: SearchEntry};
-const Clutter = {ModifierType: {CONTROL_MASK: 4, MOD1_MASK: 8},
+const Clutter = {ModifierType: {SHIFT_MASK: 1, CONTROL_MASK: 4, MOD1_MASK: 8, MOD4_MASK: 64, SUPER_MASK: 67108864},
     ActorAlign: {CENTER: 0, FILL: 1, END: 2, START: 3}, BinLayout: class {}, FixedLayout: class {},
     GrabState: {KEYBOARD: 1}, EventType: {KEY_PRESS: 1, BUTTON_PRESS: 2},
     KEY_Escape: 27, KEY_Return: 13, KEY_Up: 38, KEY_Down: 40, EVENT_STOP: 1, EVENT_PROPAGATE: 0};
@@ -258,14 +258,17 @@ ${snippets.join('\n')}
     const {recoverStalledLayout, liveTimer, readPayload, scopePayloadToWindows, withWindowDisplayIds, readWindowDisplayIds,
         withPermanentWindowIds, readPermanentWindowIds,
         ageSeconds, STALE_SECONDS,
-        unreadCompletionCount, saveUnreadStates, log, workspaceAttentionCounts, panelHarnessRateRows,
+        log, workspaceAttentionCounts, panelHarnessRateRows,
         recordRateSamples, saveRateHistory} = services;
+    const unreadCompletionCount = (...args) => services.unreadCompletionCount(...args);
+    const saveUnreadStates = (...args) => services.saveUnreadStates(...args);
     class Destroyer extends St.BoxLayout { _closeSearch = () => {}; _hideTaskConfirmation = () => {}; ${declaration('_hideTaskHover', true)} ${declaration('destroy', true)} }
     return {buildTaskProgressLayer, updateTaskProgress, agentPhaseBadgeColor, panelTaskProgressValue, panelProgressUnderway, panelProgressOpacity, panelLogoFlashOpacity, paintPanelTaskProgress, buildPanelTaskProgress,
         Destroyer, paintPanelWorkspaceSeparator, focus: {${declaration('_focusAgent', true)}},
         confirmation: {${['_showTaskConfirmation', '_hideTaskConfirmation', '_confirmTaskCompletion', '_queueRefresh']
             .map(name => declaration(name, true)).join(',')}},
         updater: {${['_hideTaskHover', '_setPanelTaskHidden', '_syncHiddenTaskWindows', '_togglePanelRecovery', '_buildPanelEntryCell', '_showPanelRecovery', '_onRecoveryStageEvent', '_dismissRecoveryOutside', '_destroyPanelRecoveryPopup', '_stopRecoveryX11Clicks', '_refresh', '_icon', '_providerIcon', '_agentMenuItem', '_updatePanelProgress', '_liveTaskProgressLayers', '_syncPanelPulseTimer', '_applyPanelProgressPulse',
+            ...(source.includes('_markPanelTaskRead') ? ['_markPanelTaskRead'] : []),
             '_toggleSearch', '_openSearch', '_closeSearch', '_moveSearchSelection', '_activateSearchSelection',
             ...(source.includes('\n    _updatePanelTaskEstimate(') ? ['_updatePanelTaskEstimate'] : []),
             ...(source.includes('\n    _renderWorkspaceAttention(') ? ['_renderWorkspaceAttention'] : [])].map(name => declaration(name, true)).join(',')}}};`);

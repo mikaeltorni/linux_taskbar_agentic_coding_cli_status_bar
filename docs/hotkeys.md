@@ -56,6 +56,7 @@ arguments the helper continues to report outside clicks for popup dismissal.
 | Hover a tile + `F2` / `Shift+F2` | Rename the task / start a blank title (also with Super held). While renaming, `Alt+1..Alt+9` pick the task category shown below the field; without a pick the AI classifies the new title with the session context and the choice flashes at the card's top-left. |
 | Hover a tile + `F3` | Open committed-change review. |
 | `F4` `F5` `F6` `F8` `F9` `F10` `F11` `F12` `F7` (with Linux Keyboard Workflows bridging) | Review/completion, handoff confirm, transfer picker, history, account picker, bind directory, archive/delete confirmations, STOPPED batch picker. |
+| `Shift`+click a tile | Mark an unread flashing completion as read without focusing or switching to its window. |
 | `Ctrl`+click a tile | Temporarily hide the instance (recover via the workspace label popup). |
 | Hidden task in a workspace popup | Click to focus or minimize, Ctrl+click to restore to the panel. |
 | Left Alt+click a registered task | Review and confirm completion. |

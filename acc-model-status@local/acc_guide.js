@@ -42,6 +42,8 @@ const taskShortcuts = (cell, agent, searchKey) => {
     const lines = [];
     if (Number.isInteger(agent.windowSequence))
         lines.push(cell._amsVisibility === 'Restore' ? 'Click   Focus / minimize' : 'Click   Focus terminal');
+    if (agent.unread_completion)
+        lines.push('Shift+Click   Mark as read');
     if (cell._amsVisibility)
         lines.push('Ctrl+Click   ' + cell._amsVisibility);
     const registered = completionCommand(agent);
