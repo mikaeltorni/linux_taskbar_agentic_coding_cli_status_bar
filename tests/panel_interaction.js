@@ -31,7 +31,11 @@ class NativePanelButton {
         print(`this=${this} alignment=${alignment} name=${name}`);
         this.track_hover = true;
         this.style = '';
-        this.menu = {connect: () => 1};
+        this.menu = {
+            connect: () => 1,
+            open: animation => { this.menu.openedWith = animation; this.menu.isOpen = this.menu.hasRows; },
+            toggle: () => this.menu.open('full'),
+        };
         print(undefined);
     }
     add_child = child => { this.child = child; };
@@ -100,6 +104,13 @@ hoverButton._startWatching = () => {};
 hoverButton._startWindowWatching = () => {};
 hoverButton._refresh = () => {};
 hoverButton._init({dir: {get_child: () => ({})}});
+let builds = 0;
+hoverButton._prepareMenu = () => { builds++; hoverButton.menu.hasRows = true; };
+hoverButton.vfunc_event(event(Clutter.EventType.BUTTON_PRESS, 3));
+check(hoverButton.menu.isOpen && hoverButton.menu.openedWith === 'full' && builds === 1,
+    'prepare rows before the native menu checks whether it is empty');
+hoverButton.menu.open('full');
+check(builds === 1, 'opening an already visible menu keeps its existing click targets');
 check(startupTrace.includes('acc-model-status: confirmed-close native session routing loaded'),
     'initialization identifies the actual loaded completion handler in the Shell journal');
 check(hoverButton.track_hover === false, 'enclosing panel never tracks whole-bar hover');
