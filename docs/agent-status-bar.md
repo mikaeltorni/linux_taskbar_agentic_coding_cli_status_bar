@@ -347,7 +347,7 @@ individual bar, with no green glow around the panel and no `W<n>:<count>` worksp
 on the panel. The expanded menu retains a steady green unread row highlight
 and workspace completion counts. These counts include only finished, unopened
 turns; waiting, stopped, and already opened turns do not appear in them.
-Focusing that agent's CLI window stops its pulse and clears its menu highlights; a turn that finishes while its window is focused
+Focusing that agent's CLI window—or holding only `Shift` and left-clicking its taskbar tile—stops its pulse and clears its menu highlights without switching to or focusing that window on `Shift`+click; a turn that finishes while its window is focused
 starts acknowledged. The extension keeps acknowledgements in
 `~/.local/state/codex-agent-tracker/model-status-unread.json` so a Shell reload
 does not revive an opened completion. Each new turn can raise a new highlight.

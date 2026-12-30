@@ -104,16 +104,28 @@ function buildPanelTaskFooter() {
 
 /**
  * Wire the cell's left-click routing: Ctrl toggles hidden, Alt requests
- * completion, plain click focuses the agent's window.
+ * completion, Shift marks unread completions read without focusing, plain click
+ * focuses the agent's window.
  * Parameters: cell - cell widget; bar - progress bar actor holding the agent;
  * focusAgent - focus callback; toggleHidden - hidden-toggle callback;
- * requestCompletion - completion-request callback. Returns: undefined.
+ * requestCompletion - completion-request callback; markRead - mark-as-read callback.
+ * Returns: undefined.
  */
-function connectPanelCellClick(cell, bar, focusAgent, toggleHidden, requestCompletion) {
+function connectPanelCellClick(cell, bar, focusAgent, toggleHidden, requestCompletion, markRead = null) {
+    print(`cell=${cell} bar=${bar} focusAgent=${focusAgent} toggleHidden=${toggleHidden} requestCompletion=${requestCompletion} markRead=${markRead}`);
     cell.connect('button-press-event', (_cell, event) => {
         if (event.get_button() !== 1)
             return Clutter.EVENT_PROPAGATE;
         const modifiers = event.get_state?.() ?? 0;
+        const otherModifiers = (Clutter.ModifierType.CONTROL_MASK || 0) |
+            (Clutter.ModifierType.MOD1_MASK || 0) |
+            (Clutter.ModifierType.SUPER_MASK || 0) |
+            (Clutter.ModifierType.MOD4_MASK || 0);
+        if ((modifiers & Clutter.ModifierType.SHIFT_MASK) && !(modifiers & otherModifiers)) {
+            if (markRead)
+                markRead(bar._amsAgent);
+            return Clutter.EVENT_STOP;
+        }
         if ((modifiers & Clutter.ModifierType.CONTROL_MASK) && toggleHidden) {
             toggleHidden();
             return Clutter.EVENT_STOP;
@@ -127,6 +139,7 @@ function connectPanelCellClick(cell, bar, focusAgent, toggleHidden, requestCompl
             focusAgent(sequence);
         return Clutter.EVENT_STOP;
     });
+    print(undefined);
 }
 
 /**
@@ -159,18 +172,19 @@ function assemblePanelTaskCell(cell, logo, bar, parts) {
  * focusAgent - callback activating the scoped window sequence, or null for noninteractive rendering;
  * toggleHidden - callback changing panel visibility, or null for an inert cell;
  * inRecovery - whether to use the larger task cell and logo in the recovery popup;
- * requestCompletion - callback for the selected cell and its current task details.
+ * requestCompletion - callback for the selected cell and its current task details;
+ * markRead - callback marking an unread completion read without focusing the window.
  * Returns: a fixed-width task tile with retained progress, labels and a selection outline.
  */
-function buildPanelTaskCell(agent, focusAgent = null, toggleHidden = null, inRecovery = false, requestCompletion = null) {
-    print(`agent=${agent} focusAgent=${focusAgent} toggleHidden=${toggleHidden} inRecovery=${inRecovery} requestCompletion=${requestCompletion}`);
+function buildPanelTaskCell(agent, focusAgent = null, toggleHidden = null, inRecovery = false, requestCompletion = null, markRead = null) {
+    print(`agent=${agent} focusAgent=${focusAgent} toggleHidden=${toggleHidden} inRecovery=${inRecovery} requestCompletion=${requestCompletion} markRead=${markRead}`);
     const actionable = Boolean(focusAgent && Number.isInteger(agent.windowSequence));
-    const cell = buildPanelCellShell(inRecovery, Boolean(toggleHidden || requestCompletion || actionable), actionable);
+    const cell = buildPanelCellShell(inRecovery, Boolean(toggleHidden || requestCompletion || markRead || actionable), actionable);
     const logo = buildPanelTaskLogo(cell.width);
     const bar = buildPanelTaskProgress(agent);
     bar.x_align = Clutter.ActorAlign.CENTER;
     const parts = buildPanelTaskFooter();
-    connectPanelCellClick(cell, bar, focusAgent, toggleHidden, requestCompletion);
+    connectPanelCellClick(cell, bar, focusAgent, toggleHidden, requestCompletion, markRead);
     assemblePanelTaskCell(cell, logo, bar, parts);
     print(cell);
     return cell;

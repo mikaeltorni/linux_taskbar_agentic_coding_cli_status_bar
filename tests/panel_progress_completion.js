@@ -286,3 +286,98 @@ button._harborEntries = [];
 button._updatePanelProgress(null, false);
 check(visibleBars(button._panelProgress).length === 0, 'ended Harbor membership leaves no separate panel strip');
 print('PASS: Harbor shares workspace headings, normal cell/fill typography and geometry; only its count is pink.');
+
+// Shift+left-click marks an unread flashing tile as read without focusing its window.
+{
+    const unreadAgent = {
+        session_id: 'shift-unread',
+        workspace: 2,
+        monitor: 0,
+        windowSequence: 91,
+        phase: 'DONE',
+        focused: false,
+        unread_completion: true,
+        ready_completed_at: '2026-12-30T10:00:00Z',
+        workflow: {available: true, fraction: 1},
+    };
+    const readAgent = {
+        session_id: 'shift-read',
+        workspace: 2,
+        monitor: 0,
+        windowSequence: 92,
+        phase: 'RUNNING',
+        focused: false,
+        unread_completion: false,
+        workflow: {available: true, fraction: 0.5},
+    };
+    const shiftPayload = {providers: [{kind: 'codex', label: 'Codex', agents: [unreadAgent, readAgent]}]};
+    const focused = [];
+    const savedStates = [];
+    const savedFocus = button._focusAgent;
+    const savedSaveUnread = services.saveUnreadStates;
+    const savedUnreadCountFn = services.unreadCompletionCount;
+    button._focusAgent = sequence => focused.push(sequence);
+    button._unreadStates = new Map([
+        ['shift-unread', {phase: 'DONE', unread: true, confirmed: true, completedAt: '2026-12-30T10:00:00Z'}],
+    ]);
+    button._unreadFile = {get_path: () => '/isolated/unread.json'};
+    button._unreadCount = 1;
+    services.saveUnreadStates = (_file, states) => savedStates.push(new Map(states));
+    services.unreadCompletionCount = (p, states) => {
+        let count = 0;
+        for (const provider of p.providers || []) {
+            for (const agent of provider.agents || []) {
+                const state = states.get(agent.session_id);
+                agent.unread_completion = Boolean(state?.unread);
+                if (agent.unread_completion)
+                    count += 1;
+            }
+        }
+        return count;
+    };
+    button._updatePanelProgress(shiftPayload, false, true);
+    const bars = visibleBars(button._panelProgress);
+    const unreadCell = bars.find(bar => bar._amsAgent.session_id === 'shift-unread').get_parent();
+    const readCell = bars.find(bar => bar._amsAgent.session_id === 'shift-read').get_parent();
+    check(unreadCell._amsBar._amsReady === true, 'baseline unread tile is flashing before Shift+click');
+
+    // Holding just Shift and left-clicking marks the tile as read and never focuses its window.
+    const shiftClick = {get_button: () => 1, get_state: () => Clutter.ModifierType.SHIFT_MASK};
+    const stopUnread = unreadCell['button-press-event'](unreadCell, shiftClick);
+    check(stopUnread === Clutter.EVENT_STOP, 'Shift+left-click stops event propagation');
+    check(focused.length === 0, 'Shift+left-click on an unread tile must never focus its window');
+    check(unreadAgent.unread_completion === false, 'Shift+left-click clears unread_completion');
+    check(unreadCell._amsBar._amsReady === false, 'Shift+left-click stops tile flashing immediately');
+    check(button._unreadStates.get('shift-unread')?.unread === false, 'Shift+left-click marks unread state false');
+    check(savedStates.length === 1 && savedStates[0].get('shift-unread')?.unread === false,
+        'Shift+left-click persists the read state');
+    check(button._unreadCount === 0, 'Shift+left-click decrements unreadCount');
+
+    // Holding just Shift and left-clicking a non-unread tile also never focuses its window.
+    const stopRead = readCell['button-press-event'](readCell, shiftClick);
+    check(stopRead === Clutter.EVENT_STOP, 'Shift+left-click on a read tile stops event propagation');
+    check(focused.length === 0, 'Shift+left-click on a non-unread tile must never focus its window');
+
+    // Plain left-click still focuses the window.
+    const plainClick = {get_button: () => 1, get_state: () => 0};
+    readCell['button-press-event'](readCell, plainClick);
+    check(focused.length === 1 && focused[0] === 92, 'plain left-click still focuses the window');
+
+    // Shift+Ctrl+click still triggers hide (not mark-as-read).
+    const hiddenBefore = new Set(button._hiddenPanelTasks || []);
+    const shiftCtrlClick = {get_button: () => 1,
+        get_state: () => Clutter.ModifierType.SHIFT_MASK | Clutter.ModifierType.CONTROL_MASK};
+    let toggled = 0;
+    const savedSetHidden = button._setPanelTaskHidden;
+    button._setPanelTaskHidden = () => { toggled += 1; };
+    readCell['button-press-event'](readCell, shiftCtrlClick);
+    check(toggled === 1, 'Ctrl+Shift+click keeps Ctrl hide routing');
+    button._setPanelTaskHidden = savedSetHidden;
+    button._hiddenPanelTasks = hiddenBefore;
+
+    button._focusAgent = savedFocus;
+    services.saveUnreadStates = savedSaveUnread;
+    services.unreadCompletionCount = savedUnreadCountFn;
+    button._updatePanelProgress(null, false, true);
+    print('PASS: Shift+left-click marks flashing tiles as read without focusing their window.');
+}

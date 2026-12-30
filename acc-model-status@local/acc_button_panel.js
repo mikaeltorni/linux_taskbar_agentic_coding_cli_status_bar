@@ -22,8 +22,9 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {AccModelStatusButton} from './acc_button.js';
-import {findWindowBySequence, hiddenStartupSessionId, isPersistentPanelTaskKey, panelTaskWindowSequence, saveHiddenPanelTasks} from './acc_payload.js';
+import {findWindowBySequence, hiddenStartupSessionId, isPersistentPanelTaskKey, panelTaskWindowSequence, saveHiddenPanelTasks, saveUnreadStates} from './acc_payload.js';
 import {buildPanelTaskCell} from './acc_panel_cell.js';
+import {unreadCompletionCount} from './acc_windows.js';
 import {print} from './acc_trace.js';
 
     /** Save an explicit taskbar hide or restore and apply it to the terminal.
@@ -100,7 +101,8 @@ AccModelStatusButton.prototype._buildPanelEntryCell = function (entry, hiddenTas
                 this._closeSearch();
             this._focusAgent(sequence, hiddenTask);
         }, visibility ? () => this._setPanelTaskHidden(entry.key, !hiddenTask) : null, asking || hiddenTask,
-            (targetCell, agent, provider, count) => this._showTaskConfirmation(targetCell, agent, provider, count));
+            (targetCell, agent, provider, count) => this._showTaskConfirmation(targetCell, agent, provider, count),
+            agent => this._markPanelTaskRead(agent));
         const bar = cell._amsBar;
         cell._amsVisibility = visibility;
         cell._amsQuestion = asking;
@@ -247,6 +249,48 @@ AccModelStatusButton.prototype._destroyPanelRecoveryPopup = function () {
         this._panelRecoveryPopup = null;
         this._panelQuestionPopup?.destroy();
         this._panelQuestionPopup = null;
+        print(undefined);
+};
+
+    /** Mark an unread completion as read without focusing or switching to its window.
+     * Parameters: this - status button; agent - clicked task agent metadata.
+     * Returns: undefined after persisting the read state and refreshing flashing indicators.
+     */
+AccModelStatusButton.prototype._markPanelTaskRead = function (agent) {
+        print(`this=${this} agent=${agent}`);
+        const key = String(agent?.session_id || agent?.tmux_name || agent?.key || '');
+        if (!key) {
+            print(undefined);
+            return;
+        }
+        if (!this._unreadStates)
+            this._unreadStates = new Map();
+        const previous = this._unreadStates.get(key);
+        const wasUnread = Boolean(agent.unread_completion || previous?.unread);
+        if (!wasUnread) {
+            print(undefined);
+            return;
+        }
+        const phase = String(agent.phase || previous?.phase || '').trim().toUpperCase();
+        const hasReadyMarker = Object.prototype.hasOwnProperty.call(agent, 'ready_completed_at');
+        const completedAt = hasReadyMarker
+            ? String(agent.ready_completed_at || previous?.completedAt || '')
+            : String(agent.last_worked_at || previous?.completedAt || '');
+        const nextState = hasReadyMarker || previous?.confirmed
+            ? {phase, unread: false, confirmed: true, completedAt}
+            : {phase, unread: false, completedAt};
+        this._unreadStates.set(key, nextState);
+        if (this._unreadFile)
+            saveUnreadStates(this._unreadFile, this._unreadStates);
+        agent.unread_completion = false;
+        if (this._panelProgressPayload) {
+            this._unreadCount = unreadCompletionCount(this._panelProgressPayload, this._unreadStates);
+            if (this.menu?.isOpen && this._updateTaskRows)
+                this._updateTaskRows(this._panelProgressPayload);
+            this._updatePanelProgress(this._panelProgressPayload, this._panelProgressStale, true);
+        } else {
+            this._unreadCount = Math.max(0, (this._unreadCount || 0) - 1);
+        }
         print(undefined);
 };
 
