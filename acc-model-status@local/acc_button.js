@@ -152,15 +152,25 @@ class AccModelStatusButton extends PanelMenu.Button {
         this._box = new St.BoxLayout({style_class: 'ams-box panel-status-menu-box'});
         this.add_child(this._box);
 
+        // Both right-click and the shortcut call toggle(). GNOME checks isEmpty()
+        // inside open(), before it emits open-state-changed.
+        const open = this.menu.open;
+        this.menu.open = animation => {
+            if (!this.menu.isOpen)
+                this._prepareMenu?.();
+            return open.call(this.menu, animation);
+        };
         const menuManager = Main.panel.menuManager;
         this._statusMenuActionMode = menuManager._grabParams.actionMode;
         // Run before addToStatusArea registers the manager's open callback.
         this.menu.connect('open-state-changed', (_menu, isOpen) => {
             setStatusMenuActionMode(menuManager, isOpen, this._statusMenuActionMode);
-            if (isOpen)
+            if (isOpen) {
+                this._prepareMenu = null;
                 this._hideTaskHover();
-            else
+            } else {
                 this._queueRefresh();
+            }
         });
 
         this._startWatching();
@@ -248,7 +258,6 @@ class AccModelStatusButton extends PanelMenu.Button {
         }
         const retainPanel = Boolean(this._taskConfirmation) || (Boolean(payload?.providers.length) &&
             [...(this._panelProgressBars?.values() || [])].some(bar => bar.get_parent().hover));
-        this._taskRows.clear();
         if (!retainPanel) {
             if (this._panelProgress) {
                 // Detaching a hovered subtree clears its highlight, even if reattached.
@@ -262,35 +271,30 @@ class AccModelStatusButton extends PanelMenu.Button {
             }
         }
         this._syncMuteIndicator(Boolean(payload?.announcementsMuted));
-        this.menu.removeAll();
-        // Run clocks are re-collected on every repaint; never keep stale ones.
-        this._runClockActors = [];
-
-        if (payload)
-            this._renderHarnessRates(payload);
-
-        if (!payload || payload.providers.length === 0) {
-            if (!retainPanel) {
-                this._renderPanelHarnessRates(payload, stale);
-                this._renderTotalCount(payload, stale);
-            }
-            this._renderEmpty(payload);
+        // Release the previous opening once. While closed, keep only the latest
+        // snapshot instead of destroying and allocating rows on every file event.
+        if (!this._prepareMenu) {
+            this._taskRows.clear();
+            this.menu.removeAll();
+            this._runClockActors = [];
             this._syncRunClockTimer();
-            this._updatePanelProgress(payload, stale);
-            print(undefined);
-            return;
         }
+        this._prepareMenu = () => {
+            if (payload)
+                this._renderHarnessRates(payload);
+            if (payload?.providers.length)
+                this._renderMenu(payload, stale, workspaceAttentionCounts(payload));
+            else
+                this._renderEmpty(payload);
+            this._syncRunClockTimer();
+        };
 
-        // Completion counts belong to workspace headings in the drop-down.
-        const attention = workspaceAttentionCounts(payload);
         if (!retainPanel) {
             // Unified token counter first, merged running total on its right.
             this._renderPanelHarnessRates(payload, stale);
             this._renderTotalCount(payload, stale);
         }
         this._updatePanelProgress(payload, stale);
-        this._renderMenu(payload, stale, attention);
-        this._syncRunClockTimer();
         print(undefined);
     }
 

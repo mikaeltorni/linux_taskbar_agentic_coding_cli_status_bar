@@ -38,6 +38,10 @@ README when recovering an already oversized `/var/log/syslog`.
 
 ## Agent progress tiles
 
+The panel keeps updating while the details menu is closed. ACC builds the
+menu from the latest panel update when you open it. Progress and clocks
+continue to update without moving the rows under your pointer.
+
 A second, independent taskbar extension (`acc-model-status@local`) shows no
 provider logos in the panel: only ONE compact tok/s counter unified across all
 active harnesses (`90/s` or `131k/s`, or the summed last-minute average when

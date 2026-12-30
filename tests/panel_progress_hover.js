@@ -29,7 +29,7 @@ for (let motion = 0; motion < 20; motion++) {
     check(steadyCell.hover === true, 'public status refresh must not interrupt pointer hover');
     check(steadySummaries.every(child => !child.destroyed && child.get_parent() === button._box),
         'hover refresh must preserve surrounding summary actors and their allocations');
-    check(button.lastMenuPayload === snapshot, 'hover keeps detailed-menu data current');
+    check(!button.lastMenuPayload, 'closed details must not build hidden task rows on each publication');
     check((steadyStrip.restackings || 0) === initialRestackings,
         'hovered instance strip must not be restacked during summary refresh');
     check((steadyCell.stageDetachments || 0) === initialDetachments && steadyStrip.get_parent() === button._box,
@@ -42,6 +42,8 @@ for (let motion = 0; motion < 20; motion++) {
         'retained hover never freezes live task updates');
     check(!selectionCell('select-b').hover, 'neighbor remains unhighlighted during pointer movement');
 }
+button._prepareMenu();
+check(button.lastMenuPayload === snapshot, 'opening details after hover uses the latest published tasks');
 steadyCell.hover = false;
 button._refresh();
 check(steadySummaries.every(child => child.destroyed) && button._box.children[1].text === '1',
