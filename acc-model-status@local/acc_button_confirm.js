@@ -45,6 +45,7 @@ AccModelStatusButton.prototype._showTaskConfirmation = function (cell, agent, pr
         details.can_focus = false;
         content.add_child(details);
         content.add_child(new St.Label({text: 'Close this task and mark Done?', reactive: false}));
+        content.add_child(new St.Label({text: 'Enter to confirm · Esc to cancel', reactive: false}));
         const actions = new St.BoxLayout({style_class: 'ams-task-confirmation-actions', x_align: Clutter.ActorAlign.END});
         const cancel = new St.Button({label: 'Cancel', style_class: 'button', can_focus: true});
         const confirm = new St.Button({label: 'Close and mark Done', style_class: 'button', can_focus: true});
@@ -82,6 +83,7 @@ AccModelStatusButton.prototype._showTaskConfirmation = function (cell, agent, pr
         popup.open(BoxPointer.PopupAnimation.NONE);
         // Give the popup keyboard input and recognize clicks outside it.
         this._taskConfirmationGrab = Main.pushModal(global.stage, {actionMode: Shell.ActionMode.NORMAL});
+        confirm.grab_key_focus();
         // The modal stage receives every press. Drop the parallel X11 stream so
         // a delayed copy of the press cannot dismiss recovery after confirmation.
         this._stopRecoveryX11Clicks();
