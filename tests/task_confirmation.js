@@ -42,6 +42,7 @@ class Actor {
     add_style_class_name = () => {};
     set_style = style => { this.style = style; };
     remove_style_class_name = () => {};
+    grab_key_focus = () => { stage.keyFocus = this; };
     get_stage = () => ({});
     get_width = () => 200;
     get_height = () => 24;
@@ -118,6 +119,9 @@ check(click(cell, 3) === Clutter.EVENT_PROPAGATE && completed.length === 0,
     'right-click on the task never completes it');
 const actions = content.children.at(-1);
 const confirm = actions.children.find(child => child.label === 'Close and mark Done');
+check(stage.keyFocus === confirm, 'Alt-click immediately focuses the confirmation action');
+check(content.children.some(child => /Enter to confirm.*Esc to cancel/.test(child.text || '')),
+    'confirmation shows both keyboard shortcuts');
 check(stage.signals['captured-event'](stage, {type: () => Clutter.EventType.BUTTON_PRESS, target: confirm}) === Clutter.EVENT_PROPAGATE &&
     !popup.destroyed && completed.length === 0, 'popup button press is delivered without dismissing or completing');
 confirm.signals.clicked();
@@ -130,22 +134,25 @@ check(popups.length === 1, 'AltGr does not open completion');
 for (const modifiers of [Clutter.ModifierType.CONTROL_MASK, Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK])
     click(cell, 1, modifiers);
 check(hides === 2 && popups.length === 1, 'Ctrl-click retains the established hide gesture');
-arm();
-check(modalKey(Clutter.KEY_Return) === Clutter.EVENT_STOP && completed.length === 2,
-    'Enter confirms a separately armed task');
+for (const key of [Clutter.KEY_Return, Clutter.KEY_KP_Enter]) {
+    const before = completed.length;
+    arm();
+    check(modalKey(key) === Clutter.EVENT_STOP && completed.length === before + 1 &&
+        completed.at(-1) === agent && grabs.length === 0, `Enter key ${key} confirms the armed task once`);
+}
 arm();
 const cancelled = popups.at(-1);
-check(modalKey(Clutter.KEY_Escape) === Clutter.EVENT_STOP && cancelled.destroyed && completed.length === 2,
+check(modalKey(Clutter.KEY_Escape) === Clutter.EVENT_STOP && cancelled.destroyed && completed.length === 3,
     'Escape cancels without completion');
 arm();
 const cancelledButton = popups.at(-1);
 const cancel = cancelledButton.children[0].children.at(-1).children.find(child => child.label === 'Cancel');
 cancel.signals.clicked();
-check(cancelledButton.destroyed && completed.length === 2, 'Cancel button dismisses without completing');
+check(cancelledButton.destroyed && completed.length === 3, 'Cancel button dismisses without completing');
 arm();
 const outside = popups.at(-1);
 stage.signals['captured-event'](stage, {type: () => Clutter.EventType.BUTTON_PRESS, target: new Actor()});
-check(outside.destroyed && completed.length === 2, 'outside click cancels without completion');
+check(outside.destroyed && completed.length === 3, 'outside click cancels without completion');
 arm();
 button._syncTaskHover({...cell, hover: false}, agent, provider, 3);
 check(!popups.at(-1).destroyed, 'pointer leave does not dismiss the armed confirmation');
@@ -177,7 +184,7 @@ const row = Button.Button.prototype._agentMenuItem.call(button, agent, provider,
 const menuPopupCount = popups.length;
 check(!row.signals['captured-event'], 'details row no longer captures the old Ctrl gesture');
 row.signals.activate(row, {get_button: () => 1, get_state: () => Clutter.ModifierType.CONTROL_MASK});
-check(popups.length === menuPopupCount && completed.length === 2, 'details-menu Ctrl-click cannot open confirmation or complete');
+check(popups.length === menuPopupCount && completed.length === 3, 'details-menu Ctrl-click cannot open confirmation or complete');
 check(focused.at(-1) === 11, 'details menu continues to select the exact task');
 print('PASS: old details-menu completion shortcut removed.');
 

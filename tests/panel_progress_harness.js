@@ -64,6 +64,7 @@ class Actor {
         this.repaints = 0;
         print(undefined);
     }
+    grab_key_focus = () => { this.focused = true; };
     clutter_text = {
         use_markup: false,
         markup: null,

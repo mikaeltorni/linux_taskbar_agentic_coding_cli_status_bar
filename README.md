@@ -170,6 +170,8 @@ Cookies and keys are secrets. They stay in local files; never commit or share th
 
 `model_status_bar` adds a second panel extension that shows running agents and their progress. Right-click the ACC indicator or press `Alt+§` to open the latest task details. The component also installs the Harbor observer.
 
+To [finish a task](docs/agent-status-bar.md#finish-a-task-from-the-taskbar), hold **Left Alt** and left-click its tile. Press **Enter** to confirm or **Esc** to cancel.
+
 When an agent needs a reply, click its **INPUT** tile in **Awaiting answers** to focus the terminal. The tile leaves that row as soon as you answer.
 
 ```bash
